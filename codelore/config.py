@@ -39,9 +39,15 @@ try:  # Python 3.11+
 
     _TOML_LOAD: Any = tomllib.loads
     _TOML_DECODE_ERROR: Any = tomllib.TOMLDecodeError
-except ImportError:  # pragma: no cover - py3.10 fallback
-    _TOML_LOAD = None
-    _TOML_DECODE_ERROR = None
+except ImportError:  # Python 3.10: use the tomli backport (declared in pyproject)
+    try:
+        import tomli
+
+        _TOML_LOAD = tomli.loads
+        _TOML_DECODE_ERROR = tomli.TOMLDecodeError
+    except ImportError:  # pragma: no cover - vendored elsewhere
+        _TOML_LOAD = None
+        _TOML_DECODE_ERROR = None
 
 
 @dataclass
