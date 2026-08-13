@@ -8,7 +8,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from codelore.ast_engine import ASTEngine, CACHE_DIR_NAME, extract_skeleton
+from codelore.ast_engine import CACHE_DIR_NAME, ASTEngine, extract_skeleton
 
 SAMPLE_A = '''"""Sample module doc."""
 import os

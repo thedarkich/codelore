@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .ast_engine import ASTEngine
+from .config import CodeloreConfig
 from .llm_client import DEFAULT_DECODER_MODEL, OllamaClient, OllamaError
 from .patch import PATCH_FORMAT_INSTRUCTION, FilePatch, parse_patch
 from .semantic import SemanticEngine
@@ -52,16 +53,12 @@ GRAPH_BLEND_WEIGHT = 0.20  # final = (1-w) * base_score + w * graph_normalized
 # difference between "matches the right file" and "matches every test file
 # because they all use 'the' in docstrings".
 STOP_WORDS = frozenset(
-    "a an and are as at be been by can could did do does for from had has have "
-    "how i in into is it its like of on or our so that the their them then there "
-    "these they this to was we were what when where which who why will with would "
-    "you your should shall may might must".split()
+    ["a", "an", "and", "are", "as", "at", "be", "been", "by", "can", "could", "did", "do", "does", "for", "from", "had", "has", "have", "how", "i", "in", "into", "is", "it", "its", "like", "of", "on", "or", "our", "so", "that", "the", "their", "them", "then", "there", "these", "they", "this", "to", "was", "we", "were", "what", "when", "where", "which", "who", "why", "will", "with", "would", "you", "your", "should", "shall", "may", "might", "must"]
 )
 
 # Long-tail tokens that are usually question scaffolding, not content.
 QUESTION_FILLER = frozenset(
-    "exactly actually really basically simply just essentially literally "
-    "way thing things stuff something anything everything someone anyone".split()
+    ["exactly", "actually", "really", "basically", "simply", "just", "essentially", "literally", "way", "thing", "things", "stuff", "something", "anything", "everything", "someone", "anyone"]
 )
 
 
@@ -105,13 +102,19 @@ class CodeloreRouter:
         decoder_model: str | None = None,
         client: OllamaClient | Any | None = None,
         temperature: float = 0.2,
+        config: CodeloreConfig | None = None,
     ):
         import os
 
+        self.config = config
         self.ast = ASTEngine(workspace)
-        self.semantic = SemanticEngine(workspace, client=client)
+        self.semantic = SemanticEngine(workspace, client=client, config=config)
         self.client = self.semantic.client  # shared session
-        self.decoder_model = decoder_model or os.environ.get("CODELORE_DECODER_MODEL", DEFAULT_DECODER_MODEL)
+        self.decoder_model = (
+            decoder_model
+            or (config.decoder_model if config is not None else None)
+            or os.environ.get("CODELORE_DECODER_MODEL", DEFAULT_DECODER_MODEL)
+        )
         self.temperature = temperature
         self._embedder: Any = None
         self._embed_checked = False
@@ -137,7 +140,7 @@ class CodeloreRouter:
         try:
             from .embed import EmbeddingEngine
 
-            engine = EmbeddingEngine(self.ast.workspace, self.client, self.ast)
+            engine = EmbeddingEngine(self.ast.workspace, self.client, self.ast, config=self.config)
             engine.detect()
             if engine.enabled:
                 engine.ensure_embeddings(verbose=False)
@@ -302,9 +305,9 @@ class CodeloreRouter:
                 for k in nodes
             }
         else:
-            teleport = {k: 1.0 / n for k in nodes}
+            teleport = dict.fromkeys(nodes, 1.0 / n)
 
-        ranks = {k: 1.0 / n for k in nodes}
+        ranks = dict.fromkeys(nodes, 1.0 / n)
         for _ in range(iterations):
             new = {k: (1.0 - damping) * teleport[k] for k in nodes}
             dangling_mass = damping * sum(ranks[k] for k in nodes if not graph[k])
@@ -342,7 +345,7 @@ class CodeloreRouter:
         if peak <= 0:
             return {}
 
-        in_degree = {p: 0 for p in graph}
+        in_degree = dict.fromkeys(graph, 0)
         for outs in graph.values():
             for dst in outs:
                 in_degree[dst] += 1

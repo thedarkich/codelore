@@ -8,7 +8,7 @@ Commands (treated as built-ins, everything else is a chat query):
   /files [QUERY]        List ranked files (with optional relevance scoring)
   /show RELPATH         Print cached AST skeleton for a file
   /sem RELPATH          Print cached semantic summary for a file
-  /models               Show encoder/decoder + Ollama status
+  /models               Show encoder/decoder + backend status
   /prompt QUERY         Print the exact prompt that would be sent to the decoder
   /history              Show conversation history (persisted in memory)
   /apply [--yes]        Apply the patch from the last edit-intent answer
@@ -27,16 +27,22 @@ import shlex
 import sys
 from pathlib import Path
 
-from .llm_client import OllamaClient, OllamaError
+from .config import CodeloreConfig
+from .llm_client import OllamaClient, OllamaError, create_client
 from .patch import apply_patch
 from .router import CodeloreRouter, DecoderAnswer
 
 
 class Repl:
-    def __init__(self, workspace: str | Path | None = None):
+    def __init__(
+        self,
+        workspace: str | Path | None = None,
+        config: CodeloreConfig | None = None,
+    ):
         self._workspace: Path = Path(workspace or os.getcwd()).resolve()
+        self.config = config
         self._router: CodeloreRouter | None = None
-        self._client = OllamaClient()
+        self._client = create_client(self.config) if self.config is not None else OllamaClient()
         self._last_edit_answer: DecoderAnswer | None = None
 
     # ------------------------------------------------------------------
@@ -47,7 +53,7 @@ class Repl:
     def router(self) -> CodeloreRouter:
         if self._router is None or str(self._router.ast.workspace) != str(self._workspace):
             print(f"[codelore] workspace -> {self._workspace}")
-            self._router = CodeloreRouter(self._workspace, client=self._client)
+            self._router = CodeloreRouter(self._workspace, client=self._client, config=self.config)
         return self._router
 
     def _rescan(self, force: bool = False, with_semantic: bool = False) -> None:
@@ -162,7 +168,8 @@ class Repl:
         healthy = self._client.healthy()
         print(f"encoder : {enc}")
         print(f"decoder : {dec}")
-        print(f"ollama  : {'reachable' if healthy else 'UNREACHABLE'} @ {self._client.base_url}")
+        backend = self.config.backend if self.config is not None else "ollama"
+        print(f"{backend:<8} : {'reachable' if healthy else 'UNREACHABLE'} @ {self._client.base_url}")
         if healthy:
             ms = self._client.list_models()
             print(f"available ({len(ms)}):")

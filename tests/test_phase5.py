@@ -11,11 +11,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from codelore.ast_engine import ASTEngine
 from codelore.embed import EmbeddingEngine
 from codelore.llm_client import GenerateResult, OllamaClient
 from codelore.router import CodeloreRouter
-from codelore.semantic import SemanticEngine
 
 CALC = '''"""Calculator domain service."""
 import sqlite3
@@ -216,6 +214,7 @@ def test_prompt_structure_regression() -> None:
 # ---------------------------------------------------------------- Part B
 
 import pytest
+
 
 @pytest.mark.integration
 def test_live_streaming_answer() -> None:

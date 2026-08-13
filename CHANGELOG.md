@@ -5,6 +5,38 @@ All notable changes to this project will be documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-08-13
+
+### Added
+
+- **Bring your own models** — codelore no longer assumes Ollama. A new
+  `codelore/config.py` layer resolves settings with the precedence
+  *defaults < config file < environment < CLI flags*. `codelore.toml` /
+  `codelore.json` (or `$CODELORE_CONFIG` / `--config PATH`) select the
+  backend and one model per role:
+
+  - `backend = "ollama"` (default, unchanged behavior) or `"openai"`.
+  - `[server] base_url / api_key / offline` and
+    `[model] encoder / decoder / embed` (+ optional `[model.extra]`
+    passthrough options such as `num_ctx`).
+  - The new `OpenAICompatibleClient` (`codelore/llm_client.py`) speaks
+    `/chat/completions`, `/embeddings`, and `/models` with a one-shot
+    `/v1` prefix fallback, so vLLM, llama.cpp server, LM Studio, DeepSeek,
+    OpenAI, OpenRouter etc. all work with no code changes. Stream chunks
+    are normalized to Ollama's shape, so the REPL is backend-agnostic.
+  - `codelore/llm_client.py` gains `create_client(config)`; `SemanticEngine`,
+    `EmbeddingEngine`, `CodeloreRouter`, `Repl`, and every CLI subcommand
+    now accept/derive a `CodeloreConfig`. `status` / `chat` / `init` /
+    `semantic` / `semantic-show` all honor the config file.
+  - Air-gap guard extended: `offline` now also works from the config file,
+    not just `CODELORE_OFFLINE=1`.
+  - No new dependencies. TOML configs require Python 3.11+ (`tomllib`);
+    JSON configs work on 3.10.
+- New tests: `tests/test_config.py` (precedence, parsing, validation,
+  secret redaction) and `tests/test_openai_client.py` (payload shape, SSE
+  streaming, `/v1` fallback, auth header, error mapping) via a fake
+  `requests.Session` — still no network and no new deps.
+
 ## [Unreleased]
 
 ### Added
@@ -125,5 +157,6 @@ codelore.__version__
 | `CODELORE_ENCODER_MODEL` | `qwen3:0.6b` | semantic compressor |
 | `CODELORE_EMBED_MODEL` | auto-detect | override embedding model |
 
-[Unreleased]: https://github.com/TheDarkich/codelore/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/TheDarkich/codelore/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/TheDarkich/codelore/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/TheDarkich/codelore/releases/tag/v1.0.0

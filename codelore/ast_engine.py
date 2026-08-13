@@ -18,10 +18,11 @@ import json
 import os
 import tempfile
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 CACHE_DIR_NAME = ".codelore_cache"
 AST_CACHE_FILENAME = "ast_cache.json"
@@ -320,7 +321,7 @@ def load_cache(cache_path: Path) -> dict[str, Any]:
     if not cache_path.is_file():
         return {"version": SCHEMA_VERSION, "files": {}}
     try:
-        with open(cache_path, "r", encoding="utf-8") as fh:
+        with open(cache_path, encoding="utf-8") as fh:
             data = json.load(fh)
         if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
             raise ValueError("bad cache shape")

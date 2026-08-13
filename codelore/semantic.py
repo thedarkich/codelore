@@ -13,15 +13,16 @@ so unchanged files cost zero tokens.
 """
 from __future__ import annotations
 
-import json
+import os
 import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .ast_engine import ASTEngine, save_cache, load_cache
-from .llm_client import OllamaClient, OllamaError
+from .ast_engine import ASTEngine, load_cache, save_cache
+from .config import CodeloreConfig
+from .llm_client import OllamaClient, OllamaError, create_client
 
 SEMANTIC_MODEL_ENV = "CODELORE_ENCODER_MODEL"
 SEMANTIC_TIMEOUT_S = 300
@@ -111,16 +112,19 @@ class SemanticEngine:
     def __init__(
         self,
         workspace: str | Path,
-        client: Any | None = None,  # OllamaClient or a test double
+        client: Any | None = None,  # OllamaClient / OpenAICompatibleClient or a test double
         encoder_model: str | None = None,
         temperature: float = 0.0,
         timeout_s: int = SEMANTIC_TIMEOUT_S,
+        config: CodeloreConfig | None = None,
     ):
         self.ast = ASTEngine(workspace)
-        self.client = client or OllamaClient(timeout=timeout_s)
-        import os
-
-        self.model = encoder_model or os.environ.get(SEMANTIC_MODEL_ENV, "qwen3:0.6b")
+        self.client = client or create_client(config) if config is not None else client or OllamaClient(timeout=timeout_s)
+        self.model = (
+            encoder_model
+            or (config.encoder_model if config is not None else None)
+            or os.environ.get(SEMANTIC_MODEL_ENV, "qwen3:0.6b")
+        )
         self.temperature = temperature
 
     # ------------------------------------------------------------------

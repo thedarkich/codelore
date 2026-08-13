@@ -57,7 +57,7 @@ class TestInitCommand:
         out = capsys.readouterr().out
         assert rc == 0, out
         assert "[ast]" in out and "parsed=1" in out
-        assert "Ollama unreachable" in out  # semantic skipped gracefully
+        assert "ollama unreachable" in out.lower()  # semantic skipped gracefully
 
     def test_init_parser_registered(self) -> None:
         from codelore.__main__ import build_parser
@@ -66,3 +66,22 @@ class TestInitCommand:
         args = parser.parse_args(["init", ".", "--force"])
         assert args.cmd == "init"
         assert args.force is True
+
+
+class TestStatusCommand:
+    def test_status_with_config_file_does_not_crash(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        """Regression: `status` has no positional workspace arg, so config
+        resolution must not touch ``args.workspace``."""
+        cfg = tmp_path / "codelore.json"
+        cfg.write_text('{"model": {"decoder": "x"}}', encoding="utf-8")
+        monkeypatch.setattr(OllamaClient, "healthy", lambda self, timeout=3.0: False)
+        from codelore.__main__ import main
+
+        # Backend health is mocked off; the point is that it fails
+        # gracefully instead of AttributeError-ing before the health check.
+        rc = main(["status", "--config", str(cfg)])
+        out = capsys.readouterr().out
+        assert rc == 1
+        assert "unreachable" in out.lower()

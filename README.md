@@ -4,7 +4,7 @@
 
 **Grounded local code intelligence on a single consumer GPU.**
 
-[![Version](https://img.shields.io/badge/version-1.0.0-2ea44f)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0-2ea44f)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](pyproject.toml)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](README.md)
@@ -18,7 +18,7 @@
   <img src="assets/banner.png" alt="codelore" width="100%">
 </p>
 
-Local-first AI code analysis and generation. codelore routes every query through **AST skeletons, semantic summaries, and import-graph PageRank** into a small decoder running on your own [Ollama](https://ollama.com) daemon. Air-gapped by default, stdlib-first, no telemetry, no containers.
+Local-first AI code analysis and generation. codelore routes every query through **AST skeletons, semantic summaries, and import-graph PageRank** into a small decoder running on your own [Ollama](https://ollama.com) daemon - or, via its pluggable backend, any OpenAI-compatible server. Air-gapped by default, stdlib-first, no telemetry, no containers.
 
 ## Features
 
@@ -28,9 +28,18 @@ Local-first AI code analysis and generation. codelore routes every query through
 
 **🏠 Fully local by default**
 
-No cloud APIs, no accounts, no telemetry. The only network client is one file (`llm_client.py`) talking to `localhost:11434`. Everything else stays on your machine.
+No cloud APIs, no accounts, no telemetry. The only network client is one file (`llm_client.py`) talking to `localhost:11434`. Everything else stays on your machine. Remote backends only activate when you explicitly opt in via a config file / API key.
 
 </td>
+<td width="50%">
+
+**🧩 Bring your own models**
+
+Point codelore at *any* model server: [Ollama](https://ollama.com) (default), [vLLM](https://docs.vllm.ai), [llama.cpp server](https://github.com/ggml-org/llama.cpp), [LM Studio](https://lmstudio.ai), or a cloud API ([OpenAI](https://platform.openai.com), [DeepSeek](https://platform.deepseek.com), [OpenRouter](https://openrouter.ai) ...) via a `codelore.toml` / `codelore.json` config - a separate model per role (encoder, decoder, embedder).
+
+</td>
+</tr>
+<tr>
 <td width="50%">
 
 **🗺️ Maps your entire codebase**
@@ -38,8 +47,6 @@ No cloud APIs, no accounts, no telemetry. The only network client is one file (`
 Every `.py` file is parsed via the standard `ast` module into a JSON sidecar: imports, classes, methods, signatures, docstrings. SHA-256 invalidation keeps warm rescans at ~2 ms/file.
 
 </td>
-</tr>
-<tr>
 <td width="50%">
 
 **🔍 Three-signal hybrid ranking**
@@ -47,6 +54,8 @@ Every `.py` file is parsed via the standard `ast` module into a JSON sidecar: im
 Lexical matching (path ×3, symbol ×2, summary ×1), cosine similarity over encoder summaries, and personalized PageRank over the import graph — blended adaptively per query.
 
 </td>
+</tr>
+<tr>
 <td width="50%">
 
 **🧩 Atomic patch generation**
@@ -54,8 +63,6 @@ Lexical matching (path ×3, symbol ×2, summary ×1), cosine similarity over enc
 Aider-style SEARCH/REPLACE patch hunks. Resolved by exact, whitespace-normalized, then fuzzy match. All-or-nothing apply: one failed hunk aborts the whole patch set.
 
 </td>
-</tr>
-<tr>
 <td width="50%">
 
 **💻 Consumer GPU class**
@@ -63,6 +70,8 @@ Aider-style SEARCH/REPLACE patch hunks. Resolved by exact, whitespace-normalized
 Encoder (0.6B) and decoder (8B) co-resident at ~9.2 GB VRAM peak. Comfortably inside a 12 GB budget — no datacenter required.
 
 </td>
+</tr>
+<tr>
 <td width="50%">
 
 **📦 No Docker, no vector DB**
@@ -243,7 +252,52 @@ The blend hands the decoder a structured prompt — `<ast_structure>` skeletons,
 ## Configuration
 
 <details>
-<summary>Environment variables, REPL commands, and the prompt format</summary>
+<summary>Config file, environment variables, REPL commands, and the prompt format</summary>
+
+### Config file (bring your own models)
+
+Precedence: **built-in defaults < config file < environment variables < CLI flags.**
+codelore looks for `codelore.toml` (or `codelore.json`) in the workspace, or
+anywhere via `$CODELORE_CONFIG` / `--config PATH`. With no config file, the
+behavior is exactly v1.0 (local Ollama + env vars).
+
+```toml
+[server]
+backend  = "openai"            # "ollama" (default) | "openai"
+base_url = "http://localhost:8000/v1"   # vLLM / llama.cpp / LM Studio
+api_key  = "sk-..."            # omit for local servers
+offline  = false               # true = hard-fail non-localhost URLs
+
+[model]
+encoder = "Qwen/Qwen2.5-3B-Instruct"   # semantic compressor
+decoder = "Qwen/Qwen2.5-14B-Instruct"  # chat / patch model
+embed   = "BAAI/bge-m3"                # optional; empty = auto-detect
+
+[model.extra]                  # passthrough request options
+num_ctx = 8192
+top_p   = 0.9
+```
+
+Point the `openai` backend at anything that speaks OpenAI's API:
+
+| Server | `base_url` | Notes |
+|---|---|---|
+| [vLLM](https://docs.vllm.ai) | `http://localhost:8000/v1` | `--served-model-name` optional |
+| [llama.cpp server](https://github.com/ggml-org/llama.cpp) | `http://localhost:8080/v1` | |
+| [LM Studio](https://lmstudio.ai) | `http://localhost:1234/v1` | |
+| [Ollama](https://ollama.com) | `http://localhost:11434` | `backend = "ollama"` (native API) |
+| [DeepSeek](https://platform.deepseek.com) | `https://api.deepseek.com` | needs `api_key` |
+| [OpenAI](https://platform.openai.com) | `https://api.openai.com/v1` | needs `api_key` |
+| [OpenRouter](https://openrouter.ai) | `https://openrouter.ai/api/v1` | needs `api_key` |
+
+Cloud endpoints keep your data in the prompt by explicit choice only; the
+`offline = true` flag (or `CODELORE_OFFLINE=1`) makes any non-localhost URL
+fail at startup, preserving the air-gap promise.
+
+> Tip: pick the smallest capable model as `encoder` (it writes dense prose
+> summaries) and your best chat model as `decoder`. `embed` is optional — a
+> working embedding endpoint enables paraphrase ranking, otherwise ranking
+> falls back to lexical + graph signals.
 
 ### Environment variables
 
@@ -253,7 +307,8 @@ The blend hands the decoder a structured prompt — `<ast_structure>` skeletons,
 | `CODELORE_DECODER_MODEL` | `qwen3:8b` | chat model |
 | `CODELORE_ENCODER_MODEL` | `qwen3:0.6b` | semantic compressor |
 | `CODELORE_EMBED_MODEL` | auto-detect | override embedding model |
-| `CODELORE_OFFLINE` | unset | `1` = hard-fail any non-localhost Ollama URL |
+| `CODELORE_OFFLINE` | unset | `1` = hard-fail any non-localhost URL |
+| `CODELORE_CONFIG` | unset | explicit path to a `codelore.toml` / `.json` config |
 
 ### REPL commands
 
@@ -266,7 +321,7 @@ The blend hands the decoder a structured prompt — `<ast_structure>` skeletons,
 | `/files [query]` | list ranked files (with relevance matches) |
 | `/show RELPATH` | dump cached AST skeleton |
 | `/sem RELPATH` | dump semantic summary |
-| `/models` | list Ollama models |
+| `/models` | show encoder/decoder + backend status |
 | `/prompt QUERY` | print the prompt without calling the decoder |
 | `/history` | show session Q&A |
 | `/apply [--yes]` | preview + apply the patch from the last edit answer |

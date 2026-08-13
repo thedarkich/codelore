@@ -34,7 +34,9 @@ DEFAULT_DECODER_MODEL = "qwen3:8b"
 _LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
-def _offline_enforced() -> bool:
+def _offline_enforced(override: bool | None = None) -> bool:
+    if override is not None:
+        return override
     return os.environ.get(ENV_OFFLINE, "").strip().lower() in ("1", "true", "yes", "on")
 
 
@@ -90,9 +92,11 @@ class OllamaClient:
         timeout: int = DEFAULT_TIMEOUT_S,
         retries: int = DEFAULT_RETRIES,
         session: requests.Session | None = None,
+        offline: bool | None = None,
     ):
         self.base_url = os.environ.get(ENV_OLLAMA_URL, base_url).rstrip("/")
-        if _offline_enforced():
+        self.offline = _offline_enforced(offline)
+        if self.offline:
             _assert_local(self.base_url)
         self.timeout = timeout
         self.retries = max(0, retries)
@@ -321,3 +325,318 @@ class OllamaClient:
             except (requests.RequestException, ValueError, TypeError):
                 continue
         return None
+
+
+class OpenAICompatibleClient:
+    """OpenAI-compatible backend: vLLM, llama.cpp, LM Studio, DeepSeek, ...
+
+    Implements the same duck-typed surface as :class:`OllamaClient`
+    (``healthy`` / ``list_models`` / ``generate`` / ``generate_stream`` /
+    ``embed``) so the rest of codelore can use either interchangeably.
+
+    Endpoints used:
+        GET  {base}/models                     (health + model list)
+        POST {base}/chat/completions           (generate, stream or not)
+        POST {base}/embeddings                 (embed)
+
+    If the base URL does not already end in ``/v1`` and the un-suffixed
+    endpoint 404s, calls retry once against ``{base}/v1``. This makes both
+    ``https://api.deepseek.com`` (no /v1) and
+    ``http://localhost:8000/v1`` (vLLM) work verbatim.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str = "",
+        timeout: int = DEFAULT_TIMEOUT_S,
+        retries: int = DEFAULT_RETRIES,
+        session: requests.Session | None = None,
+        extra: dict[str, Any] | None = None,
+        offline: bool | None = None,
+    ):
+        self.base_url = base_url.rstrip("/")
+        self.offline = _offline_enforced(offline)
+        if self.offline:
+            _assert_local(self.base_url)
+        self.api_key = api_key
+        self.timeout = timeout
+        self.retries = max(0, retries)
+        self._session = session or requests.Session()
+        self.extra: dict[str, Any] = dict(extra or {})
+        self._v1_tried = False
+
+    # ---------------- internal helpers ----------------
+
+    def _headers(self) -> dict[str, str]:
+        headers = {"Accept": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: dict[str, Any] | None = None,
+        timeout: float,
+        stream: bool = False,
+    ) -> requests.Response:
+        """One request attempt with a one-shot ``/v1`` prefix fallback."""
+        candidates = [f"{self.base_url}{path}"]
+        if not self.base_url.endswith("/v1") and not self._v1_tried:
+            candidates.append(f"{self.base_url}/v1{path}")
+            self._v1_tried = True
+        last_exc: requests.RequestException | None = None
+        for url in candidates:
+            try:
+                r = self._session.request(
+                    method,
+                    url,
+                    json=json_body,
+                    headers=self._headers(),
+                    timeout=timeout,
+                    stream=stream,
+                )
+                if r.status_code == 404 and url is not candidates[-1]:
+                    continue  # try the /v1 fallback
+                return r
+            except requests.RequestException as exc:
+                last_exc = exc
+                continue
+        raise last_exc or requests.RequestException(f"{method} {path} failed")
+
+    @staticmethod
+    def _merge_extra(payload: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+        merged = dict(payload)
+        for key, value in extra.items():
+            if key in ("model", "messages", "max_tokens", "temperature", "stream"):
+                continue  # caller-owned fields win
+            merged[key] = value
+        return merged
+
+    @staticmethod
+    def _messages(prompt: str, system: str | None) -> list[dict[str, str]]:
+        messages: list[dict[str, str]] = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+        return messages
+
+    # ---------------- public API ----------------
+
+    def healthy(self, timeout: float = 3.0) -> bool:
+        try:
+            r = self._request("GET", "/models", timeout=timeout)
+            return r.status_code == 200
+        except requests.RequestException:
+            return False
+
+    def list_models(self, timeout: float = 10.0) -> list[str]:
+        try:
+            r = self._request("GET", "/models", timeout=timeout)
+            r.raise_for_status()
+            return [m.get("id", "") for m in r.json().get("data", []) if m.get("id")]
+        except (requests.RequestException, ValueError):
+            return []
+
+    def generate(
+        self,
+        prompt: str,
+        model: str | None = None,
+        system: str | None = None,
+        temperature: float = 0.0,
+        num_predict: int = 512,
+        options: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        think: bool | None = None,
+    ) -> GenerateResult:
+        """Call ``/chat/completions`` (non-streaming).
+
+        ``think`` is ignored (OpenAI-compatible servers expose chain-of-thought
+        via provider-specific flags in ``extra``). Extra top-level options (e.g.
+        ``top_p``, ``reasoning_effort``) can be passed via ``options`` and are
+        merged into the request body.
+        """
+        if model is None:
+            raise OllamaError("OpenAICompatibleClient.generate requires an explicit model")
+        payload = self._merge_extra(
+            {
+                "model": model,
+                "messages": self._messages(prompt, system),
+                "temperature": float(temperature),
+                "max_tokens": int(num_predict),
+                "stream": False,
+            },
+            self.extra,
+        )
+        if options:
+            payload = self._merge_extra(payload, options)
+
+        deadline = time.monotonic() + self.timeout
+        last_err: OllamaError | None = None
+        for attempt in range(self.retries + 1):
+            try:
+                t0 = time.perf_counter()
+                r = self._request(
+                    "POST",
+                    "/chat/completions",
+                    json_body=payload,
+                    timeout=timeout if timeout is not None else max(1.0, deadline - time.monotonic()),
+                )
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+                if r.status_code == 404:
+                    raise OllamaError(f"model '{model}' not found (404) - check your server and config")
+                if r.status_code == 401:
+                    raise OllamaError("authentication failed (401) - check your API key")
+                if r.status_code == 429:
+                    raise OllamaError(f"rate limited (429): {r.text[:200]}")
+                if r.status_code >= 500:
+                    raise OllamaError(f"server error {r.status_code}: {r.text[:200]}")
+                r.raise_for_status()
+
+                try:
+                    data = r.json()
+                except ValueError as exc:
+                    raise OllamaError(f"invalid JSON from server: {exc}") from exc
+
+                choices = data.get("choices") or []
+                text = ""
+                if choices:
+                    message = choices[0].get("message") or {}
+                    text = message.get("content") or message.get("reasoning_content") or ""
+                if not text and data.get("error"):
+                    raise OllamaError(f"server error: {data['error']}")
+
+                return GenerateResult(
+                    text=text,
+                    model=data.get("model", model),
+                    done=True,
+                    total_duration_ms=elapsed_ms,
+                    eval_count=int(data.get("usage", {}).get("completion_tokens", 0) or 0),
+                    prompt_eval_count=int(data.get("usage", {}).get("prompt_tokens", 0) or 0),
+                    raw=data,
+                )
+            except requests.ReadTimeout as exc:
+                last_err = OllamaError(f"read timeout after {self.timeout}s (attempt {attempt + 1})")
+                if attempt < self.retries:
+                    time.sleep(RETRY_BACKOFF_S * (attempt + 1))
+                    continue
+                raise last_err from exc
+            except OllamaError:
+                raise
+            except requests.ConnectionError as exc:
+                last_err = OllamaError(f"connection failed: {exc}")
+                if attempt < self.retries:
+                    time.sleep(RETRY_BACKOFF_S * (attempt + 1))
+                    continue
+                raise last_err from exc
+            except requests.RequestException as exc:
+                raise OllamaError(f"request failed: {exc}") from exc
+        raise last_err or OllamaError("unknown failure")
+
+    def generate_stream(
+        self,
+        prompt: str,
+        model: str | None = None,
+        system: str | None = None,
+        temperature: float = 0.2,
+        num_predict: int = 768,
+        options: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        think: bool | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        """Stream ``/chat/completions`` over SSE.
+
+        Yields dicts shaped like Ollama stream chunks (``response`` +
+        ``done``) so REPL consumers are backend-agnostic.
+        """
+        if model is None:
+            raise OllamaError("OpenAICompatibleClient.generate_stream requires an explicit model")
+        payload = self._merge_extra(
+            {
+                "model": model,
+                "messages": self._messages(prompt, system),
+                "temperature": float(temperature),
+                "max_tokens": int(num_predict),
+                "stream": True,
+            },
+            self.extra,
+        )
+        if options:
+            payload = self._merge_extra(payload, options)
+
+        try:
+            r = self._request(
+                "POST",
+                "/chat/completions",
+                json_body=payload,
+                timeout=timeout if timeout is not None else self.timeout,
+                stream=True,
+            )
+            if r.status_code == 404:
+                raise OllamaError(f"model '{model}' not found (404) - check your server and config")
+            r.raise_for_status()
+            for raw_line in r.iter_lines(decode_unicode=True):
+                raw_line = raw_line.decode() if isinstance(raw_line, bytes) else raw_line
+                if not raw_line:
+                    continue
+                if not raw_line.startswith("data:"):
+                    continue
+                data = raw_line[5:].strip()
+                if not data or data == "[DONE]":
+                    yield {"response": "", "done": True}
+                    continue
+                try:
+                    chunk = json.loads(data)
+                except ValueError:
+                    continue
+                choices = chunk.get("choices") or []
+                delta = (choices[0].get("delta") or {}) if choices else {}
+                frag = delta.get("content") or delta.get("reasoning_content") or ""
+                if frag:
+                    yield {"response": frag, "done": False}
+        except requests.RequestException as exc:
+            raise OllamaError(f"streaming request failed: {exc}") from exc
+
+    def embed(self, text: str, model: str) -> list[float] | None:
+        """Embedding via ``/embeddings``; ``None`` (never raises) on failure."""
+        try:
+            r = self._request(
+                "POST",
+                "/embeddings",
+                json_body={"model": model, "input": text},
+                timeout=60.0,
+            )
+            if r.status_code == 404:
+                return None
+            r.raise_for_status()
+            data = r.json()
+            for row in data.get("data") or []:
+                vec = row.get("embedding")
+                if isinstance(vec, list) and vec:
+                    return [float(v) for v in vec]
+        except (requests.RequestException, ValueError, TypeError):
+            pass
+        return None
+
+
+def create_client(config: Any) -> OllamaClient | OpenAICompatibleClient:
+    """Build the HTTP client described by a :class:`codelore.config.CodeloreConfig`.
+
+    Kept here (not in ``config.py``) to avoid a circular import between the
+    config layer and the client layer.
+    """
+    if getattr(config, "is_ollama", True):
+        return OllamaClient(
+            base_url=getattr(config, "base_url", DEFAULT_BASE_URL),
+            offline=getattr(config, "offline", None),
+        )
+    return OpenAICompatibleClient(
+        base_url=config.base_url,
+        api_key=getattr(config, "api_key", ""),
+        extra=getattr(config, "extra", None),
+        offline=getattr(config, "offline", None),
+    )

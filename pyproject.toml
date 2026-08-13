@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codelore"
-version = "1.0.0"
-description = "Local AI code analysis & generation via AST sidecars + semantic compression (Ollama-backed). No cloud, no Docker, no vector DB."
+version = "1.1.0"
+description = "Local AI code analysis & generation via AST sidecars + semantic compression (Ollama or any OpenAI-compatible backend). No cloud, no Docker, no vector DB."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [

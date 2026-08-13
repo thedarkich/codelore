@@ -61,7 +61,7 @@ def test_pagerank_uniform_when_no_personalization() -> None:
     """All-zero personalization degenerates to plain PageRank (no crash)."""
     router = _router(_workspace())
     graph = router._build_import_graph(router.ast.all_skeletons())
-    ranks = router._pagerank(graph, {p: 0.0 for p in graph})
+    ranks = router._pagerank(graph, dict.fromkeys(graph, 0.0))
     assert abs(sum(ranks.values()) - 1.0) < 1e-6, "ranks stay normalized"
     assert ranks["pkg/core.py"] > ranks["pkg/orphan.py"], "hub beats leaf"
 

@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 import pytest
 
+
 def _ollama_reachable(url: str = "http://localhost:11434", timeout: float = 0.6) -> bool:
     """Best-effort TCP probe; no HTTP traffic."""
     try:

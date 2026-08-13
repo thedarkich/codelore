@@ -6,14 +6,12 @@ Part B вЂ” live Ollama end-to-end query against a real encoder (qwen3:0.6b d
 from __future__ import annotations
 
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from codelore.llm_client import OllamaClient
 from codelore.router import CodeloreRouter
-from codelore.semantic import SemanticEngine
 
 CALC = '''"""Calculator domain service."""
 import sqlite3
@@ -103,7 +101,7 @@ def test_part_A_mock_router() -> None:
     query = "add a multiply method"
     prompt, ranked = router.build_prompt(query)
     assert isinstance(ranked, list), "ranked list returned alongside prompt"
-    assert "<ast_structure>" in prompt and "</ast_structure>" in prompt, f"missing ast tag in prompt"
+    assert "<ast_structure>" in prompt and "</ast_structure>" in prompt, "missing ast tag in prompt"
     assert "<semantic_logic>" in prompt and "</semantic_logic>" in prompt, "missing semantic tag"
     assert "<user_query>" in prompt and query in prompt, "missing user query"
     assert "class Calculator" in prompt, "AST block must contain class signature"
@@ -127,6 +125,7 @@ def test_part_A_mock_router() -> None:
     assert len(mock.calls) == 4, f"one new generate call expected, got {len(mock.calls)} calls"
     print("[A] Phase 3 routing + caching checks PASSED")
 import pytest
+
 
 @pytest.mark.integration
 def test_part_B_live_ollama() -> None:
@@ -170,7 +169,6 @@ def test_part_C_repl_importable() -> None:
     We don't drive input(); instead we check the module imports without syntax
     errors and exposes the expected public symbols.
     """
-    import importlib
 
     import codelore.repl as repl_mod
 

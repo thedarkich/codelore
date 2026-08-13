@@ -13,12 +13,12 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import time
 from pathlib import Path
 from typing import Any
 
 from .ast_engine import ASTEngine, load_cache
-from .llm_client import ENV_EMBED_MODEL, PREFERRED_EMBED_MODELS, OllamaClient
+from .config import CodeloreConfig
+from .llm_client import ENV_EMBED_MODEL, PREFERRED_EMBED_MODELS
 
 EMBEDDINGS_CACHE_FILENAME = "embeddings.json"
 EMBEDDINGS_SCHEMA_VERSION = "codelore.embed.v1"
@@ -46,11 +46,13 @@ class EmbeddingEngine:
     def __init__(
         self,
         workspace: str | Path,
-        client: OllamaClient,
+        client: Any,  # OllamaClient / OpenAICompatibleClient / test double
         ast_engine: ASTEngine | None = None,
+        config: CodeloreConfig | None = None,
     ):
         self.ast = ast_engine or ASTEngine(workspace)
         self.client = client
+        self.config = config
         self.cache_path = self.ast.cache_dir / EMBEDDINGS_CACHE_FILENAME
         self.enabled = False
         self.embed_model: str | None = None
@@ -77,7 +79,9 @@ class EmbeddingEngine:
             prefix_matches = [m for m in available if m.startswith(query + ":") or m.split(":")[0] == query]
             return prefix_matches[0] if prefix_matches else None
 
-        env_model = os.environ.get(ENV_EMBED_MODEL)
+        env_model = os.environ.get(ENV_EMBED_MODEL) or (
+            self.config.resolved_embed_model if self.config is not None else None
+        )
         candidate_names: list[str] = []
         if env_model:
             candidate_names.append(env_model)
@@ -98,7 +102,7 @@ class EmbeddingEngine:
         if not self.cache_path.is_file():
             return {"version": EMBEDDINGS_SCHEMA_VERSION, "model": self.embed_model, "files": {}}
         try:
-            with open(self.cache_path, "r", encoding="utf-8") as fh:
+            with open(self.cache_path, encoding="utf-8") as fh:
                 data = json.load(fh)
             if data.get("model") != self.embed_model:
                 # Embedding space changed — invalidate everything
@@ -164,8 +168,8 @@ class EmbeddingEngine:
 
     def _atomic_write(self, data: dict) -> None:
         """Atomically rewrite embeddings.json (import deferred so module loads fast)."""
-        import tempfile
         import os
+        import tempfile
 
         text = json.dumps(data, ensure_ascii=False)
         fd, tmp = tempfile.mkstemp(dir=self.cache_path.parent, prefix=".CODELORE_emb_", suffix=".tmp")
