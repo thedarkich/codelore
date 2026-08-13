@@ -11,6 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import pytest
+
 from codelore.embed import EmbeddingEngine
 from codelore.llm_client import GenerateResult, OllamaClient
 from codelore.router import CodeloreRouter
@@ -212,8 +214,6 @@ def test_prompt_structure_regression() -> None:
     print("   prompt schema intact")
 
 # ---------------------------------------------------------------- Part B
-
-import pytest
 
 
 @pytest.mark.integration

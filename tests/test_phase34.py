@@ -10,6 +10,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from codelore.llm_client import OllamaClient
 from codelore.router import CodeloreRouter
 
@@ -124,7 +126,6 @@ def test_part_A_mock_router() -> None:
     assert r2.cached == 1, f"calculator.py should now be cache-hit, got {r2}"
     assert len(mock.calls) == 4, f"one new generate call expected, got {len(mock.calls)} calls"
     print("[A] Phase 3 routing + caching checks PASSED")
-import pytest
 
 
 @pytest.mark.integration

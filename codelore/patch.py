@@ -91,15 +91,15 @@ def parse_patch(text: str) -> list[FilePatch]:
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
-        if _looks_like_path(stripped) and i + 1 < len(lines):
+        if _looks_like_path(stripped) and i + 1 < len(lines) \
+                and lines[i + 1].strip() == SEARCH_MARKER:
             # Tentative path; only "commit" to it if followed by a search marker.
-            if lines[i + 1].strip() == SEARCH_MARKER:
-                current_path = stripped.replace("\\", "/")
-                if current_path not in paths:
-                    paths[current_path] = FilePatch(relpath=current_path)
-                    order.append(current_path)
-                i += 1
-                continue
+            current_path = stripped.replace("\\", "/")
+            if current_path not in paths:
+                paths[current_path] = FilePatch(relpath=current_path)
+                order.append(current_path)
+            i += 1
+            continue
         if stripped == SEARCH_MARKER and current_path is not None:
             search_lines: list[str] = []
             replace_lines: list[str] = []

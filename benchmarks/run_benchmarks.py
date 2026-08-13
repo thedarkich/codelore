@@ -286,7 +286,8 @@ def main():
             all_results.extend(run_baseline(repo, client, OUT_DIR))
         except Exception as e:
             print(f"!!! {repo['name']} FAILED: {e}")
-            import traceback; traceback.print_exc()
+            import traceback
+            traceback.print_exc()
 
     # Aggregate
     report_path = OUT_DIR / "benchmark_results.json"

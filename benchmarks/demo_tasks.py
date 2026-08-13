@@ -83,7 +83,7 @@ def main() -> int:
         res = apply_patch(ws, ans.patches)
         after = target.read_text(encoding="utf-8")
         changed = "0.02" in after and "0.013" not in after.replace("0.0135", "")
-        print(f"   AFTER: ", [ln.strip() for ln in after.splitlines() if "0.02" in ln])
+        print("   AFTER: ", [ln.strip() for ln in after.splitlines() if "0.02" in ln])
         ok = res.ok and changed
     else:
         print(f">> (no patch; raw text:) {ans.text[:300]}")
@@ -120,11 +120,10 @@ def main() -> int:
         if t.endswith(".py"):
             if t.split("/")[-1] not in real_basenames and t not in real_paths:
                 invented.append(t)
-        elif base and base not in real_syms and base not in real_basenames:
-            # ignore plain words echoing the question / generic terms
-            if base.lower() not in ("warp", "drive", "plasma", "injector", "regulation",
-                                    "loop", "codebase", "modules", "module"):
-                invented.append(t)
+        elif base and base not in real_syms and base not in real_basenames and \
+                base.lower() not in ("warp", "drive", "plasma", "injector", "regulation",
+                                     "loop", "codebase", "modules", "module"):
+            invented.append(t)
 
     admits_absence = any(
         k in ans.text.lower()
@@ -142,7 +141,6 @@ def main() -> int:
     hr("E5  MULTI-FILE EDIT - rename register_vessel -> enroll_vessel in "
        "registry.py AND its callers")
     reg = ws / "astrolabe" / "fleet" / "registry.py"
-    before_reg = reg.read_text(encoding="utf-8")
     ans = router.answer(QUESTIONS["E5"], record_history=False)
     n_files = len(ans.patches)
     print(f">> decoder emitted patches for {n_files} file(s): "
@@ -162,7 +160,7 @@ def main() -> int:
     # ----------------------------------------------------------------
     hr("SUMMARY")
     names = ["E1 explain", "E2 paraphrase", "E3 edit", "E4 trap", "E5 multi-file"]
-    for n, ok in zip(names, results):
+    for n, ok in zip(names, results, strict=False):
         print(f"  [{'PASS' if ok else 'FAIL'}] {n}")
     score = sum(results)
     print(f"\n  {score}/{len(results)} example tasks passed")

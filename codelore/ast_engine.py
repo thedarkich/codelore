@@ -12,6 +12,7 @@ Standard library only — pure Python 3.10+, Windows-native.
 from __future__ import annotations
 
 import ast
+import contextlib
 import fnmatch
 import hashlib
 import json
@@ -309,10 +310,8 @@ def _atomic_write_json(path: Path, data: dict) -> None:
                     raise
                 time.sleep(0.01 * (2 ** attempt))
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_name)
-        except OSError:
-            pass
         raise
 
 

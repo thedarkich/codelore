@@ -32,8 +32,8 @@ from pathlib import Path
 sys.path.insert(0, r"C:\projects\project2")
 
 from codelore import OllamaClient
-from codelore.embed import EmbeddingEngine
 from codelore.ast_engine import ASTEngine
+from codelore.embed import EmbeddingEngine
 
 # ----------------------------------------------------------------------------
 # Reference answers (human-written, based on reading the repos)
@@ -266,7 +266,7 @@ def embed_text(engine: EmbeddingEngine, text: str) -> list[float] | None:
 
 def cosine(a: list[float], b: list[float]) -> float:
     import math
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
     na = math.sqrt(sum(x * x for x in a))
     nb = math.sqrt(sum(x * x for x in b))
     return dot / (na * nb + 1e-9)

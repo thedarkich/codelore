@@ -22,9 +22,7 @@ from pathlib import Path
 sys.path.insert(0, r"C:\projects\project2")
 
 from codelore import CodeloreRouter, OllamaClient
-from codelore.ast_engine import ASTEngine
 from codelore.patch import FilePatch, Hunk, apply_patch
-from codelore.router import CodeloreRouter as RouterForBench
 
 OUT_DIR = Path(r"C:\projects\project2\benchmarks")
 RESULTS: dict = {}
@@ -379,7 +377,7 @@ def main() -> int:
             for _ in range(20):
                 g = micro._build_import_graph(sk)
             build_ms = (time.perf_counter() - t0) / 20 * 1000
-            dense_base = {p: 1.0 for p in sk}
+            dense_base = dict.fromkeys(sk, 1.0)
             t0 = time.perf_counter()
             for _ in range(20):
                 micro._pagerank(g, dense_base)
@@ -490,7 +488,7 @@ def main() -> int:
     r7, _ = fresh_ws()
     patches = [FilePatch(relpath=f"new_{i}.py", hunks=[Hunk(search="", replace=f"N{i} = {i}")])
                for i in range(20)]
-    res7 = apply_patch(r7, patches)
+    apply_patch(r7, patches)
     created = sum(1 for i in range(20) if (r7 / f"new_{i}.py").exists())
     print(f"  create 20 new files: created={created}/20")
 

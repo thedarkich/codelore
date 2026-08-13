@@ -10,6 +10,7 @@ fall back to Phase-3 lexical ranking.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -178,10 +179,8 @@ class EmbeddingEngine:
                 fh.write(text)
             os.replace(tmp, self.cache_path)
         except BaseException:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp)
-            except OSError:
-                pass
             raise
 
     def rank(self, query: str) -> dict[str, float] | None:
