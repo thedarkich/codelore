@@ -1,0 +1,82 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codelore"
+version = "1.0.0"
+description = "Local AI code analysis & generation via AST sidecars + semantic compression (Ollama-backed). No cloud, no Docker, no vector DB."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [
+    { name = "Nauan Darkhan", email = "oakhinit@gmail.com" },
+]
+keywords = [
+    "ollama", "llm", "code-analysis", "ast", "local-ai",
+    "code-generation", "embeddings", "python",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Code Generators",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+requires-python = ">=3.10"
+dependencies = ["requests>=2.32.4"]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+    "ruff>=0.4",
+    "mypy>=1.8",
+]
+
+[project.urls]
+Homepage = "https://github.com/TheDarkich/codelore"
+Repository = "https://github.com/TheDarkich/codelore"
+Issues = "https://github.com/TheDarkich/codelore/issues"
+Changelog = "https://github.com/TheDarkich/codelore/blob/main/CHANGELOG.md"
+
+[project.scripts]
+codelore = "codelore.__main__:main"
+
+[tool.setuptools]
+packages = ["codelore"]
+include-package-data = false
+
+# ----- tool configs -----
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["codelore", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B", "C4", "SIM"]
+ignore = ["E501"]  # line-length handled by formatter
+
+[tool.ruff.lint.isort]
+known-first-party = ["codelore"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+mypy_path = "."
+packages = ["codelore"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: require a live Ollama daemon at localhost:11434",
+]

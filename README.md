@@ -1,0 +1,334 @@
+<div align="center">
+
+# codelore
+
+**Grounded local code intelligence on a single consumer GPU.**
+
+[![Version](https://img.shields.io/badge/version-1.0.0-2ea44f)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](pyproject.toml)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](README.md)
+[![Stars](https://img.shields.io/github/stars/TheDarkich/codelore)](https://github.com/TheDarkich/codelore)
+[![No Cloud](https://img.shields.io/badge/cloud-none-2ea44f)](README.md)
+[![No Docker](https://img.shields.io/badge/docker-none-2ea44f)](README.md)
+
+</div>
+
+<p align="center">
+  <img src="assets/banner.png" alt="codelore" width="100%">
+</p>
+
+Local-first AI code analysis and generation. codelore routes every query through **AST skeletons, semantic summaries, and import-graph PageRank** into a small decoder running on your own [Ollama](https://ollama.com) daemon. Air-gapped by default, stdlib-first, no telemetry, no containers.
+
+## Features
+
+<table>
+<tr>
+<td width="50%">
+
+**🏠 Fully local by default**
+
+No cloud APIs, no accounts, no telemetry. The only network client is one file (`llm_client.py`) talking to `localhost:11434`. Everything else stays on your machine.
+
+</td>
+<td width="50%">
+
+**🗺️ Maps your entire codebase**
+
+Every `.py` file is parsed via the standard `ast` module into a JSON sidecar: imports, classes, methods, signatures, docstrings. SHA-256 invalidation keeps warm rescans at ~2 ms/file.
+
+</td>
+</tr>
+<tr>
+<td width="50%">
+
+**🔍 Three-signal hybrid ranking**
+
+Lexical matching (path ×3, symbol ×2, summary ×1), cosine similarity over encoder summaries, and personalized PageRank over the import graph — blended adaptively per query.
+
+</td>
+<td width="50%">
+
+**🧩 Atomic patch generation**
+
+Aider-style SEARCH/REPLACE patch hunks. Resolved by exact, whitespace-normalized, then fuzzy match. All-or-nothing apply: one failed hunk aborts the whole patch set.
+
+</td>
+</tr>
+<tr>
+<td width="50%">
+
+**💻 Consumer GPU class**
+
+Encoder (0.6B) and decoder (8B) co-resident at ~9.2 GB VRAM peak. Comfortably inside a 12 GB budget — no datacenter required.
+
+</td>
+<td width="50%">
+
+**📦 No Docker, no vector DB**
+
+Pure Python, stdlib-first, one `requests` dependency. The "vector database" is a JSON cache folder. The "orchestrator" is a local Ollama daemon.
+
+</td>
+</tr>
+<tr>
+<td width="50%">
+
+**🔒 Hard air-gap mode**
+
+`CODELORE_OFFLINE=1` makes any non-localhost endpoint fail at startup. For air-gapped environments, regulated code, or plain paranoia.
+
+</td>
+<td width="50%">
+
+**🧪 Honest benchmarks**
+
+96% gold-answer accuracy on code the decoder has never seen, vs. 16% for a naive paste baseline. Measured on invented symbols with zero training prior.
+
+</td>
+</tr>
+<tr>
+<td width="50%">
+
+**🔌 Any Ollama model**
+
+Swap the decoder or encoder freely — qwen3:8b is the default, but any chat model works; ranking degrades gracefully when the embedding model is absent.
+
+</td>
+<td width="50%">
+
+**🛡️ Refuses to hallucinate**
+
+Asked about a module that does not exist ("how does the warp drive work?"), codelore declines instead of inventing an answer — verified automatically.
+
+</td>
+</tr>
+</table>
+
+<p align="center">
+  <img src="assets/architecture.png" alt="codelore architecture" width="85%">
+</p>
+
+## Getting Started
+
+```bash
+pip install codelore
+
+# Pull the models (once)
+ollama pull qwen3:8b           # decoder (8B chat reasoner)
+ollama pull qwen3:0.6b         # encoder (semantic compressor)
+ollama pull nomic-embed-text   # optional, for paraphrase ranking
+```
+
+## Usage
+
+### 1. Index your codebase
+
+```bash
+cd /to/your/project
+codelore init .
+```
+
+```
+[ast]      parsed=13 cached=0 errors=0 total=13
+[semantic] 13 generated, 0 cached, 0 errors
+[embed]    hybrid ranking active (nomic-embed-text)
+[init] done. Run: codelore chat
+```
+
+`init` is a one-shot warmup: AST scan, semantic compression, embeddings. If Ollama is unreachable it degrades gracefully and tells you how to finish indexing later.
+
+### 2. Ask questions
+
+```bash
+codelore chat .
+```
+
+```
+[codelore] workspace -> C:\to\your\project
+
+codelore> how does the cache invalidation work?
+
+codelore> /files cache invalidation          # what will the decoder see?
+  12.3  codelore/ast_engine.py [cache, invalidate, sha256, mtime]
+   4.1  codelore/llm_client.py [cache, request]
+   0.7  tests/test_phase1.py [cache, invalidate]
+
+codelore> /show codelore/ast_engine.py       # inspect the grounded context
+{
+  "path": "codelore/ast_engine.py",
+  "imports": ["ast", "hashlib", "json", "pathlib"],
+  "classes": ["ASTEngine"],
+  "functions": ["_cache_key", "scan", "get_skeleton"],
+  ...
+}
+```
+
+The answer streams from qwen3:8b — but it reads the skeleton above, it does not guess. `[codelore] ranking=hybrid` tells you which retrieval blend fired.
+
+### 3. Edit files with patches
+
+```bash
+codelore> add type hints to the public class APIs
+[codelore] ranking=hybrid  decoder=qwen3:8b [edit->raw]
+...the decoder reads raw_source of the target file and returns patch hunks...
+
+codelore> /apply
+[preview] the following changes will be written:
+  - codelore/router.py (1 hunk)
+Apply? [y/N] y
+[applied] codelore/router.py
+```
+
+Patch format (aider-inspired, marker-based):
+
+```
+codelore/router.py
+<<<<<<< SEARCH
+def rank(self, query: str) -> list[RankedFile]:
+=======
+def rank(self, query: str) -> list[RankedFile]:
+    """Blend lexical, embedding, and graph scores for the query."""
+>>>>>>> REPLACE
+```
+
+Why it is safe:
+
+- Every hunk must match the actual file (exact → whitespace-normalized → fuzzy at 85 % similarity), or the whole patch set is **rejected** — never partially applied.
+- Nothing is written until *every* hunk is located, so a bad edit cannot corrupt your files.
+- Paths are validated to stay inside the workspace (`../escape` attempts fail).
+- The decoder can decline with `NO_PATCH` when a change cannot be expressed as patches.
+- Use `/apply --yes` to skip confirmation; `NO_PATCH` and `[applied]`/`[rejected]` outcomes are explicit.
+
+### 4. Non-interactive CLI
+
+```bash
+codelore status                # Ollama health + models
+codelore scan .                # AST only
+codelore semantic .            # semantic pass on the cache
+codelore show . src/main.py    # AST skeleton of one file (JSON)
+codelore semantic-show . src/main.py
+```
+
+## How it works
+
+Three complementary retrieval signals, blended per query:
+
+| Signal | What it does | Cost |
+|---|---|---|
+| **Lexical** | Weighs path (×3), symbol (×2), summary content (×1) at word boundaries | ~free |
+| **Embedding** *(optional)* | Cosine similarity over encoder summaries; rescues paraphrase queries | 50 ms/file |
+| **Import-graph PageRank** | Personalized PageRank (damping 0.85, 30 iters) over module imports, degree-capped against ranking-sink hijacking | 3.7 ms @ 255 files |
+
+The blend hands the decoder a structured prompt — `<ast_structure>` skeletons, `<semantic_logic>` summaries, `<history>`, and on edit intent the `<raw_source>`. The model never guesses structure; it reads it.
+
+## The Numbers
+
+**On code the decoder has never seen** (synthetic 68-file repo, invented symbols, zero training prior) — the honest test for a private codebase:
+
+| | gold answers | grounding |
+|---|---|---|
+| **codelore** | **24/25 (96 %)** | **0.92** |
+| baseline (paste most-relevant files) | 4/25 (16 %) | 0.90 |
+
+**On 6 famous repos** (click, requests, flask, fastapi, rich, sqlalchemy) the baseline partially recovers via memorization, but **31 % of the file/symbol paths it cites do not exist**. codelore's grounding is ~20 points higher — the property that matters once your code is not in the training set.
+
+| Stage | Latency (RTX 4070 Super, 12 GB) |
+|---|---|
+| AST re-scan (13 files) | ~3 ms cached, ~30 ms cold |
+| Semantic (encoder 0.6B) | 0.5–0.9 s/file |
+| Embedding (nomic-embed-text) | 50 ms/file |
+| Decoder answer (8B) | 4–13 s streaming |
+
+## Configuration
+
+<details>
+<summary>Environment variables, REPL commands, and the prompt format</summary>
+
+### Environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `CODELORE_OLLAMA_URL` | `http://localhost:11434` | Ollama endpoint |
+| `CODELORE_DECODER_MODEL` | `qwen3:8b` | chat model |
+| `CODELORE_ENCODER_MODEL` | `qwen3:0.6b` | semantic compressor |
+| `CODELORE_EMBED_MODEL` | auto-detect | override embedding model |
+| `CODELORE_OFFLINE` | unset | `1` = hard-fail any non-localhost Ollama URL |
+
+### REPL commands
+
+| Command | Action |
+|---|---|
+| `/help` | show this table |
+| `/workspace PATH` | switch workspace |
+| `/rescan [--force] [--with-semantic]` | re-parse changed files |
+| `/semantic [--force]` | run semantic pass alone |
+| `/files [query]` | list ranked files (with relevance matches) |
+| `/show RELPATH` | dump cached AST skeleton |
+| `/sem RELPATH` | dump semantic summary |
+| `/models` | list Ollama models |
+| `/prompt QUERY` | print the prompt without calling the decoder |
+| `/history` | show session Q&A |
+| `/apply [--yes]` | preview + apply the patch from the last edit answer |
+| `/exit` | quit |
+
+### What the prompt looks like
+
+```xml
+<ast_structure>
+  ... deterministic skeleton of top-ranked files ...
+</ast_structure>
+
+<semantic_logic>
+  - path/to/file.py: dense prose summary from encoder ...
+</semantic_logic>
+
+<conversation_history>
+  Q: previous question
+  A: previous answer (clipped to 400 chars)
+</conversation_history>
+
+[optional edit intent]
+
+<raw_source path="relative/file.py">
+... file contents, ≤9000 chars ...
+</raw_source>
+
+<user_query>
+your question here
+</user_query>
+```
+
+</details>
+
+## Development
+
+```bash
+pip install -e .[dev]
+pytest                          # unit + mocked integration
+pytest -m integration           # requires live Ollama
+```
+
+```
+codelore/
+├─ ast_engine.py     # AST walk + SHA-256 sidecar cache (schema v1)
+├─ semantic.py       # prose summaries via encoder
+├─ embed.py          # cosine ranking (optional)
+├─ router.py         # hybrid score blend, prompt assembly, streaming
+├─ repl.py           # interactive chat, slash commands, /apply patches
+├─ patch.py          # SEARCH/REPLACE patch parsing + atomic apply
+├─ llm_client.py     # Ollama REST client (generate, stream, embed, offline guard)
+└─ __main__.py       # CLI entry: init/scan/semantic/show/chat/status
+```
+
+## Community & Resources
+
+- [GitHub Repository](https://github.com/TheDarkich/codelore)
+- [Release Notes](https://github.com/TheDarkich/codelore/releases)
+- [Issues](https://github.com/TheDarkich/codelore/issues)
+- [Change Log](CHANGELOG.md)
+- [Testing Guide](TESTING.md)
+
+## License
+
+[MIT](LICENSE) © 2026 Nauan Darkhan

@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+
+# Caches (runtime artifacts, always regenerable)
+.codelore_cache/
+
+# LaTeX aux
+docs/research/*.aux
+docs/research/*.log
+docs/research/*.out
+docs/research/comment.cut
+docs/research/pdf.txt
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
