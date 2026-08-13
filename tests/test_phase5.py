@@ -172,7 +172,7 @@ def test_embedding_engine_fallback_and_integration() -> None:
 
     # router blends lexical + embed score: first prep the router (fills AST+semantic caches),
     # then build the embedding engine against those populated caches.
-    router = _prep_router(root)
+    router = _prep_router(root, StreamingMockClient())
 
     class FakeEmbedClient:
         def healthy(self, timeout=3.0):
