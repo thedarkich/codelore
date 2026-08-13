@@ -286,9 +286,12 @@ Point the `openai` backend at anything that speaks OpenAI's API:
 | [llama.cpp server](https://github.com/ggml-org/llama.cpp) | `http://localhost:8080/v1` | |
 | [LM Studio](https://lmstudio.ai) | `http://localhost:1234/v1` | |
 | [Ollama](https://ollama.com) | `http://localhost:11434` | `backend = "ollama"` (native API) |
+| [Anthropic Claude](https://docs.anthropic.com/en/api/openai-sdk) | `https://api.anthropic.com/v1` | `claude-sonnet-5`, `claude-opus-5`, ... (official OpenAI-compat layer) |
+| [Kimi / Moonshot](https://platform.kimi.ai) | `https://api.moonshot.ai/v1` | `kimi-k3`, `kimi-k2.7-code`, ... |
+| [Gemini](https://ai.google.dev/gemini-api/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai` | Google's official OpenAI-compat endpoint |
 | [DeepSeek](https://platform.deepseek.com) | `https://api.deepseek.com` | needs `api_key` |
 | [OpenAI](https://platform.openai.com) | `https://api.openai.com/v1` | needs `api_key` |
-| [OpenRouter](https://openrouter.ai) | `https://openrouter.ai/api/v1` | needs `api_key` |
+| [OpenRouter](https://openrouter.ai) | `https://openrouter.ai/api/v1` | needs `api_key`; routes to Claude/Kimi/Gemini too |
 
 Cloud endpoints keep your data in the prompt by explicit choice only; the
 `offline = true` flag (or `CODELORE_OFFLINE=1`) makes any non-localhost URL
@@ -298,6 +301,23 @@ fail at startup, preserving the air-gap promise.
 > summaries) and your best chat model as `decoder`. `embed` is optional — a
 > working embedding endpoint enables paraphrase ranking, otherwise ranking
 > falls back to lexical + graph signals.
+
+**Provider caveats to know before you commit:**
+
+- **Embeddings**: Anthropic, Moonshot (Kimi), and DeepSeek have **no
+  embeddings API**. codelore detects this and gracefully falls back to
+  lexical + graph ranking — chat still works, only paraphrase ranking is
+  off. Providers with embedding endpoints (OpenAI, Gemini, vLLM with
+  `BAAI/bge-m3` etc., LM Studio) get full hybrid ranking.
+- **Reasoning models**: Claude and Kimi K3 reason by default and are billed
+  per output token — leave big reasoners on the `decoder` role and use a
+  small/cheap model as `encoder`, or your per-file summaries get expensive
+  fast. Reasoning text (e.g. `reasoning_content`) is surfaced but excluded
+  from summaries; set model-specific effort via `[model.extra]` if the
+  provider supports it.
+- **Anthropic compat layer** requires `max_tokens` (codelore always sends
+  it) and is intended for evaluation; prompt caching, PDFs, and extended
+  thinking are native-API-only features.
 
 ### Environment variables
 
