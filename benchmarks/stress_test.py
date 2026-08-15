@@ -9,22 +9,25 @@ Sections:
   E. Patch stress: volume, accept/reject correctness, atomicity, throughput
   F. E2E shootout on the unseen repo: codelore vs baseline (grounding + gold)
 
-Writes benchmarks/stress_results.json. All output ASCII (cp1251-safe).
+Writes {OUT_DIR}/stress_results.json. All output ASCII (cp1251-safe).
 """
 from __future__ import annotations
 
 import json
+import os
+import re
 import statistics
 import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, r"C:\projects\project2")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from codelore import CodeloreRouter, OllamaClient
 from codelore.patch import FilePatch, Hunk, apply_patch
 
-OUT_DIR = Path(r"C:\projects\project2\benchmarks")
+OUT_DIR = Path(os.environ.get("CODELORE_OUT_DIR", Path(__file__).resolve().parent / "output"))
+OUT_DIR.mkdir(parents=True, exist_ok=True)
 RESULTS: dict = {}
 
 
@@ -262,6 +265,57 @@ QUESTIONS = {
 }
 
 
+CITE_RE = re.compile(r"`[^`]+`|\b[A-Za-z_][A-Za-z0-9_]*\([^)]*\)|\b[\w./\\-]+\.py\b")
+BUILTIN_IGNORE = {"print", "len", "str", "int", "float", "open", "range", "sum",
+                  "max", "min", "abs", "list", "dict", "set", "type", "round"}
+
+
+def make_grounding(skels: dict[str, dict]) -> callable:
+    """Build a grounding scorer against the AST skeletons of the repo.
+
+    Returns f(text) -> fraction of cited symbols/paths that actually exist.
+    """
+    ast_symbols: set[str] = set()
+    for s in skels.values():
+        for fn in s.get("functions", []):
+            ast_symbols.add(fn.get("name", ""))
+        for c in s.get("classes", []):
+            ast_symbols.add(c.get("name", ""))
+            for m in c.get("methods", []):
+                ast_symbols.add(m.get("name", ""))
+    ast_paths = set(skels.keys())
+    ast_basenames = {p.split("/")[-1] for p in ast_paths}
+
+    def grounding(text: str) -> float:
+        cited: list[str] = []
+        verified = 0
+        for m in CITE_RE.finditer(text):
+            tok = m.group(0).strip("`")
+            if tok.endswith(")"):
+                name = tok.split("(")[0].split(".")[-1].split("\\")[-1]
+                if len(name) < 3 or name in BUILTIN_IGNORE:
+                    continue
+                cited.append(name)
+                if name in ast_symbols:
+                    verified += 1
+            elif tok.endswith(".py"):
+                base = tok.split("/")[-1].split("\\")[-1]
+                cited.append(base)
+                if base in ast_basenames:
+                    verified += 1
+            else:
+                inner = tok.split(".")[-1]
+                if len(inner) >= 3 and inner not in BUILTIN_IGNORE and not inner[0].isdigit():
+                    cited.append(inner)
+                    if inner in ast_symbols or any(
+                        tok in p or tok.split(".")[0] + ".py" in ast_basenames for p in ast_paths
+                    ):
+                        verified += 1
+        return verified / len(cited) if cited else 1.0
+
+    return grounding
+
+
 # ---------------------------------------------------------------------------
 # C. latency helpers
 # ---------------------------------------------------------------------------
@@ -325,6 +379,16 @@ def main() -> int:
     section("B. cold-start throughput")
     router = CodeloreRouter(ws)
     client = router.client
+    print(f"  models in use: decoder={router.decoder_model} | "
+          f"encoder={os.environ.get('CODELORE_ENCODER_MODEL', 'qwen3:0.6b')} | "
+          f"embed={os.environ.get('CODELORE_EMBED_MODEL', 'auto-detect')}")
+    print("  (override any of them via CODELORE_DECODER_MODEL / "
+          "CODELORE_ENCODER_MODEL / CODELORE_EMBED_MODEL)")
+    RESULTS["models"] = {
+        "decoder": router.decoder_model,
+        "encoder": os.environ.get("CODELORE_ENCODER_MODEL", "qwen3:0.6b"),
+        "embed": os.environ.get("CODELORE_EMBED_MODEL", "auto-detect"),
+    }
     t0 = time.perf_counter()
     rep = router.ast.scan()
     scan_s = time.perf_counter() - t0
@@ -366,8 +430,9 @@ def main() -> int:
     RESULTS["latency"] = {"hybrid": lat_hybrid, "lexical": lat_lex}
 
     # PageRank microbench on the sqlalchemy graph (255 files) if cache exists
-    sa_cache = Path(r"C:\projects\benchmark_sqlalchemy\lib\sqlalchemy")
-    if sa_cache.is_dir():
+    sa_src = os.environ.get("SQLALCHEMY_SRC")
+    sa_cache = Path(sa_src) if sa_src else None
+    if sa_cache and sa_cache.is_dir():
         from codelore.ast_engine import ASTEngine
         sa_ast = ASTEngine(sa_cache)
         sk = sa_ast.all_skeletons()
@@ -532,47 +597,7 @@ def main() -> int:
         baseline_names = [p.name for p in all_py[:6]]
         print(f"  baseline pastes: {baseline_names} ({len(blob)} chars)")
 
-        import re
-        cite_re = re.compile(r"`[^`]+`|\b[A-Za-z_][A-Za-z0-9_]*\([^)]*\)|\b[\w./\\-]+\.py\b")
-        builtin_ignore = {"print", "len", "str", "int", "float", "open", "range", "sum",
-                          "max", "min", "abs", "list", "dict", "set", "type", "round"}
-        ast_symbols: set[str] = set()
-        for s in skels.values():
-            for fn in s.get("functions", []):
-                ast_symbols.add(fn.get("name", ""))
-            for c in s.get("classes", []):
-                ast_symbols.add(c.get("name", ""))
-                for m in c.get("methods", []):
-                    ast_symbols.add(m.get("name", ""))
-        ast_paths = set(skels.keys())
-        ast_basenames = {p.split("/")[-1] for p in ast_paths}
-
-        def grounding(text: str) -> float:
-            cited: list[str] = []
-            verified = 0
-            for m in cite_re.finditer(text):
-                tok = m.group(0).strip("`")
-                if tok.endswith(")"):
-                    name = tok.split("(")[0].split(".")[-1].split("\\")[-1]
-                    if len(name) < 3 or name in builtin_ignore:
-                        continue
-                    cited.append(name)
-                    if name in ast_symbols:
-                        verified += 1
-                elif tok.endswith(".py"):
-                    base = tok.split("/")[-1].split("\\")[-1]
-                    cited.append(base)
-                    if base in ast_basenames:
-                        verified += 1
-                else:
-                    inner = tok.split(".")[-1]
-                    if len(inner) >= 3 and inner not in builtin_ignore and not inner[0].isdigit():
-                        cited.append(inner)
-                        if inner in ast_symbols or any(
-                            tok in p or tok.split(".")[0] + ".py" in ast_basenames for p in ast_paths
-                        ):
-                            verified += 1
-            return verified / len(cited) if cited else 1.0
+        grounding = make_grounding(skels)
 
         for qid, q in QUESTIONS.items():
             markers = gold[qid]

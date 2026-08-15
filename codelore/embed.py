@@ -105,11 +105,11 @@ class EmbeddingEngine:
         try:
             with open(self.cache_path, encoding="utf-8") as fh:
                 data = json.load(fh)
+            if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
+                raise ValueError("bad cache shape")
             if data.get("model") != self.embed_model:
                 # Embedding space changed — invalidate everything
                 return {"version": EMBEDDINGS_SCHEMA_VERSION, "model": self.embed_model, "files": {}}
-            if not isinstance(data.get("files"), dict):
-                raise ValueError
             return data
         except (OSError, ValueError, json.JSONDecodeError):
             return {"version": EMBEDDINGS_SCHEMA_VERSION, "model": self.embed_model, "files": {}}
@@ -133,7 +133,8 @@ class EmbeddingEngine:
 
         summaries = self._all_summaries()
         cache = self._load()
-        files: dict[str, dict] = cache["files"]
+        raw_files = cache["files"]
+        files: dict[str, dict[str, Any]] = raw_files if isinstance(raw_files, dict) else {}
         out: dict[str, list[float]] = {}
         changed = False
 
@@ -167,7 +168,7 @@ class EmbeddingEngine:
             self._atomic_write(cache)
         return out
 
-    def _atomic_write(self, data: dict) -> None:
+    def _atomic_write(self, data: dict[str, Any]) -> None:
         """Atomically rewrite embeddings.json (import deferred so module loads fast)."""
         import os
         import tempfile

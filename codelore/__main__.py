@@ -162,6 +162,12 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 1
 
 
+def _cmd_gui(args: argparse.Namespace) -> int:
+    from .gui import main as gui_main  # deferred: tkinter only needed for `gui`
+
+    return gui_main()
+
+
 def _cmd_chat(args: argparse.Namespace) -> int:
     ws = _resolve_workspace(args.workspace or os.getcwd())
     config = _load_config(args)
@@ -230,13 +236,17 @@ def build_parser() -> argparse.ArgumentParser:
     _add_config_flag(sp)
     sp.set_defaults(fn=_cmd_chat)
 
+    sp = sub.add_parser("gui", help="Launch the desktop app (pick a folder, configure models)")
+    sp.set_defaults(fn=_cmd_gui)
+
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return args.fn(args)
+    result = args.fn(args)
+    return int(result) if result is not None else 0
 
 
 if __name__ == "__main__":

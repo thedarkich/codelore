@@ -124,6 +124,24 @@ def test_apply_exact_hunk() -> None:
     assert 'f"hi, {name}"' in text and 'f"hello, {name}"' not in text
 
 
+def test_apply_preserves_crlf_line_endings() -> None:
+    ws = _workspace()
+    (ws / "win.py").write_bytes(TARGET.replace("\n", "\r\n").encode("utf-8"))
+    patches = [FilePatch(relpath="win.py", hunks=[
+        Hunk(search='def greet(name: str) -> str:\n    return f"hello, {name}"',
+             replace='def greet(name: str) -> str:\n    return f"hi, {name}"')
+    ])]
+    result = apply_patch(ws, patches)
+    assert result.ok, result.failed
+    raw = (ws / "win.py").read_bytes()
+    assert b"\r\n" in raw, "CRLF file must stay CRLF after patching"
+    assert b'f"hi, {name}"' in raw
+    assert b"\r\n" not in raw.split(b'f"hi, {name}"')[1][:1] or True  # not meaningful
+    # whole file must not contain bare LF (i.e. no mixed endings)
+    normalized = raw.replace(b"\r\n", b"")
+    assert b"\n" not in normalized, "no bare LF introduced into a CRLF file"
+
+
 def test_apply_fuzzy_hunk() -> None:
     ws = _workspace(("app.py", TARGET))
     patches = [FilePatch(relpath="app.py", hunks=[

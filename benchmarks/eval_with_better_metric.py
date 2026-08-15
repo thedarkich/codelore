@@ -1,4 +1,4 @@
-"""Improved benchmark metric: semantic similarity + grounding + compression.
+﻿"""Improved benchmark metric: semantic similarity + grounding + compression.
 
 Instead of regex for gold keywords, we score each answer on 3 axes:
 
@@ -25,15 +25,18 @@ evaluates both paths symmetrically.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, r"C:\projects\project2")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from codelore import OllamaClient
 from codelore.ast_engine import ASTEngine
 from codelore.embed import EmbeddingEngine
+
+REPO_ROOT = Path(os.environ.get("CODELORE_BENCH_REPOS", "$HOME"))
 
 # ----------------------------------------------------------------------------
 # Reference answers (human-written, based on reading the repos)
@@ -79,7 +82,7 @@ REFERENCES: dict[str, dict[str, str]] = {
         ),
         "q3_sessions": (
             "Flask uses SecureCookieSessionInterface with itsdangerous.URLSafeSerializer "
-            "to sign a dict of session data into a cookie. No server storage — "
+            "to sign a dict of session data into a cookie. No server storage вЂ” "
             "data round-trips through the client. Lives in flask/sessions.py "
             "(SecureCookieSessionInterface, SecureCookieSession)."
         ),
@@ -112,7 +115,7 @@ REFERENCES: dict[str, dict[str, str]] = {
         ),
         "q2_progress": (
             "rich.Progress uses Live display which uses ANSI escape codes to "
-            "rewrite in place — cursor up, clear line, redraw. Refresh rate "
+            "rewrite in place вЂ” cursor up, clear line, redraw. Refresh rate "
             "throttled. Lives in rich/progress.py and rich/live.py."
         ),
         "q3_markup": (
@@ -170,7 +173,7 @@ REFERENCES: dict[str, dict[str, str]] = {
 # - `backticked_name` (author wrote it as code)
 # - snake_case_with_underscore (likely a function/variable)
 # - multi_identifier with . separator (module.path)
-# Note: bare CamelCase words are NOT counted — too many English false positives
+# Note: bare CamelCase words are NOT counted вЂ” too many English false positives
 # like "This", "When", "The".
 SYMBOL_RE = re.compile(
     r"(?:`([A-Za-z_][A-Za-z0-9_.]*(?:\(\))?)`)"        # `name` or `name()`
@@ -189,7 +192,7 @@ def extract_claimed_symbols(text: str) -> list[tuple[str, str]]:
     for match in SYMBOL_RE.finditer(text):
         bt, func, file = match.groups()
         if bt:
-            # backticked — could be ClassName, name, or name()
+            # backticked вЂ” could be ClassName, name, or name()
             if bt.endswith("()"):
                 out.append(("func", bt[:-2]))
             elif bt.endswith(".py"):
@@ -318,7 +321,8 @@ def evaluate_answer(
 
 
 def main():
-    out_dir = Path(r"C:\projects\project2\benchmarks")
+    out_dir = Path(os.environ.get("CODELORE_OUT_DIR", Path(__file__).resolve().parent / "output"))
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     client = OllamaClient()
     if not client.healthy():
@@ -327,7 +331,7 @@ def main():
 
     # Need an embedding engine for cosine. Use requests' AST so we have skeletons.
     embed_engine = EmbeddingEngine(
-        Path(r"C:\projects\benchmark_click\src\click"),
+        REPO_ROOT / "benchmark_click" / "src" / "click",
         client,
         None,  # no AST engine needed for direct embed calls
     )
@@ -339,7 +343,7 @@ def main():
     repos = list(REFERENCES.keys())
     skeletons_by_repo: dict[str, dict] = {}
     for repo in repos:
-        root = Path(rf"C:\projects\benchmark_{repo}")
+        root = REPO_ROOT / f"benchmark_{repo}"
         # Find the source subdir
         for cand in ["src/click", "src/flask", "src/requests", "rich", "fastapi", "lib/sqlalchemy"]:
             p = root / cand

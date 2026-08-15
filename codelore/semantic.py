@@ -42,14 +42,128 @@ File: {filename}
 {source}
 </raw_code>
 
-Plain prose summary mentioning specific function/class names (<=120 words):"""
+Write ONLY the final prose summary (<=120 words) inside <summary> tags.
+Nothing before or after the tags:
 
-_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL | re.IGNORECASE)
+<summary></summary>"""
+
+_THINK_BLOCK_RE = re.compile(
+    r"<thinking>.*?</thinking>| thinking.*? response|<\|open\|>.*?(?:<\|close\|>|$)",
+    flags=re.DOTALL | re.IGNORECASE,
+)
+_TAG_TOKEN_RE = re.compile(r"<\|(?:open|close)\|>", flags=re.IGNORECASE)
+_SUMMARY_TAG_RE = re.compile(r"<summary>(.*?)</summary>", flags=re.DOTALL | re.IGNORECASE)
+SUMMARY_MAX_WORDS = 180
 
 
 def _strip_think_blocks(text: str) -> str:
-    """Remove <think>...</think> blocks and excess whitespace from model output."""
-    return _THINK_BLOCK_RE.sub("", text).strip()
+    """Remove  thinking / <thinking> / <|open|>...<|close|> blocks and
+    excess whitespace from model output."""
+    first = _THINK_BLOCK_RE.sub("", text)
+    return _TAG_TOKEN_RE.sub("", first).strip()
+
+
+def _cap_words(text: str, limit: int = SUMMARY_MAX_WORDS) -> str:
+    words = text.split()
+    if len(words) <= limit:
+        return text
+    return " ".join(words[:limit]).rstrip(".,:;") + "..."
+
+
+_ECHO_FOLLOWS = (
+    "The module", "This module", "The file", "This file", "The script", "This script",
+    "The package", "This package", "The class", "This class", "It provides", "It parses",
+    "It walks", "In short,",
+)
+
+
+def _cut_echo(text: str) -> str | None:
+    """Trim a leading instruction-echo (kimi-k3 style) from encoder output.
+
+    kimi-k3 sometimes answers by restating the task ("The user wants a
+    prose summary of this Python module, at most 120 words, ...") before
+    the real content. The actual summary reliably begins with a capitalized
+    subject like ``The module ...``. Case-sensitive on purpose: the echo
+    contains "this Python module" (lowercase).
+
+    Returns ``None`` when no echo boundary is found (already clean).
+    """
+    low = text.lower()
+    if not low.startswith((
+        "the user wants", "you are asked", "the task is", "as an ai",
+        "let me write", "let me draft", "here is", "here's", "i'll write",
+        "i will write", "draft:",
+    )):
+        return None
+    for marker in _ECHO_FOLLOWS:
+        idx = text.find(marker)
+        if idx > 0:
+            return text[idx:]
+    return None
+
+
+def _longest_quoted_span(text: str, min_chars: int = 60) -> str | None:
+    """Longest double-quoted span, if any.
+
+    Some chat encoders (Moonshot's kimi-k3) answer with a self-review:
+    ``"The user wants ..." Let me draft: "good summary" Count words: ...``.
+    The usable summary is the largest quoted block; anything else is noise.
+    """
+    best: str | None = None
+    start = -1
+    in_quote = False
+    for i, ch in enumerate(text):
+        if ch == '"' and not in_quote:
+            start = i
+            in_quote = True
+        elif ch == '"' and in_quote:
+            span = text[start + 1:i]
+            in_quote = False
+            if len(span) >= min_chars and (best is None or len(span) > len(best)):
+                best = span
+    return best
+
+
+_REDRAFT_MARKERS = (
+    "let me draft", "let me write", "let me count", "draft:",
+    "count words", "word count",
+)
+
+
+def _trim_redraft(text: str) -> str:
+    """Cut a re-drafting tail (kimi-k3 style) from an extracted summary.
+
+    After the content kimi-k3 sometimes appends ``Draft: "new version"`` /
+    ``Word count check: ...`` self-edits. None of these markers appear in
+    legitimate summaries, so truncation is safe.
+    """
+    low = text.lower()
+    positions = [i for m in _REDRAFT_MARKERS if (i := low.find(m)) != -1]
+    if not positions:
+        return text
+    return text[: min(positions)].rstrip()
+
+
+def _extract_summary(text: str) -> str:
+    """Pull the final summary out of encoder output.
+
+    Prefers an explicit ``<summary>...</summary>`` block; then the longest
+    quoted span (kimi-k3 drafts its answer inside quotes); then a leading
+    instruction-echo cut; finally falls back to stripping `` thinking``
+    blocks and truncating to ``SUMMARY_MAX_WORDS`` so chatty encoders
+    can't flood the cache with prompt echoes and word-count loops.
+    """
+    m = _SUMMARY_TAG_RE.search(text)
+    if m:
+        return _cap_words(_trim_redraft(m.group(1).strip()))
+    cleaned = _strip_think_blocks(text)
+    quoted = _longest_quoted_span(cleaned)
+    if quoted is not None:
+        body = _cut_echo(quoted)
+        return _cap_words(_trim_redraft(body if body is not None else quoted))
+    body = _cut_echo(cleaned)
+    chosen = body if body is not None else cleaned
+    return _cap_words(_trim_redraft(chosen))
 
 
 @dataclass
@@ -119,7 +233,12 @@ class SemanticEngine:
         config: CodeloreConfig | None = None,
     ):
         self.ast = ASTEngine(workspace)
-        self.client = client or create_client(config) if config is not None else client or OllamaClient(timeout=timeout_s)
+        if config is not None:
+            # encoder role may live on its own backend (e.g. local Ollama
+            # while the decoder goes to a cloud provider)
+            self.client = client or create_client(config, role="encoder")
+        else:
+            self.client = client or OllamaClient(timeout=timeout_s)
         self.model = (
             encoder_model
             or (config.encoder_model if config is not None else None)
@@ -129,7 +248,7 @@ class SemanticEngine:
 
     # ------------------------------------------------------------------
 
-    def _build_prompt(self, filename: str, source: str, skeleton: dict | None = None) -> str:
+    def _build_prompt(self, filename: str, source: str, skeleton: dict[str, Any] | None = None) -> str:
         if len(source) > ENCODER_MAX_SOURCE_CHARS:
             source = source[:ENCODER_MAX_SOURCE_CHARS] + "\n... (truncated)"
         public_names = self._extract_public_names(skeleton or {})
@@ -138,7 +257,7 @@ class SemanticEngine:
         )
 
     @staticmethod
-    def _extract_public_names(skeleton: dict, limit: int = 12) -> str:
+    def _extract_public_names(skeleton: dict[str, Any], limit: int = 12) -> str:
         """List top-level public functions and classes from AST skeleton.
 
         These are injected into the prompt so the encoder can ground its
@@ -237,7 +356,7 @@ class SemanticEngine:
                 continue
 
             duration_ms = (time.perf_counter() - started) * 1000.0
-            summary = _strip_think_blocks(result.text)
+            summary = _extract_summary(result.text)
             if not summary:
                 report.skipped += 1
                 report.files.append(
@@ -249,7 +368,8 @@ class SemanticEngine:
                 continue
             skeleton["semantic"] = {
                 "hash": file_hash,
-                "model": result.model,
+                "model": self.model,  # configured id; server may normalize (e.g. "kimi-k3")
+                "server_model": result.model,
                 "summary": summary,
                 "chars": len(summary),
                 "prompt_eval_count": result.prompt_eval_count,
@@ -277,7 +397,7 @@ class SemanticEngine:
 
     # ------------------------------------------------------------------
 
-    def get_semantic(self, relpath: str) -> dict | None:
+    def get_semantic(self, relpath: str) -> dict[str, Any] | None:
         """Retrieve the cached semantic block for a file, if any."""
         skel = self.ast.get_skeleton(relpath)
         if skel is None:
@@ -285,9 +405,9 @@ class SemanticEngine:
         sem = skel.get("semantic")
         return sem if isinstance(sem, dict) else None
 
-    def all_semantics(self) -> dict[str, dict]:
+    def all_semantics(self) -> dict[str, dict[str, Any]]:
         """Map of relpath -> semantic block for every file that has one."""
-        out: dict[str, dict] = {}
+        out: dict[str, dict[str, Any]] = {}
         for rel, skel in self.ast.all_skeletons().items():
             sem = skel.get("semantic")
             if isinstance(sem, dict):

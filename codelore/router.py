@@ -13,20 +13,27 @@ Upgrades over Phase-3 v1:
 from __future__ import annotations
 
 import re
+import shlex
+import shutil
+import subprocess
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .ast_engine import ASTEngine
+from .ast_engine import ASTEngine, load_cache
 from .config import CodeloreConfig
-from .llm_client import DEFAULT_DECODER_MODEL, OllamaClient, OllamaError
-from .patch import PATCH_FORMAT_INSTRUCTION, FilePatch, parse_patch
+from .embed import EmbeddingEngine
+from .llm_client import DEFAULT_DECODER_MODEL, OllamaClient, OllamaError, create_client
+from .patch import PATCH_FORMAT_INSTRUCTION, FilePatch, apply_patch, parse_patch
 from .semantic import SemanticEngine
 
 DECODER_TIMEOUT_S = 600
+VERIFY_TIMEOUT_S = 300
 QUERY_TOKEN_RE = re.compile(r"[a-zA-Z_][a-zA-Z0-9_./\\-]*")
+MENTION_RE = re.compile(r"@([A-Za-z0-9_][A-Za-z0-9_./\\-]*\.py)")
 EDIT_INTENT_RE = re.compile(
     r"\b(add|fix|refactor|rewrite|modify|implement|remove|delete|update|change|rename|create|write|insert|build|patch)\b",
     re.IGNORECASE,
@@ -37,9 +44,37 @@ QUESTION_PREFIX_RE = re.compile(
 )
 CODE_REF_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*\([^)]*\)")  # e.g. add(), obj.method(x)
 MAX_CONTEXT_FILES = 3
-SEMANTIC_SNIPPET_CHARS = 320
+SEMANTIC_SNIPPET_CHARS = 800
 RAW_SOURCE_BUDGET_CHARS = 9000
+EXPLAIN_SOURCE_CHARS = 3500
 MAX_HISTORY_TURNS = 4
+PROJECT_MAP_BUDGET_CHARS = 4000
+
+# Non-edit queries that still need to see actual source: mechanism questions
+# ("how does routing work?") and defect reports ("is there a bug in throttle?")
+# gain precision when the top file's raw source is injected alongside the
+# summaries. Pure lookups ("what does add() return?", "where is the cache?")
+# stay cheap and summary-only.
+EXPLAIN_INTENT_RE = re.compile(
+    r"\b(why|how|explain|describe|bug|error|wrong|broken|crash|fails|failing|issue|traceback|mechanism|works|behave|understand|debug|buggy|where|happen|happens|located|location|invoked|triggered)\b",
+    re.IGNORECASE,
+)
+
+DEFAULT_PROMPT_TEMPLATE = (
+    "You are codelore, a precise code-generation & analysis assistant.\n"
+    "The project map lists every file's symbols: use it to navigate the whole codebase.\n"
+    "Read the semantic summaries FIRST: they tell you which files matter and what they do.\n"
+    "Use the AST skeleton for exact names and signatures.\n"
+    "Rely on the raw source block only when you must produce precise edits to a file.\n"
+    "Ground your answer in the provided context and your own knowledge of the codebase.\n"
+    "Always cite the exact file paths and symbols you reference - paths must exist in the map.\n\n"
+)
+
+PLANNING_INSTRUCTION = (
+    "You are in PLAN mode. Produce a step-by-step implementation plan.\n"
+    "For each step, name the exact file to modify and what changes to make,\n"
+    "then any verification steps. Do NOT write code or patch hunks yet - plan only.\n"
+)
 
 # Graph-ranked context (personalized PageRank over the import graph).
 # Damping and blend weight were validated in a toy-graph fixture: graph signal
@@ -91,10 +126,28 @@ class DecoderAnswer:
     ranking_mode: str = "lexical"  # "lexical" | "hybrid"
     patches: list[FilePatch] = field(default_factory=list)
     no_patch: bool = False
+    cancelled: bool = False
+
+
+@dataclass
+class FixResult:
+    """Outcome of a fix_loop: edit -> verify -> iterate until green."""
+
+    success: bool
+    iterations: int
+    verify_output: str = ""
+    applied_files: list[str] = field(default_factory=list)
+    answer_texts: list[str] = field(default_factory=list)
+    committed: bool = False
+    final_error: str = ""
 
 
 class CodeloreRouter:
     """Orchestrates ast + semantic channels into a single decoder prompt."""
+
+    # Users can override this per instance (e.g. ``router.prompt_template = ...``)
+    # to tune reading order or tone for a specific model family.
+    prompt_template: str = DEFAULT_PROMPT_TEMPLATE
 
     def __init__(
         self,
@@ -103,25 +156,50 @@ class CodeloreRouter:
         client: OllamaClient | Any | None = None,
         temperature: float = 0.2,
         config: CodeloreConfig | None = None,
+        num_predict: int | None = None,
     ):
         import os
 
         self.config = config
         self.ast = ASTEngine(workspace)
-        self.semantic = SemanticEngine(workspace, client=client, config=config)
-        self.client = self.semantic.client  # shared session
+        if config is not None:
+            # Split roles: the encoder may run on a local backend while the
+            # decoder talks to a cloud provider. `client` (if given) is the
+            # decoder client.
+            self.semantic = SemanticEngine(workspace, client=None, config=config)
+            self._decoder_client = client or create_client(config, role="decoder")
+            self.client = self._decoder_client
+        else:
+            self.semantic = SemanticEngine(workspace, client=client)
+            self.client = self.semantic.client  # shared session
+            self._decoder_client = self.client
         self.decoder_model = (
             decoder_model
             or (config.decoder_model if config is not None else None)
             or os.environ.get("CODELORE_DECODER_MODEL", DEFAULT_DECODER_MODEL)
         )
         self.temperature = temperature
-        self._embedder: Any = None
+        self.num_predict = (
+            num_predict
+            or int(os.environ.get("CODELORE_MAX_TOKENS", "768") or 768)
+        )
+        self._embedder: EmbeddingEngine | None = None
         self._embed_checked = False
         self.history: list[tuple[str, str]] = []  # (user_query, answer)
         # Initialize embedding subsystem immediately so ranking_mode is accurate
         # (cheap when disabled: one list_models call + one embed probe).
         self._bootstrap_embeddings()
+
+    @property
+    def decoder_client(self) -> Any:
+        """Decoder transport; mirrors ``client`` when roles are shared.
+
+        Mirrors via property so tests (and callers) that swap ``router.client``
+        post-construction keep working when there is no split config.
+        """
+        if self.config is not None:
+            return self._decoder_client
+        return self.client
 
     # ------------------------------------------------------------------
     # Embedding support (optional, graceful)
@@ -138,9 +216,12 @@ class CodeloreRouter:
             return
         self._embed_checked = True
         try:
-            from .embed import EmbeddingEngine
-
-            engine = EmbeddingEngine(self.ast.workspace, self.client, self.ast, config=self.config)
+            embed_client = (
+                create_client(self.config, role="embed")
+                if self.config is not None
+                else self.client
+            )
+            engine = EmbeddingEngine(self.ast.workspace, embed_client, self.ast, config=self.config)
             engine.detect()
             if engine.enabled:
                 engine.ensure_embeddings(verbose=False)
@@ -149,7 +230,7 @@ class CodeloreRouter:
             self._embedder = None
 
     @property
-    def embedder(self):
+    def embedder(self) -> EmbeddingEngine | None:
         return self._embedder
 
     @property
@@ -181,9 +262,71 @@ class CodeloreRouter:
         words = max(0, len(scrubbed.split()))
         return bool(EDIT_INTENT_RE.search(scrubbed)) and words >= 3
 
+    @staticmethod
+    def needs_source(query: str) -> bool:
+        """True when the top-ranked file's raw source should be injected.
+
+        Edit intent always qualifies; explanation/defect queries ("how does X
+        work?", "why does validation fail?", "there is a bug in throttle")
+        qualify too. Pure lookups ("what does add() return?") do not.
+        """
+        if CodeloreRouter.has_edit_intent(query):
+            return True
+        q = query.strip()
+        if not q:
+            return False
+        words = max(0, len(CODE_REF_RE.sub("", q).split()))
+        if words < 3:
+            return False
+        return bool(EXPLAIN_INTENT_RE.search(q))
+
     # ------------------------------------------------------------------
     # Relevance ranking
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _relevant_chunks(
+        text: str,
+        tokens: list[str],
+        budget_chars: int,
+        chunk_lines: int = 40,
+    ) -> str:
+        """Pick the query-relevant chunks of a file instead of its head.
+
+        File heads routinely miss the answer (e.g. ``resolve_redirects``
+        sits ~600 lines into ``sessions.py``). Chunk-level retrieval - the
+        trick RAG competitors use - scores every ``chunk_lines``-line
+        window by query-token density and keeps the best windows, in file
+        order, within ``budget_chars``.
+        """
+        lines = text.splitlines()
+        scored: list[tuple[int, int, str]] = []  # (hits, start_line, body)
+        for i in range(0, len(lines), chunk_lines):
+            body = "\n".join(lines[i : i + chunk_lines])
+            lowered = body.lower()
+            # Occurrence-weighted, capped per token so one repeated word
+            # can't dominate; ties therefore prefer denser chunks, not
+            # the file head.
+            hits = sum(min(lowered.count(t), 5) for t in tokens)
+            scored.append((hits, i + 1, body))
+        # Greedy acceptance by score: the densest chunks win regardless of
+        # where they sit in the file, up to the char budget.
+        picked: list[tuple[int, int, str]] = []
+        total = 0
+        for hits, start, body in sorted(scored, key=lambda s: -s[0]):
+            if hits <= 0:
+                continue
+            if total + len(body) > budget_chars:
+                continue
+            picked.append((hits, start, body))
+            total += len(body) + 1
+        if not picked:
+            picked = scored[:1]
+        picked.sort(key=lambda s: s[1])
+        out: list[str] = []
+        for _hits, start, body in picked:
+            out.append(f"# ~line {start}\n{body}")
+        return "\n".join(out)
 
     @staticmethod
     def _query_tokens(query: str, project_name: str | None = None) -> list[str]:
@@ -226,7 +369,7 @@ class CodeloreRouter:
     # query touches — aider validated this beats flat retrieval on repos where
     # the relevant file shares no vocabulary with the question.
 
-    def _build_import_graph(self, skeletons: dict[str, dict]) -> dict[str, set[str]]:
+    def _build_import_graph(self, skeletons: dict[str, dict[str, Any]]) -> dict[str, set[str]]:
         """Map each file to the set of *workspace* files it imports.
 
         Import records look like {"kind": "import"|"from", "module": "x.y",
@@ -325,7 +468,7 @@ class CodeloreRouter:
 
     def _graph_scores(
         self,
-        skeletons: dict[str, dict],
+        skeletons: dict[str, dict[str, Any]],
         base_scores: dict[str, float],
     ) -> dict[str, float]:
         """PageRank ranks normalized to [0, 1]; personalization from base scores.
@@ -366,7 +509,7 @@ class CodeloreRouter:
     def _score_file(
         self,
         relpath: str,
-        skeleton: dict,
+        skeleton: dict[str, Any],
         query_tokens: list[str],
         embed_scores: dict[str, float] | None,
         max_lexical: float,
@@ -391,7 +534,8 @@ class CodeloreRouter:
             symbols_text_parts.append(str(var.get("name", "") or ""))
         symbols_blob = " ".join(symbols_text_parts).lower()
 
-        semantic = skeleton.get("semantic") if isinstance(skeleton.get("semantic"), dict) else {}
+        raw_semantic = skeleton.get("semantic")
+        semantic = raw_semantic if isinstance(raw_semantic, dict) else {}
         sem_blob = str(semantic.get("summary", "")).lower()
 
         for tok in query_tokens:
@@ -489,6 +633,30 @@ class CodeloreRouter:
             return ranked[:max_files]
         return positive[:max_files]
 
+    @staticmethod
+    def _mentioned_files(query: str) -> list[str]:
+        """Paths the user pinned with @file.py mentions (Cursor/Continue style)."""
+        return [m.group(1).replace("\\", "/") for m in MENTION_RE.finditer(query)]
+
+    def _forced_ranked(self, mentions: list[str], skeletons: dict[str, Any]) -> list[RankedFile]:
+        """Build RankedFile entries for @-mentioned paths, ignoring relevance."""
+        out: list[RankedFile] = []
+        for mention in mentions:
+            for rel, skel in skeletons.items():
+                if rel == mention or rel.endswith("/" + mention):
+                    sem = skel.get("semantic")
+                    out.append(
+                        RankedFile(
+                            path=rel,
+                            score=10.0,
+                            matches=["@mention"],
+                            skeleton=skel,
+                            semantic=sem if isinstance(sem, dict) else {},
+                        )
+                    )
+                    break
+        return out
+
     # ------------------------------------------------------------------
     # Prompt assembly
     # ------------------------------------------------------------------
@@ -540,39 +708,99 @@ class CodeloreRouter:
             parts.append(f"USER: {q}\nASSISTANT: {clipped}")
         return "<conversation_history>\n" + "\n---\n".join(parts) + "\n</conversation_history>\n\n"
 
-    def build_prompt(self, query: str, max_files: int = MAX_CONTEXT_FILES) -> tuple[str, list[str]]:
+    def _project_map(self) -> str:
+        """Terse symbol outline of every indexed file (zero LLM cost).
+
+        Built deterministically from the AST sidecar - the same repo map
+        competitors charge tokens to reconstruct via tree-sitter + an LLM.
+        """
+        cache = load_cache(self.ast.cache_file)
+        files_map: dict[str, Any] = cache.get("files", {})
+        if not files_map:
+            return ""
+        lines: list[str] = []
+        total = 0
+        shown = 0
+        for rel in sorted(files_map):
+            skel = files_map[rel]
+            if skel.get("parse_error") or skel.get("language", "python") != "python":
+                continue
+            names: list[str] = []
+            for cls in skel.get("classes") or []:
+                names.append(cls.get("name", ""))
+            for fn in skel.get("functions") or []:
+                names.append(fn.get("name", ""))
+            for var in skel.get("variables") or []:
+                names.append(var.get("name", ""))
+            names = [n for n in names if n]
+            if not names:
+                continue
+            line = f"{rel}: {', '.join(names)}"
+            if total + len(line) > PROJECT_MAP_BUDGET_CHARS:
+                break
+            lines.append(line)
+            total += len(line) + 1
+            shown += 1
+        if shown < len(files_map):
+            lines.append(f"... and {len(files_map) - shown} more files")
+        return "\n".join(lines)
+
+    def build_prompt(
+        self,
+        query: str,
+        max_files: int = MAX_CONTEXT_FILES,
+        plan: bool = False,
+    ) -> tuple[str, list[str]]:
         """Build the hybrid structured prompt.
 
-        Returns (prompt, ranked_paths_used). When ``has_edit_intent(query)``
-        is true, the top-ranked file's raw source is embedded in a
-        ``<raw_source>`` block so the decoder can write exact diffs.
+        Returns (prompt, ranked_paths_used). When ``needs_source(query)``
+        is true, raw source chunks are embedded in a ``<raw_source>`` block.
+        ``@path.py`` mentions force those files into the context slots.
         """
         ranked = self.top_relevant(query, max_files=max_files)
+        forced = self._forced_ranked(self._mentioned_files(query), self.ast.all_skeletons())
+        if forced:
+            seen = {r.path for r in forced}
+            ranked = forced + [r for r in ranked if r.path not in seen]
+            ranked = ranked[:max_files]
         ast_parts = [self._ast_block(r) for r in ranked]
         sem_parts = [self._semantic_block(r) for r in ranked]
+        map_block = self._project_map()
 
         raw_block = ""
         injected: list[str] = []
-        if self.has_edit_intent(query) and ranked:
-            top = ranked[0]
-            try:
-                src_path = self.ast.workspace / top.path
-                text = src_path.read_text(encoding="utf-8", errors="replace")
-                if text:
-                    text = text[:RAW_SOURCE_BUDGET_CHARS]
-                    raw_block = (
-                        "<raw_source>\n"
-                        f"# File: {top.path}\n```python\n{text}\n```\n"
-                        "</raw_source>\n\n"
-                    )
-                    injected.append(top.path)
-            except OSError:
-                raw_block = ""
+        if self.needs_source(query) and ranked:
+            edit = self.has_edit_intent(query)
+            want = ranked[:1] if edit else ranked[:MAX_CONTEXT_FILES]
+            per_file = RAW_SOURCE_BUDGET_CHARS if edit else EXPLAIN_SOURCE_CHARS
+            q_tokens = self._query_tokens(query)
+            parts: list[str] = []
+            for top in want:
+                try:
+                    src_path = self.ast.workspace / top.path
+                    text = src_path.read_text(encoding="utf-8", errors="replace")
+                    if text:
+                        text = (
+                            text[:per_file]
+                            if edit
+                            else self._relevant_chunks(text, q_tokens, per_file)
+                        )
+                        parts.append(
+                            "<raw_source>\n"
+                            f"# File: {top.path}\n```python\n{text}\n```\n"
+                            "</raw_source>\n"
+                        )
+                        injected.append(top.path)
+                except OSError:
+                    continue
+            raw_block = "\n".join(parts) + ("\n" if parts else "")
 
         prompt = (
-            "You are codelore, a precise code-generation & analysis assistant.\n"
-            "You work from a deterministic AST skeleton plus an encoder-compressed semantic summary.\n\n"
+            (self.prompt_template or DEFAULT_PROMPT_TEMPLATE)
             + self._history_block()
+            + "<project_map>\n"
+            + (map_block if map_block else "(no project map - run the index pass first)")
+            + "\n</project_map>\n\n"
             + "<ast_structure>\n"
             + ("\n\n".join(ast_parts) if ast_parts else "(no relevant AST data)")
             + "\n</ast_structure>\n\n"
@@ -584,9 +812,13 @@ class CodeloreRouter:
             + query.strip()
             + "\n</user_query>\n\n"
             + (
-                PATCH_FORMAT_INSTRUCTION
-                if self.has_edit_intent(query)
-                else "Answer concisely and accurately; reference ast_structure/semantic_logic where relevant."
+                PLANNING_INSTRUCTION
+                if plan
+                else (
+                    PATCH_FORMAT_INSTRUCTION
+                    if self.has_edit_intent(query)
+                    else "Answer concisely; cite the exact file paths and symbols you reference."
+                )
             )
         )
         return prompt, [r.path for r in ranked]
@@ -601,31 +833,48 @@ class CodeloreRouter:
         max_files: int = MAX_CONTEXT_FILES,
         on_chunk: Callable[[str], None] | None = None,
         record_history: bool = True,
+        num_predict: int | None = None,
+        plan: bool = False,
+        cancel_event: threading.Event | None = None,
     ) -> DecoderAnswer:
         """Run a routed query.
 
         If ``on_chunk`` is provided, uses streaming (NDJSON) and invokes the
         callback with each text fragment as it arrives. Otherwise, blocks until
         the full answer is available.
+
+        ``num_predict`` caps generated tokens; falls back to the router default
+        (``CODELORE_MAX_TOKENS`` env, else 768). ~120 words ≈ 200 tokens.
+
+        ``plan=True`` swaps the patch instruction for a planning instruction
+        (no code is written).
+
+        ``cancel_event``: when set mid-stream, generation stops, the partial
+        text is returned with ``cancelled=True`` and history is not touched.
         """
-        prompt, ranked_paths = self.build_prompt(query, max_files=max_files)
+        limit = num_predict if num_predict is not None else self.num_predict
+        prompt, ranked_paths = self.build_prompt(query, max_files=max_files, plan=plan)
         edit_intent = self.has_edit_intent(query)
-        injected = ranked_paths[:1] if edit_intent and ranked_paths else []
+        injected = ranked_paths[:1] if self.needs_source(query) and ranked_paths else []
         started = time.perf_counter()
 
         final_text = ""
+        cancelled = False
         model_used = self.decoder_model
         evaluated = 0
         try:
             if on_chunk is not None:
                 chunks: list[str] = []
-                for payload in self.client.generate_stream(
+                for payload in self.decoder_client.generate_stream(
                     prompt=prompt,
                     model=self.decoder_model,
                     temperature=self.temperature,
-                    num_predict=768,
+                    num_predict=limit,
                     timeout=DECODER_TIMEOUT_S,
                 ):
+                    if cancel_event is not None and cancel_event.is_set():
+                        cancelled = True
+                        break
                     piece = payload.get("response", "")
                     if piece:
                         chunks.append(piece)
@@ -636,11 +885,11 @@ class CodeloreRouter:
                         break
                 final_text = "".join(chunks).strip()
             else:
-                result = self.client.generate(
+                result = self.decoder_client.generate(
                     prompt=prompt,
                     model=self.decoder_model,
                     temperature=self.temperature,
-                    num_predict=768,
+                    num_predict=limit,
                     timeout=DECODER_TIMEOUT_S,
                 )
                 final_text = result.text.strip()
@@ -649,13 +898,33 @@ class CodeloreRouter:
         except OllamaError as exc:
             raise OllamaError(f"decoder call failed: {exc}") from exc
 
+        if not final_text and not cancelled:
+            # Reasoning models can spend an entire cap on hidden reasoning,
+            # returning an empty answer (even at larger caps - gpt-5.5 did
+            # this at 768). Retry once with room, bounded to cap spend.
+            retry_cap = min(max(limit * 2, 768), 2048)
+            try:
+                retried = self.decoder_client.generate(
+                    prompt=prompt,
+                    model=self.decoder_model,
+                    temperature=self.temperature,
+                    num_predict=retry_cap,
+                    timeout=DECODER_TIMEOUT_S,
+                )
+            except OllamaError:
+                retried = None
+            if retried is not None and retried.text.strip():
+                final_text = retried.text.strip()
+                model_used = retried.model
+                evaluated = retried.eval_count
+
         duration = time.perf_counter() - started
-        if record_history and final_text:
+        if record_history and final_text and not cancelled:
             self.history.append((query, final_text))
 
         patches: list[FilePatch] = []
         no_patch = False
-        if edit_intent and final_text:
+        if edit_intent and not plan and final_text:
             if final_text.strip() == "NO_PATCH":
                 no_patch = True
             else:
@@ -674,7 +943,141 @@ class CodeloreRouter:
             ranking_mode=self.ranking_mode,
             patches=patches,
             no_patch=no_patch,
+            cancelled=cancelled,
         )
 
     def clear_history(self) -> None:
         self.history.clear()
+
+    # ------------------------------------------------------------------
+    # Fix loop (Aider-style: edit -> verify -> iterate)
+    # ------------------------------------------------------------------
+
+    def fix_loop(
+        self,
+        query: str,
+        verify_command: Sequence[str] | None = None,
+        max_iters: int = 3,
+        auto_commit: bool = False,
+        on_event: Callable[[str], None] | None = None,
+    ) -> FixResult:
+        """Edit the workspace and iterate until ``verify_command`` passes.
+
+        Each iteration: generate a patch, apply it atomically, run the
+        verify command in the workspace, and on failure feed the error
+        output back to the decoder for another attempt. On success (or when
+        no verifier is given, after a clean apply) optionally commits via
+        git - the loop competitors (Aider) charge a model call for.
+        """
+        result = FixResult(success=False, iterations=0)
+        prompt_query = query
+        last_error = ""
+        applied_total: list[str] = []
+        if isinstance(verify_command, str):
+            verify_command = shlex.split(verify_command)
+
+        for iteration in range(1, max_iters + 1):
+            result.iterations = iteration
+            ans = self.answer(prompt_query)
+            result.answer_texts.append(ans.text)
+            if ans.no_patch or not ans.patches:
+                result.final_error = last_error or "decoder produced no patch"
+                return result
+
+            applied = apply_patch(self.ast.workspace, ans.patches)
+            for f in applied.applied:
+                if f not in applied_total:
+                    applied_total.append(f)
+            result.applied_files = list(applied_total)
+
+            if not applied.ok:
+                last_error = "patch apply failed: " + applied.details
+                if on_event:
+                    on_event(f"apply failed: {last_error}")
+                prompt_query = (
+                    f"{query}\n\nThe previous patch failed to apply:\n"
+                    f"<apply_error>{last_error}</apply_error>\n"
+                    "Produce corrected patch hunks."
+                )
+                continue
+
+            # Refresh the AST sidecar so the next iteration ranks and reads
+            # the *current* file contents, not the pre-patch state.
+            self.ast.scan(force=True)
+
+            if verify_command is None:
+                result.success = True
+                break
+
+            proc = None
+            try:
+                proc = subprocess.run(
+                    list(verify_command),
+                    cwd=self.ast.workspace,
+                    capture_output=True,
+                    text=True,
+                    timeout=VERIFY_TIMEOUT_S,
+                    shell=False,
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                last_error = f"verify command failed to run: {exc}"
+            else:
+                assert proc is not None
+                result.verify_output = (proc.stdout or "") + (proc.stderr or "")
+                last_error = ""
+            if proc is not None and proc.returncode == 0:
+                result.success = True
+                break
+
+            if proc is None:
+                verify_out = last_error
+            else:
+                verify_out = (result.verify_output or "no output")[:4000]
+            if on_event:
+                on_event(f"verification failed ({iteration}/{max_iters}) - retrying")
+            prompt_query = (
+                f"{query}\n\nThe previous patch failed verification. "
+                "Test/check output:\n"
+                f"<verify_errors>\n{verify_out}\n</verify_errors>\n"
+                "Find the cause, fix the code, and produce corrected patch hunks."
+            )
+
+        if result.success and auto_commit:
+            result.committed = self._git_commit(query, applied_total)
+
+        if not result.success:
+            result.final_error = last_error or (
+                f"verification still failing after {max_iters} iterations\n"
+                f"{result.verify_output[-2000:]}"
+            )
+        return result
+
+    def _git_commit(self, query: str, files: Sequence[str] | None = None) -> bool:
+        """Stage and commit only the loop's edits (or everything if none
+        given). Best-effort; never touches unrelated user changes."""
+        if shutil.which("git") is None:
+            return False
+        ws = str(self.ast.workspace)
+        try:
+            if subprocess.run(
+                ["git", "-C", ws, "rev-parse", "--git-dir"],
+                capture_output=True,
+                timeout=15,
+            ).returncode != 0:
+                return False
+            add_cmd = ["git", "-C", ws, "add", "-A"] if not files else (
+                ["git", "-C", ws, "add", "--"] + list(files)
+            )
+            if subprocess.run(add_cmd, capture_output=True, timeout=60).returncode != 0:
+                return False
+            message = f"codelore: {query.strip()[:80]}"
+            return (
+                subprocess.run(
+                    ["git", "-C", ws, "commit", "-m", message],
+                    capture_output=True,
+                    timeout=60,
+                ).returncode
+                == 0
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False

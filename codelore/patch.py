@@ -137,6 +137,15 @@ def _normalize_lines(text: str) -> list[str]:
     return [ln.rstrip() for ln in text.splitlines()]
 
 
+def _detect_eol(path: Path) -> str:
+    """Preserve the file's dominant line ending (Windows repos are CRLF)."""
+    try:
+        head = path.read_bytes()[:16384]
+    except OSError:
+        return "\n"
+    return "\r\n" if b"\r\n" in head else "\n"
+
+
 def _find_exact(haystack: list[str], needle: list[str]) -> int | None:
     if len(needle) > len(haystack):
         return None
@@ -193,12 +202,13 @@ def _apply_hunk(
     return None, f"no match (>= {FUZZY_THRESHOLD:.0%} similarity) in {relpath}"
 
 
-def apply_patch(workspace: Path, patches: list[FilePatch], dry_run: bool = False) -> ApplyResult:
+def apply_patch(workspace: Path | str, patches: list[FilePatch], dry_run: bool = False) -> ApplyResult:
     """Apply all hunks for all files. Atomic per patch set: if any hunk fails,
     nothing is written and the result reports the failure reason."""
     if not patches:
         return ApplyResult(ok=False, failed=[("", "no patches parsed")])
 
+    workspace = Path(workspace)
     planned: dict[str, list[str]] = {}  # relpath -> new lines
     failures: list[tuple[str, str]] = []
     for fp in patches:
@@ -238,7 +248,10 @@ def apply_patch(workspace: Path, patches: list[FilePatch], dry_run: bool = False
         target = (workspace / relpath).resolve()
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+            eol = _detect_eol(target)
+            target.write_text(
+                eol.join(lines) + eol, encoding="utf-8", newline=""
+            )
             written.append(relpath)
         except OSError as exc:
             return ApplyResult(ok=False, applied=written,

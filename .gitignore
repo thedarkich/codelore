@@ -6,9 +6,15 @@ __pycache__/
 build/
 dist/
 .venv/
+.mypy_cache/
+.ruff_cache/
 
 # Caches (runtime artifacts, always regenerable)
 .codelore_cache/
+workspace/
+
+# Benchmark outputs
+benchmarks/output/
 
 # LaTeX aux
 docs/research/*.aux

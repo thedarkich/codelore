@@ -90,6 +90,7 @@ codelore.parse_patch           # decoder text -> FilePatch list
 codelore.apply_patch           # FilePatch list -> atomic write (or fail)
 codelore.FilePatch
 codelore.Hunk
+codelore.FixResult             # fix_loop outcome
 codelore.__version__
 ```
 

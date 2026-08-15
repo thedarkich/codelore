@@ -114,6 +114,16 @@ class TestFileLoading:
         cfg = CodeloreConfig.find(tmp_path)
         assert cfg.decoder_model == "explicit-dec"
 
+    def test_load_discovers_workspace_config(self, tmp_path):
+        (tmp_path / "codelore.toml").write_text('[model]\ndecoder = "ws-dec"\n', encoding="utf-8")
+        cfg = CodeloreConfig.load(tmp_path)
+        assert cfg.decoder_model == "ws-dec"
+
+    def test_load_without_config_uses_defaults(self, tmp_path):
+        cfg = CodeloreConfig.load(tmp_path)
+        assert cfg.decoder_model == DEFAULT_DECODER_MODEL
+        assert cfg.backend == "ollama"
+
 
 class TestValidation:
     def test_unknown_backend_raises(self):
@@ -142,3 +152,78 @@ class TestRoundTrip:
         cfg = CodeloreConfig.load("/")
         assert cfg.encoder_model == "my-enc"
         assert cfg.decoder_model == DEFAULT_DECODER_MODEL
+
+
+SPLIT_TOML = """
+[server]
+backend  = "openai"
+base_url = "https://api.anthropic.com/v1"
+api_key  = "sk-claude"
+
+[model]
+encoder = "qwen3:0.6b"
+decoder = "claude-sonnet-5"
+embed   = "nomic-embed-text"
+
+[encoder_server]
+backend  = "ollama"
+base_url = "http://localhost:11434"
+"""
+
+
+class TestSplitBackends:
+    def test_server_for_role_resolution(self, tmp_path):
+        p = _tmp_config(tmp_path, SPLIT_TOML, ".toml")
+        cfg = CodeloreConfig.load(tmp_path, config_file=p)
+
+        enc = cfg.server_for("encoder")
+        assert enc.backend == "ollama"
+        assert enc.base_url == "http://localhost:11434"
+
+        dec = cfg.server_for("decoder")
+        assert dec.backend == "openai"
+        assert dec.base_url == "https://api.anthropic.com/v1"
+        assert dec.api_key == "sk-claude"
+
+        # embed falls back to the encoder server (index-time = local)
+        emb = cfg.server_for("embed")
+        assert emb.backend == "ollama"
+        assert emb.base_url == "http://localhost:11434"
+
+    def test_embed_server_explicit_override(self, tmp_path):
+        text = SPLIT_TOML + "\n[embed_server]\nbackend = \"openai\"\nbase_url = \"http://localhost:1234/v1\"\n"
+        p = _tmp_config(tmp_path, text, ".toml")
+        cfg = CodeloreConfig.load(tmp_path, config_file=p)
+        emb = cfg.server_for("embed")
+        assert emb.backend == "openai"
+        assert emb.base_url == "http://localhost:1234/v1"
+
+    def test_no_role_override_uses_default_server(self, tmp_path):
+        text = '{"server": {"backend": "openai", "base_url": "https://x/v1"}}'
+        p = _tmp_config(tmp_path, text, ".json")
+        cfg = CodeloreConfig.load(tmp_path, config_file=p)
+        for role in ("encoder", "decoder", "embed"):
+            spec = cfg.server_for(role)
+            assert spec.backend == "openai"
+            assert spec.base_url == "https://x/v1"
+
+    def test_validation_of_role_servers(self):
+        from codelore.config import ServerSpec
+
+        cfg = CodeloreConfig(encoder_server=ServerSpec(backend="wat"))
+        with pytest.raises(ValueError, match="encoder_server"):
+            cfg.validate()
+        cfg2 = CodeloreConfig(
+            encoder_server=ServerSpec(backend="openai", base_url="")
+        )
+        with pytest.raises(ValueError, match="base_url"):
+            cfg2.validate()
+
+    def test_to_dict_redacts_role_api_keys(self, tmp_path):
+        text = SPLIT_TOML + "\n[decoder_server]\nbackend = \"openai\"\nbase_url = \"https://d/v1\"\napi_key = \"sk-secret\"\n"
+        p = _tmp_config(tmp_path, text, ".toml")
+        cfg = CodeloreConfig.load(tmp_path, config_file=p)
+        d = cfg.to_dict()
+        assert d["decoder_server"]["api_key"] == "***"
+        assert "sk-secret" not in str(d)
+        assert d["encoder_server"]["base_url"] == "http://localhost:11434"

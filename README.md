@@ -4,7 +4,7 @@
 
 **Grounded local code intelligence on a single consumer GPU.**
 
-[![Version](https://img.shields.io/badge/version-1.1.0-2ea44f)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.2.0-2ea44f)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](pyproject.toml)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](README.md)
@@ -92,7 +92,7 @@ Pure Python, stdlib-first, one `requests` dependency. The "vector database" is a
 
 **🧪 Honest benchmarks**
 
-96% gold-answer accuracy on code the decoder has never seen, vs. 16% for a naive paste baseline. Measured on invented symbols with zero training prior.
+96% gold-answer accuracy on code the decoder has never seen, vs. 16% for a naive paste baseline. Measured on invented symbols with zero training prior. Repeated fresh full runs (qwen3:8b): 24-25/25 gold, grounding 0.85-0.95, vs. 3-4/25 baseline.
 
 </td>
 </tr>
@@ -146,6 +146,32 @@ codelore init .
 ```
 
 `init` is a one-shot warmup: AST scan, semantic compression, embeddings. If Ollama is unreachable it degrades gracefully and tells you how to finish indexing later.
+
+### 0. Desktop app (no terminal needed)
+
+```bash
+codelore gui
+```
+
+A minimal, terminal-styled desktop front-end (stdlib tkinter, no extra
+dependencies) - one flat window, monospace, the chat is the app:
+
+- **Pick a folder** - any codebase on your machine; everything is indexed
+  locally and cached next to it
+- **Collapsed config** - backend, base URL, API key and the three model
+  slots live in a single toggle row; pick local Ollama or any
+  OpenAI / Anthropic / Responses-compatible endpoint and pull the model
+  list straight from the server
+- **One click indexing** - AST scan, semantic summaries and embeddings
+  with live progress in the header
+- **Streaming chat** - answers arrive token by token, grounded in the
+  folder you picked; `/plan <question>` plans without writing code,
+  `/clear` resets the screen, sessions resume across restarts
+
+Settings are saved as `codelore.toml` next to your workspace - the same
+config file the CLI reads - so switching between the app and the terminal
+keeps everything in sync. Your API key stays in that local file; the app
+never sends it anywhere except the model server you configured.
 
 ### 2. Ask questions
 
@@ -229,7 +255,7 @@ Three complementary retrieval signals, blended per query:
 | **Embedding** *(optional)* | Cosine similarity over encoder summaries; rescues paraphrase queries | 50 ms/file |
 | **Import-graph PageRank** | Personalized PageRank (damping 0.85, 30 iters) over module imports, degree-capped against ranking-sink hijacking | 3.7 ms @ 255 files |
 
-The blend hands the decoder a structured prompt — `<ast_structure>` skeletons, `<semantic_logic>` summaries, `<history>`, and on edit intent the `<raw_source>`. The model never guesses structure; it reads it.
+The blend hands the decoder a structured prompt — `<project_map>` (every file's symbols, zero LLM cost), `<ast_structure>` skeletons, `<semantic_logic>` summaries, `<history>`, and raw source of the top files (top-1 on edit intent, top-3 on explain/defect queries). The model never guesses structure; it reads it.
 
 ## The Numbers
 
@@ -237,10 +263,10 @@ The blend hands the decoder a structured prompt — `<ast_structure>` skeletons,
 
 | | gold answers | grounding |
 |---|---|---|
-| **codelore** | **24/25 (96 %)** | **0.92** |
-| baseline (paste most-relevant files) | 4/25 (16 %) | 0.90 |
+| **codelore** | **24/25 (96 %)** | **0.85-0.95** |
+| baseline (paste most-relevant files) | 3-4/25 (12-16 %) | 0.87 |
 
-**On 6 famous repos** (click, requests, flask, fastapi, rich, sqlalchemy) the baseline partially recovers via memorization, but **31 % of the file/symbol paths it cites do not exist**. codelore's grounding is ~20 points higher — the property that matters once your code is not in the training set.
+**On 6 famous repos** (click, requests, flask, fastapi, rich, sqlalchemy) the model already knows the code from training, so the baseline recovers — but codelore wins the blended score (correctness + grounding + compression): **0.784 vs 0.727**, with grounding 0.846 vs 0.666 (the decoder sees *relevant chunks* of the top-3 files, not file heads). The gap is the property that matters once your code is not in the training set.
 
 | Stage | Latency (RTX 4070 Super, 12 GB) |
 |---|---|
@@ -277,6 +303,34 @@ embed   = "BAAI/bge-m3"                # optional; empty = auto-detect
 num_ctx = 8192
 top_p   = 0.9
 ```
+
+**Split backends — local encoder, cloud decoder.** Index-time work
+(120-word summaries + embeddings) is cheap; your cloud tokens should only be
+spent answering questions. Override each role's server:
+
+```toml
+[server]                       # decoder (answer generation) by default
+backend  = "openai"
+base_url = "https://api.moonshot.ai/v1"
+api_key  = "sk-kimi-..."
+
+[encoder_server]               # local small model for file summaries
+backend  = "ollama"
+base_url = "http://localhost:11434"
+
+# [embed_server]               # embeddings; falls back to encoder_server
+# backend  = "ollama"
+# base_url = "http://localhost:11434"
+
+[model]
+encoder = "qwen3:0.6b"         # summaries written locally, for free
+decoder = "kimi-k3"            # only your queries hit the cloud
+embed   = "nomic-embed-text"   # falls back to the encoder server
+```
+
+Role resolution: `embed_server` → `encoder_server` → `[server]`. With the
+example above, `init`/`scan` never touch Moonshot — summaries and embeddings
+stay on Ollama, and every token billed to Kimi is one you actually asked for.
 
 Point the `openai` backend at anything that speaks OpenAI's API:
 
@@ -343,8 +397,10 @@ fail at startup, preserving the air-gap promise.
 | `/sem RELPATH` | dump semantic summary |
 | `/models` | show encoder/decoder + backend status |
 | `/prompt QUERY` | print the prompt without calling the decoder |
+| `/plan QUERY` | plan only - steps + files, no code written |
 | `/history` | show session Q&A |
 | `/apply [--yes]` | preview + apply the patch from the last edit answer |
+| `/fix QUERY [--verify "pytest -q"]` | edit -> verify -> iterate until green |
 | `/exit` | quit |
 
 ### What the prompt looks like

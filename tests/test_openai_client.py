@@ -28,6 +28,14 @@ class FakeResponse:
     def json(self):
         return self._json
 
+    @property
+    def content(self) -> bytes:
+        if self._json is not None:
+            return json.dumps(self._json).encode()
+        if self._lines:
+            return "\n".join(self._lines).encode()
+        return b""
+
     def iter_lines(self, decode_unicode=True):  # noqa: ARG001
         return iter(self._lines or [])
 
@@ -38,6 +46,7 @@ class Handling:
     def __init__(self) -> None:
         self.log: list[tuple[str, str, dict[str, Any]]] = []
         self.with_v1_fallback: dict[tuple[str, str], Any] = {}
+        self.empty_v1_fallback: dict[tuple[str, str], Any] = {}
         self.error_for: dict[tuple[str, str], int] = {}
 
     def handle(self, method: str, url: str, **kwargs):
@@ -45,15 +54,23 @@ class Handling:
         key = (method, url)
         if key in self.error_for:
             return FakeResponse(status=self.error_for[key])
+        if key in self.empty_v1_fallback:
+            return FakeResponse(status=200)
         if self.with_v1_fallback.get(key):
             return FakeResponse(status=404)
         return None
 
 
 class FakeSession:
-    def __init__(self, handling: Handling, responses: dict[tuple[str, str], Any]):
+    def __init__(
+        self,
+        handling: Handling,
+        responses: dict[tuple[str, str], Any],
+        sequences: dict[tuple[str, str], list[Any]] | None = None,
+    ):
         self.handling = handling
         self.responses = responses
+        self.sequences = sequences or {}
         self.last_kwargs: dict[str, Any] = {}
 
     def request(self, method: str, url: str, **kwargs):
@@ -62,6 +79,10 @@ class FakeSession:
         if handled is not None:
             return handled
         key = (method, url)
+        if key in self.sequences:
+            queue = self.sequences[key]
+            assert queue, f"sequence exhausted for {method} {url}"
+            return queue.pop(0)
         if key in self.responses:
             return self.responses[key]
         raise requests.ConnectionError(f"no fake route for {method} {url}")
@@ -181,15 +202,94 @@ class TestOpenAiClient:
         )
         res = client.generate("hi", model="m")
         assert res.text == "ok"
-        assert len(h.log) == 1  # no double-try for already-v1 URLs
+        assert len(h.log) == 1  # no /v1 double-try for already-/v1 URLs
 
-    def test_generate_error_codes(self):
+    def test_v1_fallback_on_empty_200_body(self):
+        # Some gateways answer the un-suffixed endpoint with 200 + empty body
+        # instead of 404 (observed on TokenRouter). Must fall back to /v1.
+        responses = {
+            ("POST", "http://localhost:8000/v1/chat/completions"): _route(
+                {"choices": [{"message": {"content": "via v1"}}]}
+            )
+        }
+        h = Handling()
+        h.empty_v1_fallback = {("POST", "http://localhost:8000/chat/completions"): True}
+        client = OpenAICompatibleClient(
+            base_url="http://localhost:8000",
+            retries=0,
+            session=FakeSession(h, responses),  # type: ignore[arg-type]
+        )
+        res = client.generate("hi", model="m")
+        assert res.text == "via v1"
+        urls = [u for _, u, _ in h.log]
+        assert urls == [
+            "http://localhost:8000/chat/completions",
+            "http://localhost:8000/v1/chat/completions",
+        ]
+
+    def test_v1_fallback_still_available_after_healthy(self):
+        # Regression: the /v1 fallback must survive prior calls (e.g. the
+        # healthy() probe). Previously a one-shot flag was consumed on the
+        # first _request, so every later generate() hit the bare endpoint
+        # only and broke on gateways answering 200-empty or 404 without /v1.
+        responses = {
+            ("GET", "http://localhost:8000/v1/models"): FakeResponse(200, {"data": []}),
+            ("POST", "http://localhost:8000/v1/chat/completions"): _route(
+                {"choices": [{"message": {"content": "via v1 after healthy"}}]}
+            ),
+        }
+        h = Handling()
+        h.empty_v1_fallback = {("POST", "http://localhost:8000/chat/completions"): True}
+        client = OpenAICompatibleClient(
+            base_url="http://localhost:8000",
+            retries=0,
+            session=FakeSession(h, responses),  # type: ignore[arg-type]
+        )
+        assert client.healthy() is True
+        res = client.generate("hi", model="m")
+        assert res.text == "via v1 after healthy"
+
+    def test_generate_error_codes(self, monkeypatch):
+        monkeypatch.setattr("codelore.llm_client.RATE_LIMIT_WAIT_BUDGET_S", 0.0)
         for status in (401, 429):
             h = Handling()
             h.error_for = {("POST", "http://localhost:8000/chat/completions"): status}
             client = _client(h, {})
             with pytest.raises(OllamaError):
                 client.generate("hi", model="m")
+
+    def test_rate_limit_429_retried_generate(self, monkeypatch):
+        monkeypatch.setattr("codelore.llm_client.RETRY_BACKOFF_S", 0.0)
+        h = Handling()
+        key = ("POST", "http://localhost:8000/chat/completions")
+        client = _client(h, {})
+        client._session.sequences = {
+            key: [FakeResponse(429), _route({"choices": [{"message": {"content": "ok"}}]})]
+        }
+        result = client.generate("hi", model="m")
+        assert result.text == "ok"
+        assert len(h.log) == 2
+
+    def test_rate_limit_429_retried_stream(self, monkeypatch):
+        monkeypatch.setattr("codelore.llm_client.RETRY_BACKOFF_S", 0.0)
+        h = Handling()
+        key = ("POST", "http://localhost:8000/chat/completions")
+        client = _client(h, {})
+        client._session.sequences = {
+            key: [
+                FakeResponse(429),
+                FakeResponse(
+                    200,
+                    lines=[
+                        'data: {"choices": [{"delta": {"content": "hel"}}]}',
+                        "data: [DONE]",
+                    ],
+                ),
+            ]
+        }
+        chunks = list(client.generate_stream("hi", model="m"))
+        assert [c["response"] for c in chunks if c.get("response")] == ["hel"]
+        assert len(h.log) == 2
 
     def test_streaming_sse_chunks(self):
         sse_lines = [
@@ -232,6 +332,100 @@ class TestOpenAiClient:
             Handling(), {("POST", "http://localhost:8000/embeddings"): _route({"data": []})}
         )
         assert client.embed("x", "m") is None
+
+
+class TestHardening:
+    """Reasoning-model quirks: 400 -> corrected payload, retried once."""
+
+    MAX_TOKENS_400 = FakeResponse(
+        status=400,
+        json_body={
+            "error": {
+                "message": "Unsupported parameter: 'max_tokens' is not supported "
+                "with this model. Use 'max_completion_tokens' instead."
+            }
+        },
+    )
+    TEMP_400 = FakeResponse(
+        status=400,
+        json_body={"error": {"message": "temperature set to 0.0 but this model "
+                                        "requires temperature=1"}},
+    )
+
+    def _client(self, sequences) -> OpenAICompatibleClient:
+        return OpenAICompatibleClient(
+            base_url="http://localhost:8000",
+            api_key="",
+            timeout=60,
+            retries=0,
+            session=FakeSession(Handling(), {}, sequences=sequences),  # type: ignore[arg-type]
+        )
+
+    def test_max_tokens_400_falls_back_to_max_completion_tokens(self):
+        ok = _route({"choices": [{"message": {"content": "done"}}]})
+        key = ("POST", "http://localhost:8000/chat/completions")
+        client = self._client({key: [self.MAX_TOKENS_400, ok]})
+        res = client.generate("hi", model="reasoner")
+        assert res.text == "done"
+        bodies = [b for _, _, b in client._session.handling.log]  # noqa: SLF001
+        assert len(bodies) == 2
+        assert bodies[0]["max_tokens"] == 512
+        assert "max_tokens" not in bodies[1]
+        assert bodies[1]["max_completion_tokens"] == 512
+
+    def test_temperature_400_drops_the_field(self):
+        ok = _route({"choices": [{"message": {"content": "ok"}}]})
+        key = ("POST", "http://localhost:8000/chat/completions")
+        client = self._client({key: [self.TEMP_400, ok]})
+        res = client.generate("hi", model="reasoner")
+        assert res.text == "ok"
+        bodies = [b for _, _, b in client._session.handling.log]  # noqa: SLF001
+        assert "temperature" in bodies[0]
+        assert "temperature" not in bodies[1]
+        assert bodies[1]["max_tokens"] == 512  # token field untouched
+
+    def test_extra_max_completion_tokens_used_from_the_start(self):
+        responses = {
+            ("POST", "http://localhost:8000/chat/completions"): _route(
+                {"choices": [{"message": {"content": "ok"}}]}
+            )
+        }
+        h = Handling()
+        client = OpenAICompatibleClient(
+            base_url="http://localhost:8000",
+            timeout=60,
+            retries=0,
+            session=FakeSession(h, responses),  # type: ignore[arg-type]
+            extra={"max_completion_tokens": 256},
+        )
+        res = client.generate("hi", model="reasoner")
+        assert res.text == "ok"
+        _, _, body = h.log[0]
+        assert len(h.log) == 1  # no correction round-trip needed
+        assert "max_tokens" not in body
+        assert body["max_completion_tokens"] == 256
+
+    def test_unfixable_400_raises(self):
+        bad = FakeResponse(status=400, json_body={"error": {"message": "nope"}})
+        key = ("POST", "http://localhost:8000/chat/completions")
+        client = self._client({key: [bad]})
+        with pytest.raises(OllamaError, match="bad request"):
+            client.generate("hi", model="m")
+
+    def test_streaming_400_corrected_once(self):
+        key = ("POST", "http://localhost:8000/chat/completions")
+        sse_lines = [
+            'data: {"choices": [{"delta": {"content": "yep"}}]}',
+            "data: [DONE]",
+        ]
+        client = self._client(
+            {key: [self.MAX_TOKENS_400, FakeResponse(status=200, lines=sse_lines)]}
+        )
+        chunks = list(client.generate_stream("hi", model="reasoner"))
+        text = "".join(c.get("response", "") for c in chunks if not c.get("done"))
+        assert text == "yep"
+        bodies = [b for _, _, b in client._session.handling.log]  # noqa: SLF001
+        assert bodies[1]["max_completion_tokens"] == 768
 
 
 class TestCreateClient:

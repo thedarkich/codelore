@@ -104,8 +104,8 @@ def _format_args(args: ast.arguments) -> str:
     pos = [a.arg for a in args.posonlyargs] + [a.arg for a in args.args]
     defaults = [None] * (len(pos) - len(args.defaults)) + list(args.defaults)
 
-    for name, default in zip(pos, defaults, strict=True):
-        s = name
+    for p, default in zip(pos, defaults, strict=True):
+        s = p
         if default is not None:
             s += f"={_unparse(default)}"
         parts.append(s)
@@ -114,8 +114,8 @@ def _format_args(args: ast.arguments) -> str:
     if args.kwonlyargs:
         if not args.vararg:
             parts.append("*")
-        for name, default in zip(args.kwonlyargs, args.kw_defaults, strict=True):
-            s = name.arg
+        for kw, default in zip(args.kwonlyargs, args.kw_defaults, strict=True):
+            s = kw.arg
             if default is not None:
                 s += f"={_unparse(default)}"
             parts.append(s)
@@ -152,7 +152,7 @@ def _annotation_suffix(args: ast.arguments, returns: ast.AST | None) -> str:
     return ann
 
 
-def _extract_import(node: ast.Import | ast.ImportFrom, imports: list[dict]) -> None:
+def _extract_import(node: ast.Import | ast.ImportFrom, imports: list[dict[str, Any]]) -> None:
     if isinstance(node, ast.Import):
         for alias in node.names:
             imports.append(
@@ -186,7 +186,7 @@ def _classify_var(value: ast.AST | None) -> str:
     return "constant" if isinstance(value, literal_types) else "expression"
 
 
-def _extract_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict:
+def _extract_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, Any]:
     decorators = [_unparse(d) for d in node.decorator_list]
     return {
         "name": node.name,
@@ -199,9 +199,9 @@ def _extract_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict:
     }
 
 
-def _extract_class(node: ast.ClassDef) -> dict:
+def _extract_class(node: ast.ClassDef) -> dict[str, Any]:
     bases = [_unparse(b) for b in node.bases]
-    methods: list[dict] = []
+    methods: list[dict[str, Any]] = []
     for child in node.body:
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
             m = _extract_function(child)
@@ -291,7 +291,7 @@ def extract_skeleton(
 # ---------------------------------------------------------------------------
 
 
-def _atomic_write_json(path: Path, data: dict) -> None:
+def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
     """Write JSON atomically (tmp-file + os.replace) — safe against crashes."""
     text = json.dumps(data, ensure_ascii=False, indent=2)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".codelore_", suffix=".tmp")
@@ -329,7 +329,7 @@ def load_cache(cache_path: Path) -> dict[str, Any]:
         return {"version": SCHEMA_VERSION, "files": {}}
 
 
-def save_cache(cache_path: Path, cache: dict) -> None:
+def save_cache(cache_path: Path, cache: dict[str, Any]) -> None:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write_json(cache_path, cache)
 
@@ -391,13 +391,24 @@ class ASTEngine:
                 if name.endswith(".py"):
                     yield Path(dirpath) / name
 
-    def _symbol_count(self, skeleton: dict) -> int:
+    def _symbol_count(self, skeleton: dict[str, Any]) -> int:
         return (
             len(skeleton.get("imports", []))
             + len(skeleton.get("functions", []))
             + len(skeleton.get("classes", []))
             + len(skeleton.get("variables", []))
         )
+
+    def signature(self) -> list[tuple[str, float, int]]:
+        """Cheap change detection: (relpath, mtime, size) per python file."""
+        out: list[tuple[str, float, int]] = []
+        for py in self._iter_py_files():
+            try:
+                st = py.stat()
+            except OSError:
+                continue
+            out.append((py.relative_to(self.workspace).as_posix(), st.st_mtime, st.st_size))
+        return out
 
     def scan(self, force: bool = False) -> ScanReport:
         """Scan workspace, updating the cache. Returns a :class:`ScanReport`."""
@@ -460,11 +471,16 @@ class ASTEngine:
         save_cache(self.cache_file, cache)
         return report
 
-    def get_skeleton(self, relpath: str) -> dict | None:
+    def get_skeleton(self, relpath: str) -> dict[str, Any] | None:
         """Retrieve a cached skeleton by workspace-relative path."""
         cache = load_cache(self.cache_file)
-        return cache["files"].get(relpath.replace("\\", "/"))
+        files = cache["files"]
+        if not isinstance(files, dict):
+            return None
+        skeleton = files.get(relpath.replace("\\", "/"))
+        return skeleton if isinstance(skeleton, dict) else None
 
-    def all_skeletons(self) -> dict[str, dict]:
+    def all_skeletons(self) -> dict[str, Any]:
         """Retrieve all cached skeletons keyed by relative path."""
-        return load_cache(self.cache_file)["files"]
+        files = load_cache(self.cache_file)["files"]
+        return files if isinstance(files, dict) else {}

@@ -1,4 +1,4 @@
-"""Multi-repo benchmark: codelore vs baseline across 6 popular repos.
+﻿"""Multi-repo benchmark: codelore vs baseline across 6 popular repos.
 
 For each repo, asks 3 archetypes: mechanism / where-does-X-happen / paraphrase.
 Compares codelore (routed via AST + semantic summaries) vs naive baseline
@@ -6,12 +6,13 @@ Compares codelore (routed via AST + semantic summaries) vs naive baseline
 """
 
 import json
+import os
 import re
 import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, r"C:\projects\project2")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from codelore import CodeloreRouter, OllamaClient
 
@@ -19,14 +20,14 @@ from codelore import CodeloreRouter, OllamaClient
 # Repo configurations: source root + 3 questions per repo
 # ---------------------------------------------------------------------------
 
-BENCH_DIR = Path(r"C:\projects")
-OUT_DIR = Path(r"C:\projects\project2\benchmarks")
-OUT_DIR.mkdir(exist_ok=True)
+REPO_ROOT = Path(os.environ.get("CODELORE_BENCH_REPOS", "$HOME"))
+OUT_DIR = Path(os.environ.get("CODELORE_OUT_DIR", Path(__file__).resolve().parent / "output"))
+OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 REPOS = [
     {
         "name": "click",
-        "root": BENCH_DIR / "benchmark_click" / "src" / "click",
+        "root": REPO_ROOT / "benchmark_click" / "src" / "click",
         "questions": [
             {
                 "id": "q1_decorator",
@@ -47,7 +48,7 @@ REPOS = [
     },
     {
         "name": "flask",
-        "root": BENCH_DIR / "benchmark_flask" / "src" / "flask",
+        "root": REPO_ROOT / "benchmark_flask" / "src" / "flask",
         "questions": [
             {
                 "id": "q1_routing",
@@ -68,7 +69,7 @@ REPOS = [
     },
     {
         "name": "requests",
-        "root": BENCH_DIR / "benchmark_requests" / "src" / "requests",
+        "root": REPO_ROOT / "benchmark_requests" / "src" / "requests",
         "questions": [
             {
                 "id": "q1_redirect",
@@ -89,7 +90,7 @@ REPOS = [
     },
     {
         "name": "rich",
-        "root": BENCH_DIR / "benchmark_rich" / "rich",
+        "root": REPO_ROOT / "benchmark_rich" / "rich",
         "questions": [
             {
                 "id": "q1_console_print",
@@ -110,7 +111,7 @@ REPOS = [
     },
     {
         "name": "fastapi",
-        "root": BENCH_DIR / "benchmark_fastapi" / "fastapi",
+        "root": REPO_ROOT / "benchmark_fastapi" / "fastapi",
         "questions": [
             {
                 "id": "q1_dep_injection",
@@ -131,7 +132,7 @@ REPOS = [
     },
     {
         "name": "sqlalchemy",
-        "root": BENCH_DIR / "benchmark_sqlalchemy" / "lib" / "sqlalchemy",
+        "root": REPO_ROOT / "benchmark_sqlalchemy" / "lib" / "sqlalchemy",
         "questions": [
             {
                 "id": "q1_lazy_load",
@@ -166,21 +167,20 @@ def gold_hits(text: str, patterns: list[str]) -> int:
 # Codelore path
 # ---------------------------------------------------------------------------
 
-def run_codelore(repo: dict, out_dir: Path) -> list[dict]:
+def run_codelore(repo: dict, out_dir: Path, config, label: str = "codelore") -> list[dict]:
     root = repo["root"]
-    print(f"\n>>> CODELORE on {repo['name']} ({root})")
-    router = CodeloreRouter(root)
+    print(f"\n>>> {label.upper()} on {repo['name']} ({root})")
+    router = CodeloreRouter(root, config=config)
 
     t = time.perf_counter()
     scan = router.ast.scan()
     ast_ms = (time.perf_counter() - t) * 1000
-    print(f"  AST scan: {scan.parsed} files in {ast_ms:.0f}ms")
+    print(f"  AST scan: {scan.parsed} parsed + {scan.cached} cached in {ast_ms:.0f}ms")
 
     t = time.perf_counter()
     sem = router.semantic.process(verbose=False)
     sem_s = time.perf_counter() - t
-    print(f"  Semantic: {sem.generated} summaries in {sem_s:.1f}s "
-          f"({sem_s/max(sem.generated,1):.2f}s/file)")
+    print(f"  Semantic: {sem.generated} new + {sem.cached} cached in {sem_s:.1f}s")
 
     results = []
     for spec in repo["questions"]:
@@ -192,14 +192,14 @@ def run_codelore(repo: dict, out_dir: Path) -> list[dict]:
             text = ans.text
         except Exception as e:
             results.append({
-                "qid": spec["id"], "method": "codelore",
+                "qid": spec["id"], "method": label,
                 "error": str(e), "gold": 0, "gold_total": len(spec["gold_re"]),
             })
             continue
 
         hits = gold_hits(text, spec["gold_re"])
         results.append({
-            "qid": spec["id"], "method": "codelore",
+            "qid": spec["id"], "method": label,
             "gold": hits, "gold_total": len(spec["gold_re"]),
             "time_s": round(dt, 1), "tokens": ans.evaluated_tokens,
             "files_used": ans.ranked_files_used,
@@ -209,7 +209,7 @@ def run_codelore(repo: dict, out_dir: Path) -> list[dict]:
         print(f"  {spec['id']:30s} gold={hits}/{len(spec['gold_re'])} "
               f"{dt:.1f}s tok={ans.evaluated_tokens} files={ans.ranked_files_used[:2]}")
 
-        (out_dir / f"codelore_{repo['name']}_{spec['id']}.txt").write_text(
+        (out_dir / f"{label}_{repo['name']}_{spec['id']}.txt").write_text(
             f"Q: {q}\nFiles: {ans.ranked_files_used}\n\nA:\n{text}", encoding="utf-8"
         )
     return results
@@ -219,9 +219,13 @@ def run_codelore(repo: dict, out_dir: Path) -> list[dict]:
 # Baseline: paste first N files
 # ---------------------------------------------------------------------------
 
-def run_baseline(repo: dict, client: OllamaClient, out_dir: Path, files_n: int = 6) -> list[dict]:
+def run_baseline(
+    repo: dict, client, out_dir: Path, files_n: int = 6,
+    model: str | None = None, label: str = "baseline",
+) -> list[dict]:
     root = repo["root"]
-    print(f"\n>>> BASELINE on {repo['name']}")
+    model = model or os.environ.get("CODELORE_BENCH_DECODER", "qwen3:8b")
+    print(f"\n>>> {label.upper()} on {repo['name']} (model={model})")
     files = sorted(root.glob("*.py"))[:files_n]
     blob = "\n\n".join(
         f"### FILE: {f.name}\n{f.read_text(encoding='utf-8')}" for f in files
@@ -239,19 +243,19 @@ def run_baseline(repo: dict, client: OllamaClient, out_dir: Path, files_n: int =
         )
         t = time.perf_counter()
         try:
-            r = client.generate(prompt, model="qwen3:8b")
+            r = client.generate(prompt, model=model)
             dt = time.perf_counter() - t
             text = r.text
         except Exception as e:
             results.append({
-                "qid": spec["id"], "method": "baseline",
+                "qid": spec["id"], "method": label,
                 "error": str(e), "gold": 0, "gold_total": len(spec["gold_re"]),
             })
             continue
 
         hits = gold_hits(text, spec["gold_re"])
         results.append({
-            "qid": spec["id"], "method": "baseline",
+            "qid": spec["id"], "method": label,
             "gold": hits, "gold_total": len(spec["gold_re"]),
             "time_s": round(dt, 1), "tokens": r.eval_count,
             "files_used": [f.name for f in files],
@@ -259,7 +263,7 @@ def run_baseline(repo: dict, client: OllamaClient, out_dir: Path, files_n: int =
         print(f"  {spec['id']:30s} gold={hits}/{len(spec['gold_re'])} "
               f"{dt:.1f}s tok={r.eval_count}")
 
-        (out_dir / f"baseline_{repo['name']}_{spec['id']}.txt").write_text(
+        (out_dir / f"{label}_{repo['name']}_{spec['id']}.txt").write_text(
             f"Q: {spec['q']}\n\nA:\n{text}", encoding="utf-8"
         )
     return results
@@ -270,10 +274,27 @@ def run_baseline(repo: dict, client: OllamaClient, out_dir: Path, files_n: int =
 # ---------------------------------------------------------------------------
 
 def main():
-    client = OllamaClient()
-    if not client.healthy():
-        print("Ollama offline")
-        return
+    from codelore.config import CodeloreConfig
+
+    cfg_file = os.environ.get("CODELORE_CONFIG")
+    config = (
+        CodeloreConfig.load(Path(cfg_file).parent, config_file=cfg_file)
+        if cfg_file
+        else CodeloreConfig.defaults()
+    )
+
+    if config.backend != "ollama":
+        from codelore.llm_client import create_client
+
+        client = create_client(config, role="decoder")
+        if not client.healthy(timeout=15):
+            print("decoder backend offline")
+            return
+    else:
+        client = OllamaClient()
+        if not client.healthy():
+            print("Ollama offline")
+            return
 
     all_results = []
     repos_to_run = sys.argv[1:] if len(sys.argv) > 1 else [r["name"] for r in REPOS]
@@ -282,7 +303,7 @@ def main():
         if repo["name"] not in repos_to_run:
             continue
         try:
-            all_results.extend(run_codelore(repo, OUT_DIR))
+            all_results.extend(run_codelore(repo, OUT_DIR, config))
             all_results.extend(run_baseline(repo, client, OUT_DIR))
         except Exception as e:
             print(f"!!! {repo['name']} FAILED: {e}")
@@ -294,7 +315,7 @@ def main():
     report_path.write_text(json.dumps(all_results, indent=2), encoding="utf-8")
     print(f"\nWrote {report_path}")
     print("\n=== SUMMARY ===")
-    for method in ("codelore", "baseline"):
+    for method in sorted({r["method"] for r in all_results}):
         rows = [r for r in all_results if r["method"] == method and "gold" in r]
         total_gold = sum(r["gold"] for r in rows)
         total_possible = sum(r["gold_total"] for r in rows)

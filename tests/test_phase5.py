@@ -121,6 +121,19 @@ def test_streaming_and_history() -> None:
     assert "USER: What does add() do?" in ans2.prompt
     print("   history correctly serialized into subsequent prompt")
 
+def test_chunk_retrieval_prefers_dense_late_chunks() -> None:
+    """Chunk selection must surface relevant code regardless of position."""
+    head = "\n".join("# filler line" for _ in range(120))
+    late = (
+        "def resolve_redirects(self, resp):\n"
+        + "\n".join("    redirect += 1" for _ in range(15))
+    )
+    text = head + "\n\n" + late + "\n"
+    out = CodeloreRouter._relevant_chunks(text, ["redirect"], 3500)
+    assert "def resolve_redirects" in out, "dense late chunk must beat the file head"
+    assert "# ~line" in out, "chunks carry line markers"
+
+
 def test_edit_intent_raw_injection() -> None:
     print("== A2: edit intent injects raw source ==")
     mock = StreamingMockClient()
@@ -140,6 +153,12 @@ def test_edit_intent_raw_injection() -> None:
     assert "(op, result)" in p2 or "VALUES" in p2, "raw source must include the INSERT line"
     assert router.has_edit_intent("fix the off-by-one bug")
     assert not router.has_edit_intent("what is a class?")
+
+    # explain/defect queries need raw source too; pure lookups still don't
+    assert router.needs_source("how does routing work?")
+    assert router.needs_source("is there a bug in throttle?")
+    assert not router.needs_source("What does add() return?")
+    assert not router.needs_source("does __init__ accept base_url?")
     print(f"   raw_source embedded for edit intent; top file = {ranked[0]}")
 
     ans = router.answer("please implement a subtract method too")
@@ -208,9 +227,10 @@ def test_prompt_structure_regression() -> None:
     router = _prep_router(_workspace(), StreamingMockClient())
     p, _ = router.build_prompt("anything")
     for tag in ("<ast_structure>", "</ast_structure>", "<semantic_logic>", "</semantic_logic>",
-                "<user_query>", "</user_query>"):
+                "<user_query>", "</user_query>", "<project_map>", "</project_map>"):
         assert tag in p, f"missing {tag} in built prompt"
     assert "add(" in p, "AST signature must be present"
+    assert "calculator.py" in p, "project map must list workspace files"
     print("   prompt schema intact")
 
 # ---------------------------------------------------------------- Part B

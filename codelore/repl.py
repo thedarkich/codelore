@@ -10,8 +10,10 @@ Commands (treated as built-ins, everything else is a chat query):
   /sem RELPATH          Print cached semantic summary for a file
   /models               Show encoder/decoder + backend status
   /prompt QUERY         Print the exact prompt that would be sent to the decoder
+  /plan QUERY           Plan only: steps + files, no code written
   /history              Show conversation history (persisted in memory)
   /apply [--yes]        Apply the patch from the last edit-intent answer
+  /fix QUERY [--verify "pytest -q"]  Edit -> verify -> iterate until green
   /clear                Clear the console (history preserved)
   /exit, /quit          Leave the REPL
 
@@ -42,7 +44,9 @@ class Repl:
         self._workspace: Path = Path(workspace or os.getcwd()).resolve()
         self.config = config
         self._router: CodeloreRouter | None = None
-        self._client = create_client(self.config) if self.config is not None else OllamaClient()
+        self._client = (
+            create_client(self.config, role="decoder") if self.config is not None else OllamaClient()
+        )
         self._last_edit_answer: DecoderAnswer | None = None
 
     # ------------------------------------------------------------------
@@ -54,7 +58,48 @@ class Repl:
         if self._router is None or str(self._router.ast.workspace) != str(self._workspace):
             print(f"[codelore] workspace -> {self._workspace}")
             self._router = CodeloreRouter(self._workspace, client=self._client, config=self.config)
+            self._load_session()
         return self._router
+
+    def _session_path(self) -> Path:
+        return self._workspace / ".codelore_cache" / "session.json"
+
+    def _load_session(self) -> None:
+        path = self._session_path()
+        router = self._router
+        if router is None or not path.is_file():
+            return
+        try:
+            import json
+
+            data = json.loads(path.read_text(encoding="utf-8"))
+            history = data.get("history") or []
+            if isinstance(history, list) and history:
+                router.history = [
+                    (str(q), str(a))
+                    for q, a in history[-50:]
+                    if isinstance(q, str) and isinstance(a, str)
+                ]
+                print(f"[session] resumed {len(router.history)} turns from {path.name}")
+        except Exception:
+            return
+
+    def _save_session(self) -> None:
+        router = self._router
+        if router is None:
+            return
+        try:
+            import json
+
+            path = self._session_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = {
+                "version": 1,
+                "history": [list(turn) for turn in router.history[-50:]],
+            }
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            return
 
     def _rescan(self, force: bool = False, with_semantic: bool = False) -> None:
         r = self.router.ast.scan(force=force)
@@ -75,8 +120,8 @@ class Repl:
 
     _HELP_SECTIONS = (
         ("Indexing", ("/rescan", "/semantic", "/workspace")),
-        ("Asking", ("/files", "/show", "/sem", "/prompt")),
-        ("Editing", ("/apply",)),
+        ("Asking", ("/files", "/show", "/sem", "/prompt", "/plan")),
+        ("Editing", ("/apply", "/fix")),
         ("Session", ("/models", "/history", "/clear", "/exit")),
     )
 
@@ -165,20 +210,26 @@ class Repl:
     def _cmd_models(self, _args: list[str]) -> None:
         enc = self.router.semantic.model
         dec = self.router.decoder_model
-        healthy = self._client.healthy()
-        print(f"encoder : {enc}")
-        print(f"decoder : {dec}")
-        backend = self.config.backend if self.config is not None else "ollama"
-        print(f"{backend:<8} : {'reachable' if healthy else 'UNREACHABLE'} @ {self._client.base_url}")
-        if healthy:
-            ms = self._client.list_models()
-            print(f"available ({len(ms)}):")
-            for m in sorted(ms):
-                mark = ""
-                if m == enc:
-                    mark = "  <- encoder"
-                elif m == dec:
-                    mark = "  <- decoder"
+        enc_client = self.router.semantic.client
+        dec_client = self._client
+        enc_spec = self.config.server_for("encoder") if self.config is not None else None
+        dec_spec = self.config.server_for("decoder") if self.config is not None else None
+        enc_label = enc_spec.backend if enc_spec is not None else "ollama"
+        dec_label = dec_spec.backend if dec_spec is not None else "ollama"
+        print(f"encoder : {enc}  ({enc_label} @ {enc_client.base_url})")
+        print(f"decoder : {dec}  ({dec_label} @ {dec_client.base_url})")
+        dec_healthy = dec_client.healthy()
+        enc_healthy = enc_client.healthy()
+        status_line = (
+            f"decoder {'reachable' if dec_healthy else 'UNREACHABLE'} | "
+            f"encoder {'reachable' if enc_healthy else 'UNREACHABLE'}"
+        )
+        print(status_line)
+        for label, client in (("decoder", dec_client), ("encoder", enc_client)):
+            models = client.list_models()
+            print(f"{label} available ({len(models)}):")
+            for m in sorted(models):
+                mark = "  <- decoder" if m == dec else ("  <- encoder" if m == enc else "")
                 print(f"  - {m}{mark}")
 
     def _cmd_prompt(self, args: list[str]) -> None:
@@ -242,6 +293,49 @@ class Repl:
             for path, reason in result.failed:
                 print(f"  [fail] {path}: {reason}")
 
+    def _cmd_plan(self, args: list[str]) -> None:
+        query = " ".join(args).strip()
+        if not query:
+            print("usage: /plan QUERY")
+            return
+        print("[codelore] plan mode - no code will be written")
+        print("> ", end="", flush=True)
+        try:
+            self.router.answer(query, plan=True, on_chunk=lambda t: print(t, end="", flush=True))
+            print()
+        except OllamaError as exc:
+            print(f"\n[error] {exc}")
+
+    def _cmd_fix(self, args: list[str]) -> None:
+        verify: list[str] | None = None
+        query_parts: list[str] = []
+        i = 0
+        while i < len(args):
+            if args[i] == "--verify" and i + 1 < len(args):
+                verify = shlex.split(args[i + 1])
+                i += 2
+                continue
+            query_parts.append(args[i])
+            i += 1
+        query = " ".join(query_parts).strip()
+        if not query:
+            print('usage: /fix QUERY [--verify "pytest -q"]')
+            return
+        print(f"[fix] editing with verification: {verify or 'none'} ...")
+        res = self.router.fix_loop(
+            query,
+            verify_command=verify,
+            on_event=lambda e: print(f"[fix] {e}"),
+        )
+        if res.success:
+            files = ", ".join(res.applied_files) or "(none)"
+            print(f"[fix] OK after {res.iterations} iteration(s) - files: {files}")
+            if res.verify_output:
+                print(res.verify_output.strip()[:800])
+            self._rescan(force=True)
+        else:
+            print(f"[fix] FAILED after {res.iterations} iteration(s): {res.final_error[:600]}")
+
     # ------------------------------------------------------------------
     # REPL loop
     # ------------------------------------------------------------------
@@ -258,6 +352,8 @@ class Repl:
         "/prompt": _cmd_prompt,
         "/history": _cmd_history,
         "/apply": _cmd_apply,
+        "/plan": _cmd_plan,
+        "/fix": _cmd_fix,
         "/clear": _cmd_clear,
     }
 
@@ -287,6 +383,8 @@ class Repl:
                   f"Use /apply to apply, /apply --yes to skip confirmation.\n")
         elif ans.no_patch:
             print("[apply] decoder declined to emit a patch (NO_PATCH).\n")
+        if not ans.cancelled:
+            self._save_session()
 
     def run(self) -> int:
         banner = (
@@ -345,7 +443,13 @@ class Repl:
                       f"Commands start with '/' — try /help.")
                 continue
 
-            self._chat(line)
+            try:
+                self._chat(line)
+            except KeyboardInterrupt:
+                # Streaming cancellation: keep the REPL alive; the partial
+                # answer is discarded and history stays uncorrupted.
+                print("\n[cancelled]")
+                continue
 
 
 def main(argv: list[str] | None = None) -> int:

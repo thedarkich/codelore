@@ -5,6 +5,168 @@ All notable changes to this project will be documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [1.2.0] - 2026-08-15
+
+### Added
+
+- **`/fix` and `/plan` REPL commands** — `/plan QUERY` produces a
+  step-by-step implementation plan without writing code; `/fix QUERY
+  [--verify "pytest -q"]` runs the full edit -> verify -> iterate loop
+  and refreshes the index on success. Both verified live against a real
+  decoder.
+- **Fix loop** (Aider-style edit -> verify -> iterate) —
+  `CodeloreRouter.fix_loop(query, verify_command=..., max_iters=3,
+  auto_commit=True)`: generates a patch, applies it atomically, runs your
+  test/lint command in the workspace, and on failure feeds the error
+  output back to the decoder for another attempt. The AST sidecar is
+  re-scanned after every apply so later iterations read the *current*
+  code. Accepts verify commands as strings or argv lists. On success
+  optionally commits via git. Exported as `codelore.FixResult`.
+- **@file mentions** — `@path/to/file.py` in a query forces that file
+  into the top context slot, ignoring relevance (Cursor/Continue style).
+- **Plan mode** — `router.answer(query, plan=True)` swaps the patch
+  instruction for a planning instruction: steps with exact files to
+  modify, no code written, no hunks parsed.
+- **Project map** — every prompt now carries a zero-LLM-cost symbol outline
+  of the whole workspace (`<project_map>`), built deterministically from the
+  AST sidecar. The decoder can navigate any file, not just the ranked top-3.
+- **Chunk-level retrieval** — explain/defect queries no longer inject the
+  *head* of the top-3 files (which routinely missed the answer, e.g.
+  `resolve_redirects` at line 186 of `sessions.py`); the new
+  `_relevant_chunks()` scores 40-line windows by query-token density and
+  injects the best windows with `~line` markers, file-head position
+  irrelevant. On the 6-famous-repos benchmark this flipped a 0.022 loss
+  into a **0.057 win** (0.784 vs 0.727), with grounding up to **0.846 vs
+  0.666** (+18 points).
+- **Wider explain-intent detection** — "where does this happen?"-style
+  mechanism questions (`where|happen|located|invoked|triggered|...`) now
+  trigger raw-source injection; previously they fell through to
+  summary-only prompts.
+- **Raw source for explain/defect queries** — mechanism questions and bug
+  reports now inject raw source of the **top-3** ranked files (edits keep
+  top-1 at the full 9k budget). On the 6-famous-repos benchmark this flipped
+  the blended score from 0.703 vs baseline 0.725 to **0.738 vs 0.727**
+  (grounding 0.729 vs 0.666).
+- **Explain/defect queries now see raw source too** — mechanism questions
+  ("how does routing work?") and defect reports ("is there a bug in
+  throttle?") inject the top-ranked file's raw source alongside the
+  summaries, via the new `CodeloreRouter.needs_source()`. Pure lookups
+  ("what does add() return?") stay summary-only.
+- **Pluggable prompt template** — the decoder system instruction is now
+  `CodeloreRouter.prompt_template`, overridable per instance to tune
+  reading order or tone per model family.
+- **Stress badge in the GUI** — the welcome screen shows the last
+  stress-battery score (gold + grounding) when run from a source
+  checkout.
+- **Benchmark harness fixes** — warm-cache runs now report cached counts
+  alongside parsed/generated, and the baseline decoder is overridable via
+  `CODELORE_BENCH_DECODER`.
+- **GUI session persistence** — conversation history is saved to
+  `.codelore_cache/session.json` after every answer and on window close,
+  and resumed (last 50 turns) the next time you index the same folder.
+- **Minimal opencode-styled GUI** — the app was rebuilt as one flat
+  terminal-style window: monospace chat that fills the screen, collapsed
+  config row, header status instead of cards/panels, and slash commands
+  (`/plan`, `/clear`, `/help`) in the input.
+- **Stop button in the GUI** — a running answer can now be cancelled
+  mid-stream (`cancel_event` on `router.answer`); partial text is kept,
+  history stays uncorrupted.
+- **Watch mode in the GUI** — after indexing, the app watches the
+  workspace and auto re-indexes (AST + semantic deltas) whenever files
+  change - Aider-style, with a quiet status line.
+- **REPL session persistence** — chat history survives restarts via the
+  same `.codelore_cache/session.json` the GUI uses.
+
+### Changed
+
+- **Stronger citation instruction** — the decoder is now explicitly told
+  to cite the exact file paths and symbols it references (the gap that
+  made `deepseek-v4-pro` lose the grounding comparison).
+
+- **Decoder reading order** — the prompt now instructs every backend model
+  to read the semantic summaries FIRST, use the AST skeleton for exact
+  names/signatures, and touch raw source only for precise edits. Repeated
+  stress-battery runs land 24-25/25 gold markers at 0.85-0.95 grounding
+  (no-routing baseline: 3/25).
+- **Knowledge policy** — the decoder is told to combine the routed context
+  with its own knowledge of the codebase and to never invent file paths
+  (cite only paths that exist in the map).
+- **Full summaries reach the decoder** — the semantic block is no longer
+  truncated at 320 chars; ~800 chars cover the full 120-word summary.
+- **Defaults unchanged after re-validation** — qwen3:4b @ 300 tokens was
+  re-measured on the new prompt: still 25/25 gold but grounding drops to
+  0.81 (short answers cite fewer files), so `qwen3:8b` remains the default
+  decoder. The 4b/300 profile stays a documented speed option.
+
+### Fixed
+
+- **CRLF-safe patches** — `apply_patch` now preserves a file's dominant
+  line ending (Windows CRLF repos no longer get rewritten to LF, which
+  used to produce whole-file noise diffs).
+- **Scoped auto-commit** — `fix_loop(auto_commit=True)` stages only the
+  files the loop touched, never unrelated user changes sitting in the
+  working tree.
+- **REPL Ctrl+C safety** — interrupting a streaming answer now cancels
+  cleanly (`[cancelled]`) and keeps the REPL alive; history stays
+  uncorrupted.
+- **GUI backend switching** — changing the backend (or its URL) now
+  invalidates the indexed router so answers can't silently use the old
+  server; the app tells you to re-index.
+- **GUI config save** — an empty base URL is no longer written to
+  `codelore.toml` (previously it could round-trip as a literal empty
+  string and shadow the backend's default).
+
+## [1.1.2] - 2026-08-13
+
+### Added
+
+- **Desktop GUI** — `python -m codelore gui` (or `codelore gui`) opens a
+  native Tk app: folder picker, per-role backend / model / API-key settings
+  persisted to `workspace/codelore.toml` (the same file format the CLI
+  reads), model listing, live indexing with progress, and a streaming
+  chat with answer bubbles. Ships with `codelore-gui.bat` / `codelore-gui.vbs`
+  double-click launchers and an app icon. Warns when the chosen folder
+  contains no Python files.
+- **Answer-length control** — pass `num_predict=` to
+  `CodeloreRouter(...)` / `.answer(...)`, or set `CODELORE_MAX_TOKENS`
+  (default 768; a ~120-word answer is roughly 200 tokens).
+- **Anthropic and OpenAI Responses-API test suites** covering the new
+  client paths end to end.
+- **Model × length matrix** (`benchmarks/shootout_matrix.py`) — measures
+  gold-hit rate and grounding for model/cap combinations:
+  `qwen3:4b` with a 300-token cap hits **25/25 gold at 90.1 % grounding**,
+  `qwen3:8b` hits 23/25 at 93.5 %.
+
+### Changed
+
+- Benchmark scripts no longer hardcode machine paths — repo roots come
+  from `CODELORE_BENCH_REPOS` (default `$HOME`), output from
+  `CODELORE_OUT_DIR`.
+
+## [1.1.1] - 2026-08-13
+
+### Added
+
+- **Split backends per role** — `[encoder_server]`, `[decoder_server]` and
+  `[embed_server]` sections let the heavy lifting stay local while queries go
+  to the cloud. A typical setup: the encoder (120-word file summaries) and the
+  embedding model run on a small local model, and only the decoder (answer
+  generation for your actual questions) hits Claude / GPT / Kimi — so your
+  cloud budget is spent on queries, not on indexing. `embed_server` falls back
+  to `encoder_server`, which falls back to `[server]`.
+
+### Fixed
+
+- **Reasoning-model hardening** — models that reject `max_tokens` (e.g. Kimi
+  K3, GPT-5-class Claude models that insist on `max_completion_tokens`) and
+  models that reject `temperature` no longer fail: a 400 that names the
+  offending parameter is retried once with the corrected payload
+  (`max_tokens` → `max_completion_tokens`, or `temperature` dropped). Set
+  `max_completion_tokens` in `[model.extra]` / `[model.option]` to use the new
+  field from the very first request.
+
 ## [1.1.0] - 2026-08-13
 
 ### Added
@@ -157,6 +319,9 @@ codelore.__version__
 | `CODELORE_ENCODER_MODEL` | `qwen3:0.6b` | semantic compressor |
 | `CODELORE_EMBED_MODEL` | auto-detect | override embedding model |
 
-[Unreleased]: https://github.com/TheDarkich/codelore/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/TheDarkich/codelore/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/TheDarkich/codelore/compare/v1.1.2...v1.2.0
+[1.1.2]: https://github.com/TheDarkich/codelore/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/TheDarkich/codelore/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/TheDarkich/codelore/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/TheDarkich/codelore/releases/tag/v1.0.0

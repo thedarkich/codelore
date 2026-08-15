@@ -22,29 +22,52 @@ pytest -m integration
 ## Individually
 
 ```bash
-pytest tests/test_phase1.py -v       # AST extraction, caching
-pytest tests/test_phase2.py -v       # semantic compressor (mock + live)
-pytest tests/test_phase34.py -v      # router + REPL (mock + live)
-pytest tests/test_phase5.py -v       # streaming, embeddings, edit intent
+pytest tests/test_phase1.py -v             # AST extraction, caching
+pytest tests/test_phase2.py -v             # semantic compressor (mock + live)
+pytest tests/test_phase34.py -v            # router + REPL (mock + live)
+pytest tests/test_phase5.py -v             # streaming, embeddings, edit intent
+pytest tests/test_patch.py -v              # hunks, apply_patch, atomicity
+pytest tests/test_graph_rank.py -v         # import graph + PageRank
+pytest tests/test_config.py -v             # config resolution, bring-your-own-model
+pytest tests/test_openai_client.py -v      # OpenAI-compatible backends (mock + live)
+pytest tests/test_anthropic_client.py -v   # Anthropic-compatible backends
+pytest tests/test_responses_client.py -v   # OpenAI Responses API backend
 ```
 
 ## Stress battery
 
 ```bash
-python stress_test.py
+python benchmarks/stress_test.py
 ```
 
-Runs 17 stress scenarios (500-file scale, concurrent writes, malformed input,
-decoder load, unicode). Writes a machine-readable report to `stress_report.json`.
+Runs the full battery (sections A-F): synthetic unseen repo (68 files, invented
+domain), cold-start throughput (AST scan / semantic pass / embeddings),
+rank-latency percentiles (hybrid vs lexical, n=100), PageRank microbench,
+pathological queries, patch stress (exact / whitespace / typo / garbage /
+path-escape / atomicity / file creation / throughput), and the E2E shootout of
+codelore vs a naive paste baseline on the unseen repo. Writes a machine-readable
+report to `benchmarks/output/stress_results.json`.
+
+Bring your own models — pick any chat model installed in your server:
+
+```bash
+CODELORE_DECODER_MODEL=qwen3:4b  python benchmarks/stress_test.py   # chat / code-gen
+CODELORE_ENCODER_MODEL=qwen3:0.6b python benchmarks/stress_test.py  # semantic compressor
+CODELORE_EMBED_MODEL=nomic-embed-text python benchmarks/stress_test.py  # embeddings
+CODELORE_OUT_DIR=results         python benchmarks/stress_test.py   # output location
+```
+
+The models used are printed at section B and recorded in the results JSON.
 
 ## Where results live
 
+- `benchmarks/output/` — machine-readable benchmark reports (gitignored)
 - `docs/session_reports/<YYYY-MM-DD>_test_run.txt` — raw stdout
 - `docs/session_reports/<YYYY-MM-DD>_test_run_REPORT.md` — analyzed breakdown
 
 ## What green means
 
-When you see `19 passed` from `pytest`:
+When you see `130 passed` from `pytest`:
 
 - AST engine correctly extracts functions/classes/imports/variables
 - Cache hits/dirty logic round-trips safely
@@ -53,8 +76,13 @@ When you see `19 passed` from `pytest`:
 - Streaming decoder emits chunks whose concatenation matches the final text
 - Embedding engine detects and uses `nomic-embed-text` if installed
 - REPL can build a prompt, answer a query, and survive stray input
+- Backends resolve per-role (ollama / openai / anthropic / responses)
 
-When you see `17 passed` from `stress_test.py`:
+When the stress battery exits 0 with all sections green:
 
-- Scale (500 files), concurrency (8 threads), encoding (UTF-8/Latin-1/BOM/CRLF),
-  and sustained decoder load all stay within sane resource budgets
+- Cold start stays fast (AST scan in ms; semantic pass ~0.6 s/file)
+- Hybrid and lexical ranking stay in the few-ms p50 band
+- All 6 pathological query shapes return ranked results without crashing
+- Patches: 100/100 exact apply, whitespace drift tolerated, garbage and
+  path-escapes rejected with zero writes, multi-file sets stay atomic
+- The unseen-repo shootout beats the paste baseline on gold markers

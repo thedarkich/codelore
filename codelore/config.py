@@ -34,6 +34,15 @@ from .llm_client import (
 ENV_CONFIG_PATH = "CODELORE_CONFIG"
 CONFIG_FILE_CANDIDATES = ("codelore.toml", "codelore.json")
 
+
+@dataclass
+class ServerSpec:
+    """Resolved server settings for one role (backend/base_url/api_key)."""
+
+    backend: str = "ollama"
+    base_url: str = ""
+    api_key: str = ""
+
 try:  # Python 3.11+
     import tomllib
 
@@ -75,6 +84,9 @@ class CodeloreConfig:
     embed_model: str = ""
     offline: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
+    encoder_server: ServerSpec | None = None
+    decoder_server: ServerSpec | None = None
+    embed_server: ServerSpec | None = None
 
     # ------------------------------------------------------------------
 
@@ -121,6 +133,17 @@ class CodeloreConfig:
             offline=bool(server.get("offline", cls.offline)),
             extra=dict(model.get("extra") or {}),
         )
+        for key in ("encoder_server", "decoder_server", "embed_server"):
+            role_data = data.get(key)
+            if not role_data:
+                continue
+            if not isinstance(role_data, dict):
+                raise ValueError(f"config file {p}: {key} must be a table")
+            setattr(cfg, key, ServerSpec(
+                backend=str(role_data.get("backend", cfg.backend)).lower(),
+                base_url=str(role_data.get("base_url", cfg.base_url)),
+                api_key=str(role_data.get("api_key", "")),
+            ))
         cfg.validate()
         return cfg
 
@@ -161,11 +184,19 @@ class CodeloreConfig:
         *,
         config_file: str | Path | None = None,
     ) -> CodeloreConfig:
-        """Resolve settings: file < env < caller-supplied config_file."""
+        """Resolve settings: file < env < caller-supplied config_file.
+
+        The config file is looked up in the workspace (or via
+        ``CODELORE_CONFIG``) when no explicit ``config_file`` is given.
+        """
         cfg = cls.defaults()
         path = config_file or os.environ.get(ENV_CONFIG_PATH)
         if path:
             cfg = cls.from_file(path)
+        else:
+            discovered = cls.find(workspace)
+            if discovered is not None:
+                cfg = discovered
         env_cfg = cls.from_env()
         for f in fields(cfg):
             if f.name == "extra":
@@ -179,22 +210,65 @@ class CodeloreConfig:
     # ------------------------------------------------------------------
 
     def validate(self) -> None:
-        if self.backend not in ("ollama", "openai"):
+        if self.backend not in ("ollama", "openai", "openai-response", "anthropic"):
             raise ValueError(
-                f"unknown backend {self.backend!r}; expected 'ollama' or 'openai'"
+                f"unknown backend {self.backend!r}; expected 'ollama', 'openai', "
+                "'openai-response' or 'anthropic'"
             )
         if self.backend == "openai" and not self.base_url:
             raise ValueError("openai backend requires a base_url")
+        if self.backend == "anthropic" and not self.api_key:
+            raise ValueError("anthropic backend requires an api_key")
         for label, value in (
             ("encoder", self.encoder_model),
             ("decoder", self.decoder_model),
         ):
             if not value.strip():
                 raise ValueError(f"{label} model must not be empty")
+        for label, spec in (
+            ("encoder", self.encoder_server),
+            ("decoder", self.decoder_server),
+            ("embed", self.embed_server),
+        ):
+            if spec is None:
+                continue
+            if spec.backend not in ("ollama", "openai", "openai-response", "anthropic"):
+                raise ValueError(
+                    f"unknown backend {spec.backend!r} in {label}_server; "
+                    "expected 'ollama', 'openai', 'openai-response' or 'anthropic'"
+                )
+            if spec.backend in ("openai", "openai-response") and not spec.base_url:
+                raise ValueError(f"{spec.backend} {label}_server requires a base_url")
+            if spec.backend == "anthropic" and not spec.api_key:
+                raise ValueError(f"anthropic {label}_server requires an api_key")
 
     @property
     def is_ollama(self) -> bool:
         return self.backend == "ollama"
+
+    def _base_spec(self) -> ServerSpec:
+        return ServerSpec(
+            backend=self.backend,
+            base_url=self.base_url,
+            api_key=self.api_key,
+        )
+
+    def server_for(self, role: str = "decoder") -> ServerSpec:
+        """Resolve the server settings for one role.
+
+        ``role`` is one of ``"encoder"`` / ``"decoder"`` / ``"embed"`` and
+        resolves per-role overrides (``[encoder_server]`` etc.), falling
+        back to the default ``[server]`` table. The embed role defaults to
+        the encoder server when no explicit embed server is configured
+        (index-time work belongs on the local backend).
+        """
+        if role == "encoder":
+            return self.encoder_server or self._base_spec()
+        if role == "decoder":
+            return self.decoder_server or self._base_spec()
+        if role == "embed":
+            return self.embed_server or self.encoder_server or self._base_spec()
+        raise ValueError(f"unknown role {role!r}; expected encoder/decoder/embed")
 
     @property
     def resolved_embed_model(self) -> str | None:
@@ -215,4 +289,18 @@ class CodeloreConfig:
             out["api_key"] = "***"
         if self.extra:
             out["extra"] = self.extra
+        for label, spec in (
+            ("encoder_server", self.encoder_server),
+            ("decoder_server", self.decoder_server),
+            ("embed_server", self.embed_server),
+        ):
+            if spec is None:
+                continue
+            section: dict[str, Any] = {
+                "backend": spec.backend,
+                "base_url": spec.base_url,
+            }
+            if spec.api_key:
+                section["api_key"] = "***"
+            out[label] = section
         return out
