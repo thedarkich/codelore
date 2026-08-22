@@ -2,7 +2,7 @@
 
 # codelore
 
-**Grounded local code intelligence on a single consumer GPU.**
+**Grounded code intelligence on consumer hardware.**
 
 [![Version](https://img.shields.io/badge/version-1.3.0-2ea44f)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -133,22 +133,6 @@ ollama pull nomic-embed-text   # optional, for paraphrase ranking
 
 ## Usage
 
-### 1. Index your codebase
-
-```bash
-cd /to/your/project
-codelore init .
-```
-
-```
-[ast]      parsed=13 cached=0 errors=0 total=13
-[semantic] 13 generated, 0 cached, 0 errors
-[embed]    hybrid ranking active (nomic-embed-text)
-[init] done. Run: codelore chat
-```
-
-`init` is a one-shot warmup: AST scan, semantic compression, embeddings. If Ollama is unreachable it degrades gracefully and tells you how to finish indexing later.
-
 ### 0. Desktop app (no terminal needed)
 
 ```bash
@@ -174,6 +158,22 @@ Settings are saved as `codelore.toml` next to your workspace - the same
 config file the CLI reads - so switching between the app and the terminal
 keeps everything in sync. Your API key stays in that local file; the app
 never sends it anywhere except the model server you configured.
+
+### 1. Index your codebase
+
+```bash
+cd /to/your/project
+codelore init .
+```
+
+```
+[ast]      parsed=13 cached=0 errors=0 total=13
+[semantic] 13 generated, 0 cached, 0 errors
+[embed]    hybrid ranking active (nomic-embed-text)
+[init] done. Run: codelore chat
+```
+
+`init` is a one-shot warmup: AST scan, semantic compression, embeddings. If Ollama is unreachable it degrades gracefully and tells you how to finish indexing later.
 
 ### 2. Ask questions
 
@@ -383,6 +383,7 @@ fail at startup, preserving the air-gap promise.
 | `CODELORE_DECODER_MODEL` | `qwen3:8b` | chat model |
 | `CODELORE_ENCODER_MODEL` | `qwen3:0.6b` | semantic compressor |
 | `CODELORE_EMBED_MODEL` | auto-detect | override embedding model |
+| `CODELORE_MAX_TOKENS` | `768` | decoder answer cap (~120 words ≈ 200 tokens) |
 | `CODELORE_OFFLINE` | unset | `1` = hard-fail any non-localhost URL |
 | `CODELORE_CONFIG` | unset | explicit path to a `codelore.toml` / `.json` config |
 
@@ -408,6 +409,12 @@ fail at startup, preserving the air-gap promise.
 ### What the prompt looks like
 
 ```xml
+<project_map>
+  app.py: main
+  cache.py: CACHE
+  ... every indexed file's symbols ...
+</project_map>
+
 <ast_structure>
   ... deterministic skeleton of top-ranked files ...
 </ast_structure>
@@ -418,13 +425,16 @@ fail at startup, preserving the air-gap promise.
 
 <conversation_history>
   Q: previous question
-  A: previous answer (clipped to 400 chars)
+  A: previous answer (clipped to 280 chars)
 </conversation_history>
 
-[optional edit intent]
+[optional: raw source chunks of the top files]
 
-<raw_source path="relative/file.py">
-... file contents, ≤9000 chars ...
+<raw_source>
+# File: relative/file.py
+```python
+... relevant chunk, ≤3500 chars, with ~line markers ...
+```
 </raw_source>
 
 <user_query>
@@ -444,14 +454,15 @@ pytest -m integration           # requires live Ollama
 
 ```
 codelore/
-├─ ast_engine.py     # AST walk + SHA-256 sidecar cache (schema v1)
+├─ ast_engine.py     # multi-language outline extraction + SHA-256 sidecar cache (schema v2)
 ├─ semantic.py       # prose summaries via encoder
 ├─ embed.py          # cosine ranking (optional)
-├─ router.py         # hybrid score blend, prompt assembly, streaming
-├─ repl.py           # interactive chat, slash commands, /apply patches
-├─ patch.py          # SEARCH/REPLACE patch parsing + atomic apply
-├─ llm_client.py     # Ollama REST client (generate, stream, embed, offline guard)
-└─ __main__.py       # CLI entry: init/scan/semantic/show/chat/status
+├─ router.py         # hybrid score blend, project map, chunk retrieval, prompt assembly
+├─ repl.py           # interactive chat, slash commands, /plan, /fix loop
+├─ patch.py          # SEARCH/REPLACE patch parsing + atomic apply (CRLF-safe)
+├─ gui.py            # minimal terminal-styled desktop app
+├─ llm_client.py     # Ollama / OpenAI / Anthropic / Responses clients
+└─ __main__.py       # CLI entry: init/scan/semantic/show/chat/status/gui
 ```
 
 ## Community & Resources
