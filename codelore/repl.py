@@ -301,8 +301,10 @@ class Repl:
         print("[codelore] plan mode - no code will be written")
         print("> ", end="", flush=True)
         try:
-            self.router.answer(query, plan=True, on_chunk=lambda t: print(t, end="", flush=True))
+            ans = self.router.answer(query, plan=True, on_chunk=lambda t: print(t, end="", flush=True))
             print()
+            if not ans.cancelled:
+                self._save_session()
         except OllamaError as exc:
             print(f"\n[error] {exc}")
 
@@ -312,7 +314,9 @@ class Repl:
         i = 0
         while i < len(args):
             if args[i] == "--verify" and i + 1 < len(args):
-                verify = shlex.split(args[i + 1])
+                inner = args[i + 1]
+                quoted = '"' in inner or "'" in inner
+                verify = shlex.split(inner, posix=quoted or os.name != "nt")
                 i += 2
                 continue
             query_parts.append(args[i])
@@ -333,8 +337,12 @@ class Repl:
             if res.verify_output:
                 print(res.verify_output.strip()[:800])
             self._rescan(force=True)
+            # Incremental semantic refresh: only the patched files re-encode.
+            s = self.router.semantic.process(verbose=True)
+            print(f"[semantic] {s.generated} regenerated, {s.cached} cached")
         else:
             print(f"[fix] FAILED after {res.iterations} iteration(s): {res.final_error[:600]}")
+        self._save_session()
 
     # ------------------------------------------------------------------
     # REPL loop
@@ -367,6 +375,8 @@ class Repl:
             print(f"\n[error] {exc}")
             return
         print("\n")
+        if ans.cancelled:
+            print("[cancelled] - partial answer shown, history unchanged\n")
         extras = []
         if ans.raw_injected_files:
             extras.append(f"raw={','.join(ans.raw_injected_files)}")

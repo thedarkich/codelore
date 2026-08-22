@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .ast_engine import ASTEngine, load_cache, save_cache
+from .ast_engine import LANGUAGE_EXTENSIONS, ASTEngine, load_cache, save_cache
 from .config import CodeloreConfig
 from .llm_client import OllamaClient, OllamaError, create_client
 
@@ -30,7 +30,7 @@ ENCODER_MAX_SOURCE_CHARS = 32_000  # ~8-10k tokens; qwen3:0.6b handles this fine
 RETRY_BACKOFF_S = 1.5
 
 SEMANTIC_PROMPT_TEMPLATE = """\
-Summarize the following Python module in prose, at most 120 words. No code, no markdown, no bullet lists.
+Summarize the following {language} source file in prose, at most 120 words. No code, no markdown, no bullet lists.
 
 Public API defined here: {public_names}
 
@@ -54,6 +54,16 @@ _THINK_BLOCK_RE = re.compile(
 _TAG_TOKEN_RE = re.compile(r"<\|(?:open|close)\|>", flags=re.IGNORECASE)
 _SUMMARY_TAG_RE = re.compile(r"<summary>(.*?)</summary>", flags=re.DOTALL | re.IGNORECASE)
 SUMMARY_MAX_WORDS = 180
+
+
+def _has_outline_symbols(skeleton: dict[str, Any]) -> bool:
+    """True when a non-python skeleton has anything worth summarizing."""
+    return bool(
+        skeleton.get("functions")
+        or skeleton.get("classes")
+        or skeleton.get("variables")
+        or skeleton.get("imports")
+    )
 
 
 def _strip_think_blocks(text: str) -> str:
@@ -81,10 +91,10 @@ def _cut_echo(text: str) -> str | None:
     """Trim a leading instruction-echo (kimi-k3 style) from encoder output.
 
     kimi-k3 sometimes answers by restating the task ("The user wants a
-    prose summary of this Python module, at most 120 words, ...") before
+    prose summary of this source file, at most 120 words, ...") before
     the real content. The actual summary reliably begins with a capitalized
     subject like ``The module ...``. Case-sensitive on purpose: the echo
-    contains "this Python module" (lowercase).
+    contains "this source file" (lowercase).
 
     Returns ``None`` when no echo boundary is found (already clean).
     """
@@ -252,8 +262,11 @@ class SemanticEngine:
         if len(source) > ENCODER_MAX_SOURCE_CHARS:
             source = source[:ENCODER_MAX_SOURCE_CHARS] + "\n... (truncated)"
         public_names = self._extract_public_names(skeleton or {})
+        language = (skeleton or {}).get("language")
+        if not language:
+            language = LANGUAGE_EXTENSIONS.get(Path(filename).suffix.lower(), "code")
         return SEMANTIC_PROMPT_TEMPLATE.format(
-            filename=filename, source=source, public_names=public_names
+            filename=filename, source=source, public_names=public_names, language=language
         )
 
     @staticmethod
@@ -329,11 +342,22 @@ class SemanticEngine:
                 )
                 continue
 
+            if (
+                skeleton.get("language", "python") != "python"
+                and not _has_outline_symbols(skeleton)
+            ):
+                report.skipped += 1
+                report.files.append(
+                    SemanticResult(path=rel, status="skipped", error="empty outline")
+                )
+                continue
+
             abs_path = (self.ast.workspace / rel).resolve()
             try:
                 source = abs_path.read_text(encoding="utf-8")
             except (OSError, UnicodeError):
                 source = abs_path.read_text(encoding="utf-8", errors="replace")
+            source = source.lstrip("\ufeff")  # BOM from Windows editors
 
             prompt = self._build_prompt(rel, source, skeleton)
             started = time.perf_counter()

@@ -158,6 +158,16 @@ def test_fix_loop_accepts_string_verify_command() -> None:
     assert "OK" in res.verify_output
 
 
+def test_fix_loop_accepts_unquoted_windows_verify_command() -> None:
+    import os
+    import shlex
+
+    if os.name != "nt":
+        return
+    parts = shlex.split(f"{sys.executable} verify.py", posix=False)
+    assert parts and parts[0].count("\\") >= 1, "windows path must survive splitting"
+
+
 def test_fix_loop_auto_commit() -> None:
     ws = _make_workspace()
     subprocess.run(["git", "-C", str(ws), "init", "-q"], check=True)

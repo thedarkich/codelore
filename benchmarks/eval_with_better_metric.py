@@ -359,6 +359,17 @@ def main():
             for method in ("codelore", "baseline"):
                 path = out_dir / f"{method}_{repo}_{qid}.txt"
                 if not path.exists():
+                    # Repeated runs (CODELORE_BENCH_REPEATS) write rep-suffixed
+                    # files: evaluate the last repetition (numeric sort, so
+                    # r10 correctly follows r9, not r2).
+                    reps = out_dir.glob(f"{method}_{repo}_{qid}_r*.txt")
+
+                    def _rep_num(p) -> int:
+                        stem = p.name.rsplit("_r", 1)[-1].removesuffix(".txt")
+                        return int(stem) if stem.isdigit() else 0
+
+                    path = max(reps, key=_rep_num, default=path)
+                if not path.exists():
                     continue
                 text = path.read_text(encoding="utf-8")
                 # Strip the "Q: ... Files: ..." header to get just the answer

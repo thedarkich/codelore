@@ -298,17 +298,21 @@ def main():
 
     all_results = []
     repos_to_run = sys.argv[1:] if len(sys.argv) > 1 else [r["name"] for r in REPOS]
+    repeats = max(1, int(os.environ.get("CODELORE_BENCH_REPEATS", "1") or 1))
 
-    for repo in REPOS:
-        if repo["name"] not in repos_to_run:
-            continue
-        try:
-            all_results.extend(run_codelore(repo, OUT_DIR, config))
-            all_results.extend(run_baseline(repo, client, OUT_DIR))
-        except Exception as e:
-            print(f"!!! {repo['name']} FAILED: {e}")
-            import traceback
-            traceback.print_exc()
+    for rep in range(1, repeats + 1):
+        for repo in REPOS:
+            if repo["name"] not in repos_to_run:
+                continue
+            label_c = f"codelore_r{rep}" if repeats > 1 else "codelore"
+            label_b = f"baseline_r{rep}" if repeats > 1 else "baseline"
+            try:
+                all_results.extend(run_codelore(repo, OUT_DIR, config, label=label_c))
+                all_results.extend(run_baseline(repo, client, OUT_DIR, label=label_b))
+            except Exception as e:
+                print(f"!!! {repo['name']} FAILED: {e}")
+                import traceback
+                traceback.print_exc()
 
     # Aggregate
     report_path = OUT_DIR / "benchmark_results.json"

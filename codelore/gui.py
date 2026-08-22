@@ -101,6 +101,7 @@ class CodeloreApp:
         self._ui_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._cancel_event: threading.Event | None = None
         self._watch_on = False
+        self._watch_reindexing = False
         self._watch_sig: list[tuple[str, float, int]] = []
 
         family = _mono_family(root)
@@ -600,14 +601,14 @@ class CodeloreApp:
                 self._ui_queue.put(("err", "nothing indexed yet - pick a folder and index it first"))
                 self._ui_queue.put(("busy", False))
                 return
-            router.answer(
+            ans = router.answer(
                 q,
                 num_predict=cap,
                 plan=plan,
                 on_chunk=self._on_chunk,
                 cancel_event=cancel_event,
             )
-            self._ui_queue.put(("done", None))
+            self._ui_queue.put(("done", ans.cancelled))
         except Exception as exc:
             self._ui_queue.put(("err", f"answer failed: {exc}"))
             self._ui_queue.put(("busy", False))
@@ -657,14 +658,28 @@ class CodeloreApp:
         while self._watch_on:
             time.sleep(5)
             router = self._router
-            if router is None or self._busy:
+            if router is None or self._busy or self._watch_reindexing:
                 continue
             try:
                 sig = router.ast.signature()
             except Exception:
                 continue
-            if sig != self._watch_sig:
-                self._ui_queue.put(("watch", sig))
+            if sig == self._watch_sig:
+                continue
+            # Re-index off the UI thread; the poller just logs the outcome.
+            self._watch_reindexing = True
+            try:
+                router.ast.scan(force=True)
+                # Update the signature BEFORE the semantic pass: if the
+                # encoder is unreachable the cache still recorded the new
+                # files, so we don't retry (and spam) every 5 seconds.
+                self._watch_sig = router.ast.signature()
+                router.semantic.process(verbose=False)
+                self._ui_queue.put(("watch_done", None))
+            except Exception as exc:
+                self._ui_queue.put(("watch_err", str(exc)))
+            finally:
+                self._watch_reindexing = False
 
     # ------------------------------------------------------------------
     # UI plumbing
@@ -728,9 +743,11 @@ class CodeloreApp:
                     self._load_session()
                     if data["parsed"] == 0:
                         self._log(
-                            "no Python files found in this folder - codelore "
-                            "works on Python codebases (this looks like a "
-                            "Flutter/other-language project)", "warn"
+                            "no supported source files found in this folder - "
+                            "codelore indexes Python, JavaScript/TypeScript, "
+                            "Java, Go, Rust, JSON and more (this looks like a "
+                            "language we don't parse, e.g. a pure Dart/Flutter "
+                            "project)", "warn"
                         )
                         self._set_busy(False)
                         break
@@ -749,6 +766,8 @@ class CodeloreApp:
                     self._start_watch()
                 elif kind == "done":
                     self.chat.configure(state="normal")
+                    if payload:
+                        self.chat.insert("end", "\n[stopped]", "warn")
                     self.chat.insert("end", "\n", "muted")
                     self.chat.configure(state="disabled")
                     self._set_busy(False)
@@ -761,17 +780,10 @@ class CodeloreApp:
                     self.health_dot.delete("all")
                     color = OK if up else ERROR
                     self.health_dot.create_oval(1, 1, 9, 9, fill=color, outline="")
-                elif kind == "watch":
-                    new_sig = payload
-                    if self._busy or self._router is None:
-                        break  # retried next poll since _watch_sig is unchanged
-                    self._watch_sig = new_sig
-                    try:
-                        self._router.ast.scan(force=True)
-                        self._router.semantic.process(verbose=False)
-                        self._log("files changed - re-indexed", "muted")
-                    except Exception as exc:
-                        self._log(f"auto re-index failed: {exc}", "warn")
+                elif kind == "watch_done":
+                    self._log("files changed - re-indexed", "muted")
+                elif kind == "watch_err":
+                    self._log(f"auto re-index failed: {payload}", "warn")
                 elif kind == "busy":
                     self._set_busy(payload, "ready")
         except queue.Empty:

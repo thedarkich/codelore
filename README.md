@@ -4,7 +4,7 @@
 
 **Grounded local code intelligence on a single consumer GPU.**
 
-[![Version](https://img.shields.io/badge/version-1.2.0-2ea44f)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.3.0-2ea44f)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](pyproject.toml)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](README.md)
@@ -44,7 +44,7 @@ Point codelore at *any* model server: [Ollama](https://ollama.com) (default), [v
 
 **🗺️ Maps your entire codebase**
 
-Every `.py` file is parsed via the standard `ast` module into a JSON sidecar: imports, classes, methods, signatures, docstrings. SHA-256 invalidation keeps warm rescans at ~2 ms/file.
+Python files get a true AST via the standard `ast` module (imports, classes, methods, signatures, docstrings); JavaScript/TypeScript, Java, Kotlin, Go, Rust, C/C++/C#, Swift, Lua, Ruby, PHP, shell, SQL and JSON get a zero-dependency outline extractor. Everything lands in one JSON sidecar with SHA-256 invalidation (warm rescans ~2 ms/file).
 
 </td>
 <td width="50%">

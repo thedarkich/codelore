@@ -63,7 +63,7 @@ class ScriptedClient:
         from codelore.llm_client import GenerateResult
 
         self.calls.append((model or "", prompt))
-        if "semantic compressor" in prompt or "Summarize the following Python module" in prompt:
+        if "semantic compressor" in prompt or "Summarize the following" in prompt:
             text = MOCK_SUMMARY
         else:
             text = f"MOCK ANSWER about: {prompt[:60]}..."

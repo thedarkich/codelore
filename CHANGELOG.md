@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-08-16
+
+### Added
+
+- **Professional logo/icon** — new code-graph mark (hexagon of
+  bracket-strokes around nodes: AST + PageRank identity), supersampled,
+  shipped as 256px PNG + 7-size ICO. Replaces the previous corrupt PNG
+  that Tk silently rejected, leaving the app without an icon.
+- **Multi-language indexing** — beyond Python, codelore now scans and
+  underwrites JavaScript/TypeScript, Java, Kotlin, Go, Rust, C/C++/C#,
+  Swift, Lua, Ruby, PHP, shell, SQL and JSON via a zero-dependency
+  outline extractor (classes/functions/variables/keys per language).
+  The whole pipeline - semantic summaries, ranking, project map, chunk
+  retrieval, fix loop - is language-agnostic; only Python gets a true
+  AST, everything else gets a deterministic regex outline. Cache schema
+  bumped to `codelore.ast.v2` (auto-rebuilds).
+- **SQL and end-block languages done right** — SQL tables/views become
+  outline classes, functions/procedures become functions; Lua/Ruby
+  functions (including `local function` and `def self.x`) are captured
+  even though they have no opening brace; C#/C++ `namespace` is
+  indexed.
+- **Repeated benchmark runs** — `CODELORE_BENCH_REPEATS=n` re-runs the
+  6-repo benchmark n times with per-rep labels (the convention taken
+  from Prime Intellect's prime-envs eval CLI), so gold/grounding claims
+  carry statistical spread instead of a single lucky run.
+
+### Fixed
+
+- **Forced rescans no longer wipe valid summaries** — a `force=True`
+  AST re-parse keeps the encoder summary of every unchanged file
+  (hash-matched). Before this, `fix_loop`, watch-mode and `/rescan
+  --force` threw away all summaries and re-encoded the entire
+  workspace on every iteration.
+- **REPL `/fix` now finishes its own job** — session is saved after
+  the loop, and the semantic pass re-encodes *only* the patched files
+  (verified live: "1 regenerated, 1 cached").
+- **Prompt hygiene** — the encoder prompt no longer carries a raw BOM
+  from Windows editors; `scan` already stripped it, the semantic
+  source read didn't.
+- **Eval repetition ordering** — repeated-run answer files are picked
+  numerically (`_r10` after `_r9`), not lexicographically.
+- **Empty files were falsely marked errored** — comment-only stubs,
+  shebang scripts and SQL now index cleanly instead of being dropped
+  from the project map and semantic pass.
+- **GUI watch mode no longer freezes the UI** — auto re-indexing runs
+  in the background thread; and when the encoder is unreachable it
+  reports once instead of retrying every 5 seconds.
+- **Cancelled streams are visible** — the GUI prints `[stopped]` and
+  the REPL prints `[cancelled]` with history untouched; REPL `/plan`
+  answers now persist to the session file.
+- **Eval harness survives repeated runs** — evaluates the last `_rN`
+  answer file when `CODELORE_BENCH_REPEATS > 1`.
+
 ## [1.2.0] - 2026-08-15
 
 ### Added
@@ -319,7 +372,8 @@ codelore.__version__
 | `CODELORE_ENCODER_MODEL` | `qwen3:0.6b` | semantic compressor |
 | `CODELORE_EMBED_MODEL` | auto-detect | override embedding model |
 
-[Unreleased]: https://github.com/TheDarkich/codelore/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/TheDarkich/codelore/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/TheDarkich/codelore/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/TheDarkich/codelore/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/TheDarkich/codelore/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/TheDarkich/codelore/compare/v1.1.0...v1.1.1

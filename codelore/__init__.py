@@ -3,7 +3,7 @@
 Hybrid Routing via Semantic Compression and AST Sidecars.
 """
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 from .ast_engine import ASTEngine
 from .llm_client import AnthropicClient, OllamaClient, OllamaError

@@ -12,6 +12,7 @@ Upgrades over Phase-3 v1:
 """
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import shutil
@@ -723,7 +724,7 @@ class CodeloreRouter:
         shown = 0
         for rel in sorted(files_map):
             skel = files_map[rel]
-            if skel.get("parse_error") or skel.get("language", "python") != "python":
+            if skel.get("parse_error"):
                 continue
             names: list[str] = []
             for cls in skel.get("classes") or []:
@@ -974,7 +975,12 @@ class CodeloreRouter:
         last_error = ""
         applied_total: list[str] = []
         if isinstance(verify_command, str):
-            verify_command = shlex.split(verify_command)
+            quoted = '"' in verify_command or "'" in verify_command
+            # Quoted strings follow POSIX quoting; unquoted Windows paths
+            # keep their backslashes (posix mode would eat them).
+            verify_command = shlex.split(
+                verify_command, posix=quoted or os.name != "nt"
+            )
 
         for iteration in range(1, max_iters + 1):
             result.iterations = iteration

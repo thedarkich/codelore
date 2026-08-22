@@ -17,6 +17,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import tempfile
 import time
 from collections.abc import Iterable
@@ -27,7 +28,7 @@ from typing import Any
 
 CACHE_DIR_NAME = ".codelore_cache"
 AST_CACHE_FILENAME = "ast_cache.json"
-SCHEMA_VERSION = "codelore.ast.v1"
+SCHEMA_VERSION = "codelore.ast.v2"
 SIGNATURE_ARG_BUDGET = 40  # max members in a function signature before trimming
 SYNTAX_ERROR_PREVIEW_CHARS = 400
 
@@ -230,22 +231,7 @@ def extract_skeleton(
     Never raises on invalid Python — returns a skeleton with ``parse_error``
     set so the cache can still record the state of the file on disk.
     """
-    skeleton: dict[str, Any] = {
-        "path": relpath,
-        "hash": file_hash,
-        "mtime": mtime,
-        "size": size,
-        "extracted_at": datetime.now(timezone.utc).isoformat(),
-        "language": "python",
-        "schema": SCHEMA_VERSION,
-        "encoding": encoding,
-        "module_doc": None,
-        "imports": [],
-        "functions": [],
-        "classes": [],
-        "variables": [],
-        "parse_error": None,
-    }
+    skeleton = _empty_skeleton(relpath, file_hash, mtime, size, encoding, "python")
 
     try:
         tree = ast.parse(source)
@@ -283,6 +269,270 @@ def extract_skeleton(
                     "line": node.lineno,
                 }
             )
+    return skeleton
+
+
+def _empty_skeleton(
+    relpath: str,
+    file_hash: str,
+    mtime: float,
+    size: int,
+    encoding: str,
+    language: str,
+) -> dict[str, Any]:
+    return {
+        "path": relpath,
+        "hash": file_hash,
+        "mtime": mtime,
+        "size": size,
+        "extracted_at": datetime.now(timezone.utc).isoformat(),
+        "language": language,
+        "schema": SCHEMA_VERSION,
+        "encoding": encoding,
+        "module_doc": None,
+        "imports": [],
+        "functions": [],
+        "classes": [],
+        "variables": [],
+        "parse_error": None,
+    }
+
+
+# --- Multi-language support (zero external deps) -----------------------------
+# Python gets the real AST module; every other language gets a deterministic
+# regex outline (top-level classes / functions / variables). Good enough for
+# routing, semantic summaries and the project map - the decoder reads real
+# source chunks for the details.
+
+LANGUAGE_EXTENSIONS: dict[str, str] = {
+    ".py": "python",
+    ".pyi": "python",
+    ".json": "json",
+    ".js": "javascript",
+    ".mjs": "javascript",
+    ".cjs": "javascript",
+    ".jsx": "javascript",
+    ".ts": "typescript",
+    ".tsx": "typescript",
+    ".java": "java",
+    ".kt": "kotlin",
+    ".kts": "kotlin",
+    ".c": "c",
+    ".h": "c",
+    ".cc": "cpp",
+    ".cpp": "cpp",
+    ".cxx": "cpp",
+    ".hpp": "cpp",
+    ".hh": "cpp",
+    ".cs": "csharp",
+    ".go": "go",
+    ".rs": "rust",
+    ".swift": "swift",
+    ".lua": "lua",
+    ".rb": "ruby",
+    ".php": "php",
+    ".sh": "shell",
+    ".sql": "sql",
+}
+
+_BRACE_LANG_MODIFIERS = (
+    r"public|private|protected|internal|export|default|abstract|static|final|"
+    r"override|open|sealed|async|await|synchronized|pub|func|fn|def|sub|function|local"
+)
+_BRACE_LANG_FUNC_RE = re.compile(
+    r"^[ \t]*"
+    + rf"(?:(?:{_BRACE_LANG_MODIFIERS})\s+)*"
+    + r"(?:\([^{}]*\)\s+)?"
+    + r"(?:[A-Za-z_$][\w$<>\[\],?&.:]*\s+)?"
+    + r"([A-Za-z_$]\w*)\s*(\([^;{}]*\))\s*(?::[^{=;]*)?\s*\{",
+    re.MULTILINE,
+)
+_BRACE_LANG_CLASS_RE = re.compile(
+    r"^[ \t]*(?:export\s+|abstract\s+|final\s+|open\s+|sealed\s+|pub\s+)*"
+    r"(?<!-)\b(class|interface|struct|type|enum|trait|protocol|object|namespace)\s+"
+    r"([A-Za-z_$]\w*)",
+    re.MULTILINE,
+)
+_BRACE_LANG_VAR_RE = re.compile(
+    r"^[ \t]*(?:export\s+|local\s+)*(?:const\s+|let\s+|var\s+|val\s+|local\s+|dim\s+)"
+    r"([A-Za-z_$]\w*)\s*(?::[^=;{]*)?=",
+    re.MULTILINE,
+)
+# Languages with `end`-terminated bodies (Lua, Ruby) have no opening brace on
+# the declaration line; catch their functions separately.
+_END_LANG_FUNC_RE = re.compile(
+    r"^[ \t]*(?:local\s+)?(?:function\s+|def\s+)(?:self\.|cls\.)?([A-Za-z_]\w*)",
+    re.MULTILINE,
+)
+_END_BODY_LANGUAGES = frozenset({"lua", "ruby", "shell"})
+_BRACE_LANG_KEYWORDS = frozenset(
+    {
+        "if", "for", "while", "switch", "catch", "else", "elif", "try", "do",
+        "using", "lock", "with", "then", "begin", "end", "loop", "foreach",
+        "finally", "match", "when", "unless", "case", "new", "return",
+        "print", "throw", "const", "import", "from", "class", "struct",
+        "enum", "trait", "type", "fn", "func", "def", "function", "sub",
+    }
+)
+
+
+def _generic_outline(
+    skeleton: dict[str, Any], source: str, relpath: str, language: str
+) -> None:
+    """Deterministic brace-language outline: functions, classes, variables."""
+    seen_functions: set[str] = set()
+    for line_no, name, signature in (
+        (m.start(0), m.group(1), m.group(2))
+        for m in _BRACE_LANG_FUNC_RE.finditer(source)
+    ):
+        if name in _BRACE_LANG_KEYWORDS:
+            continue
+        if name in seen_functions:
+            continue
+        seen_functions.add(name)
+        skeleton["functions"].append(
+            {
+                "name": name,
+                "signature": signature.strip(),
+                "doc": "",
+                "line": source.count("\n", 0, line_no) + 1,
+                "type": "function",
+            }
+        )
+    if language in _END_BODY_LANGUAGES:
+        for line_no, name in (
+            (m.start(0), m.group(1)) for m in _END_LANG_FUNC_RE.finditer(source)
+        ):
+            if name in _BRACE_LANG_KEYWORDS or name in seen_functions:
+                continue
+            seen_functions.add(name)
+            skeleton["functions"].append(
+                {
+                    "name": name,
+                    "signature": "(...)",
+                    "doc": "",
+                    "line": source.count("\n", 0, line_no) + 1,
+                    "type": "function",
+                }
+            )
+    for line_no, _kind, name in (
+        (m.start(0), m.group(1), m.group(2))
+        for m in _BRACE_LANG_CLASS_RE.finditer(source)
+    ):
+        skeleton["classes"].append(
+            {
+                "name": name,
+                "doc": "",
+                "line": source.count("\n", 0, line_no) + 1,
+                "type": "class",
+                "methods": [],
+            }
+        )
+    for line_no, name in (
+        (m.start(0), m.group(1)) for m in _BRACE_LANG_VAR_RE.finditer(source)
+    ):
+        if name in _BRACE_LANG_KEYWORDS:
+            continue
+        skeleton["variables"].append(
+            {
+                "name": name,
+                "type": "declared",
+                "line": source.count("\n", 0, line_no) + 1,
+            }
+        )
+    # Leading comment block doubles as the module doc.
+    doc_lines: list[str] = []
+    for raw in source.splitlines()[:40]:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(("//", "#", "/*", "*", "--", ";;", "!")):
+            doc_lines.append(line.lstrip("/*#!-; ").strip())
+            if line.endswith("*/"):
+                break
+            continue
+        break
+    if doc_lines:
+        skeleton["module_doc"] = " ".join(doc_lines)[:500]
+
+
+def _json_outline(skeleton: dict[str, Any], source: str) -> None:
+    try:
+        data = json.loads(source)
+    except ValueError as exc:
+        skeleton["parse_error"] = f"ValueError: {exc}"
+        return
+    if isinstance(data, dict):
+        for key in list(data.keys())[:200]:
+            skeleton["variables"].append(
+                {"name": str(key), "type": "key", "line": 1}
+            )
+    elif isinstance(data, list) and data:
+        first = data[0]
+        if isinstance(first, dict):
+            for key in list(first.keys())[:200]:
+                skeleton["variables"].append(
+                    {"name": str(key), "type": "field", "line": 1}
+                )
+
+
+_SQL_OBJECT_RE = re.compile(
+    r"^\s*CREATE\s+(OR\s+REPLACE\s+)?(TABLE|VIEW|INDEX|TRIGGER|FUNCTION|PROCEDURE|SCHEMA|SEQUENCE)"
+    r"\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][\w.]*)",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _sql_outline(skeleton: dict[str, Any], source: str) -> None:
+    """SQL: tables/views/etc become classes; functions/procedures get functions."""
+    for m in _SQL_OBJECT_RE.finditer(source):
+        kind = m.group(2).upper() if m.group(2) else ""
+        name = m.group(3)
+        line_no = source.count("\n", 0, m.start(0)) + 1
+        if kind in ("FUNCTION", "PROCEDURE", "TRIGGER"):
+            skeleton["functions"].append(
+                {
+                    "name": name,
+                    "signature": kind.lower(),
+                    "doc": "",
+                    "line": line_no,
+                    "type": "function",
+                }
+            )
+        else:
+            skeleton["classes"].append(
+                {
+                    "name": name,
+                    "doc": "",
+                    "line": line_no,
+                    "type": kind.lower(),
+                    "methods": [],
+                }
+            )
+
+
+def extract_skeleton_for_language(
+    source: str,
+    relpath: str,
+    file_hash: str,
+    mtime: float,
+    size: int,
+    encoding: str = "utf-8",
+    language: str = "python",
+) -> dict[str, Any]:
+    """Dispatch skeleton extraction by language (see LANGUAGE_EXTENSIONS)."""
+    if language == "python":
+        return extract_skeleton(source, relpath, file_hash, mtime, size, encoding)
+    skeleton = _empty_skeleton(relpath, file_hash, mtime, size, encoding, language)
+    if language == "json":
+        _json_outline(skeleton, source)
+        return skeleton
+    if language == "sql":
+        _sql_outline(skeleton, source)
+        return skeleton
+    _generic_outline(skeleton, source, relpath, language)
+    # An empty outline is a valid file (stub, config, comments-only) - never
+    # mark it errored; only real parse failures get parse_error.
     return skeleton
 
 
@@ -378,7 +628,7 @@ class ASTEngine:
         self.cache_file = self.cache_dir / AST_CACHE_FILENAME
         self._ignored = DEFAULT_IGNORED_DIRS | set(extra_ignores)
 
-    def _iter_py_files(self) -> Iterable[Path]:
+    def _iter_source_files(self) -> Iterable[Path]:
         for dirpath, dirnames, filenames in os.walk(self.workspace):
             # prune ignored directories in-place
             dirnames[:] = [
@@ -388,8 +638,15 @@ class ASTEngine:
                 and not any(fnmatch.fnmatchcase(d, pat) for pat in self._ignored if not pat.isidentifier())
             ]
             for name in sorted(filenames):
-                if name.endswith(".py"):
+                ext = os.path.splitext(name)[1].lower()
+                if ext in LANGUAGE_EXTENSIONS:
                     yield Path(dirpath) / name
+
+    def _iter_py_files(self) -> Iterable[Path]:
+        """Backwards-compatible iterator (Python files only)."""
+        for path in self._iter_source_files():
+            if path.suffix.lower() in (".py", ".pyi"):
+                yield path
 
     def _symbol_count(self, skeleton: dict[str, Any]) -> int:
         return (
@@ -400,14 +657,14 @@ class ASTEngine:
         )
 
     def signature(self) -> list[tuple[str, float, int]]:
-        """Cheap change detection: (relpath, mtime, size) per python file."""
+        """Cheap change detection: (relpath, mtime, size) per source file."""
         out: list[tuple[str, float, int]] = []
-        for py in self._iter_py_files():
+        for src in self._iter_source_files():
             try:
-                st = py.stat()
+                st = src.stat()
             except OSError:
                 continue
-            out.append((py.relative_to(self.workspace).as_posix(), st.st_mtime, st.st_size))
+            out.append((src.relative_to(self.workspace).as_posix(), st.st_mtime, st.st_size))
         return out
 
     def scan(self, force: bool = False) -> ScanReport:
@@ -417,11 +674,11 @@ class ASTEngine:
         seen: set[str] = set()
         report = ScanReport(workspace=str(self.workspace), cache_path=str(self.cache_file))
 
-        for py in self._iter_py_files():
-            rel = py.relative_to(self.workspace).as_posix()
+        for src in self._iter_source_files():
+            rel = src.relative_to(self.workspace).as_posix()
             seen.add(rel)
             try:
-                file_hash = _hash_file(py)
+                file_hash = _hash_file(src)
                 cached_entry = files_map.get(rel)
                 if not force and cached_entry and cached_entry.get("hash") == file_hash:
                     report.cached += 1
@@ -432,19 +689,25 @@ class ASTEngine:
                     continue
 
                 try:
-                    source = py.read_text(encoding="utf-8")
+                    source = src.read_text(encoding="utf-8")
                     encoding_used = "utf-8"
                 except UnicodeDecodeError:
-                    source = py.read_text(encoding="utf-8", errors="replace")
+                    source = src.read_text(encoding="utf-8", errors="replace")
                     encoding_used = "utf-8-replace"
-                st = py.stat()
-                skeleton = extract_skeleton(
+                # Windows editors sometimes save a UTF-8 BOM; ast.parse treats
+                # U+FEFF as a syntax error - strip it before parsing.
+                source = source.lstrip("\ufeff")
+                st = src.stat()
+                ext = os.path.splitext(src.name)[1].lower()
+                language = LANGUAGE_EXTENSIONS[ext]
+                skeleton = extract_skeleton_for_language(
                     source=source,
                     relpath=rel,
                     file_hash=file_hash,
                     mtime=st.st_mtime,
                     size=st.st_size,
                     encoding=encoding_used,
+                    language=language,
                 )
                 files_map[rel] = skeleton
                 status = "error" if skeleton["parse_error"] else "parsed"
@@ -452,6 +715,16 @@ class ASTEngine:
                     report.errors += 1
                 else:
                     report.parsed += 1
+                if (
+                    cached_entry
+                    and cached_entry.get("hash") == file_hash
+                    and isinstance(cached_entry.get("semantic"), dict)
+                ):
+                    # A forced re-parse of an unchanged file must not throw
+                    # away its (still valid, hash-matched) encoder summary -
+                    # otherwise fix_loop iterations would re-encode the
+                    # whole workspace after every apply.
+                    skeleton["semantic"] = cached_entry["semantic"]
                 report.files.append(
                     FileResult(path=rel, status=status, hash=file_hash,
                                symbol_count=self._symbol_count(skeleton),
