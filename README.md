@@ -18,7 +18,9 @@
   <img src="assets/banner.png" alt="codelore" width="100%">
 </p>
 
-Local-first AI code analysis and generation. codelore routes every query through **AST skeletons, semantic summaries, and import-graph PageRank** into a small decoder running on your own [Ollama](https://ollama.com) daemon - or, via its pluggable backend, any OpenAI-compatible server. Air-gapped by default, stdlib-first, no telemetry, no containers.
+Every codebase has a story: what each file does, how modules depend on each other, where a change will break things. codelore reads that story - **AST skeletons, 120-word semantic summaries, import-graph PageRank** - and routes only the relevant chapters to the decoder, so even a small local model answers like it wrote the code itself.
+
+Works fully offline through [Ollama](https://ollama.com), or with any OpenAI-compatible / Anthropic backend for the heavy lifting. Stdlib-first, no telemetry, no containers, no vector DB.
 
 ## Features
 
@@ -58,9 +60,9 @@ Lexical matching (path ×3, symbol ×2, summary ×1), cosine similarity over enc
 <tr>
 <td width="50%">
 
-**🧩 Atomic patch generation**
+**🧩 Atomic patch generation + fix loop**
 
-Aider-style SEARCH/REPLACE patch hunks. Resolved by exact, whitespace-normalized, then fuzzy match. All-or-nothing apply: one failed hunk aborts the whole patch set.
+Aider-style SEARCH/REPLACE patch hunks. Resolved by exact, whitespace-normalized, then fuzzy match. All-or-nothing apply: one failed hunk aborts the whole patch set. The agentic fix loop goes further - apply, run your tests, feed failures back to the decoder, iterate until green.
 
 </td>
 <td width="50%">
