@@ -25,8 +25,11 @@ Endpoints (JSON API + self-contained single-page HTML):
     GET  /api/canvas    Load Obsidian JSON Canvas 1.0 spatial architecture board
     POST /api/canvas    Save spatial architecture board to .codelore_cache/canvas.json
     GET  /api/clients   Detect installed local CLIs/editors and list 10 supported clients
+    GET  /api/bases     Obsidian Bases sortable/filterable properties table for all files
+    GET  /api/review    Deterministic zero-LLM pre-PR code review over git diff
+    POST /api/export-obsidian  Export native Obsidian Vault (.md + YAML + .canvas)
     POST /api/rescan    Incremental AST rescan
-    POST /api/mcp/call  Invoke any of the 15 MCP tools live against workspace
+    POST /api/mcp/call  Invoke any of the 17 MCP tools live against workspace
     POST /api/setup     Generate or write native MCP config for any of 10 clients
 """
 from __future__ import annotations
@@ -48,9 +51,11 @@ from .integrations import (
     auto_architecture_canvas,
     build_client_config,
     detect_installed_tools,
+    export_obsidian_vault,
 )
 from .mcp_server import TOOLS_SPEC, MCPServer
 from .pack import pack_workspace
+from .review import review_changes
 from .router import CodeloreRouter, _is_test_path
 from .symbol_index import SymbolIndex
 from .web_ui_html import OBSERVATORY_HTML
@@ -137,6 +142,87 @@ class ObservatoryState:
                 "supported": list(SUPPORTED_CLIENTS),
                 "detected": detect_installed_tools(self.workspace),
             }
+
+    def bases_table(self) -> dict[str, Any]:
+        """Return Obsidian Bases-style structured property rows for every indexed file."""
+        with self._lock:
+            skels = self.router.ast.all_skeletons()
+            import_graph, _, combined, _ = self._combined_graph(skels)
+            pr = self.router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(combined.values()) else {}
+            hl = self.health()
+            vault = self._load_vault()
+            bookmarks = set(vault.get("bookmarks") or [])
+            notes = vault.get("notes") or {}
+
+            layers = hl.get("layers") or {}
+            orphans = set(hl.get("orphans") or [])
+            cycle_nodes = {p for cyc in (hl.get("cycles") or []) for p in cyc}
+            hotspot_map = {h["path"]: h for h in (hl.get("hotspots") or [])}
+            silo_map = {s["path"]: s for s in (hl.get("knowledge_silos") or [])}
+
+            in_deg: dict[str, int] = dict.fromkeys(skels, 0)
+            for _src, dsts in import_graph.items():
+                for dst in dsts:
+                    if dst in in_deg:
+                        in_deg[dst] += 1
+
+            idx = SymbolIndex.from_skeletons(skels)
+            rows: list[dict[str, Any]] = []
+            for rel in sorted(skels):
+                sk = skels[rel]
+                hs = hotspot_map.get(rel, {})
+                silo = silo_map.get(rel, {})
+                syms = [s for s in idx.by_path.get(rel, ()) if s.kind not in ("variable", "key")]
+                note_txt = str(notes.get(rel) or "").strip()
+                line_count = int(sk.get("lines") or 0)
+                if not line_count:
+                    try:
+                        line_count = (self.workspace / rel).read_bytes().count(b"\n") + 1
+                    except OSError:
+                        line_count = 0
+                rows.append(
+                    {
+                        "path": rel,
+                        "name": rel.rsplit("/", 1)[-1],
+                        "dir": rel.rsplit("/", 1)[0] if "/" in rel else ".",
+                        "language": str(sk.get("language") or "code"),
+                        "layer": int(layers.get(rel, 0)),
+                        "lines": line_count,
+                        "symbols": len(syms),
+                        "backlinks": in_deg.get(rel, 0),
+                        "outgoing": len(import_graph.get(rel, ())),
+                        "pagerank": round(pr.get(rel, 0.0), 4),
+                        "hotspot_score": hs.get("score", 0),
+                        "commits": hs.get("commits", 0),
+                        "bus_factor": silo.get("bus_factor", 0),
+                        "primary_author": silo.get("primary_author", ""),
+                        "is_test": _is_test_path(rel),
+                        "is_orphan": rel in orphans,
+                        "in_cycle": rel in cycle_nodes,
+                        "bookmarked": rel in bookmarks,
+                        "has_note": bool(note_txt),
+                        "note_preview": note_txt.splitlines()[0][:64] if note_txt else "",
+                    }
+                )
+            return {
+                "workspace_name": self.workspace.name,
+                "count": len(rows),
+                "rows": rows,
+            }
+
+    def review(self, base_ref: str = "") -> dict[str, Any]:
+        with self._lock:
+            return review_changes(self.workspace, base_ref=base_ref)
+
+    def export_obsidian(self, output_dir: str = ".codelore_obsidian_vault") -> dict[str, Any]:
+        with self._lock:
+            clean = (output_dir or ".codelore_obsidian_vault").strip()
+            target = (self.workspace / clean).resolve()
+            try:
+                target.relative_to(self.workspace)
+            except ValueError as exc:
+                raise ValueError(f"output_dir escapes workspace: {clean}") from exc
+            return export_obsidian_vault(self.workspace, target)
 
     def _load_vault(self) -> dict[str, Any]:
         if self._vault_path.is_file():
@@ -793,6 +879,12 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                 if route == "/api/clients":
                     self._send_json(state.clients_info())
                     return
+                if route == "/api/bases":
+                    self._send_json(state.bases_table())
+                    return
+                if route == "/api/review":
+                    self._send_json(state.review(base_ref=_param("base")))
+                    return
                 if route == "/api/symbols":
                     limit = max(1, min(200, int(_param("limit", "80") or 80)))
                     self._send_json(state.symbols(_param("q"), kind=_param("kind") or None, limit=limit))
@@ -845,6 +937,9 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                     return
                 if route == "/api/canvas":
                     self._send_json(state.canvas_save(body))
+                    return
+                if route == "/api/export-obsidian":
+                    self._send_json(state.export_obsidian(str(body.get("output_dir") or ".codelore_obsidian_vault")))
                     return
                 if route == "/api/mcp/call":
                     tool = str(body.get("name") or "").strip()

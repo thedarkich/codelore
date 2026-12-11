@@ -1,11 +1,12 @@
-"""Self-contained Minimal-Obsidian Code Vault SPA for ``codelore ui`` (v2.4).
+"""Self-contained Minimal-Obsidian Code Vault SPA for ``codelore ui`` (v2.5).
 
 Reverse-engineered from Obsidian's native workspace architecture (ribbon,
 resizable splits, multi-tab leaves, split-right dual pane, borderless reading
-canvas, JSON Canvas 1.0 whiteboard, YAML properties, quiet backlinks, Local
-Graph, hover page preview, live file sync, Open-in-IDE URI links, Ctrl+O Quick
-Switcher, Ctrl+P Command Palette) in codelore's original graphite + ice-sapphire
-palette. Zero CDN dependencies, 100% air-gap offline.
+canvas, JSON Canvas 1.0 whiteboard with groups/links/resize, Obsidian Bases
+property database, Deterministic PR Review studio, YAML properties, quiet
+backlinks, Local Graph, hover page preview, live file sync, Open-in-IDE URI
+links, Ctrl+O Quick Switcher, Ctrl+P Command Palette) in codelore's original
+graphite + ice-sapphire palette. Zero CDN dependencies, 100% air-gap offline.
 """
 from __future__ import annotations
 
@@ -461,6 +462,49 @@ pre.code {
 }
 .canvas-card.is-selected { border-color: var(--accent); }
 .canvas-card.is-note { background: var(--bg-secondary); border-left: 2px solid var(--accent); }
+.canvas-card.is-group {
+  background: rgba(139, 146, 161, 0.04); border: 1px dashed var(--divider-strong);
+  z-index: 1;
+}
+.canvas-card:not(.is-group) { z-index: 3; }
+.canvas-card[data-color="1"] { border-color: rgba(248, 113, 113, 0.58); }
+.canvas-card[data-color="3"] { border-color: rgba(234, 179, 8, 0.58); }
+.canvas-card[data-color="4"] { border-color: rgba(74, 222, 128, 0.55); }
+.canvas-card[data-color="5"] { border-color: rgba(56, 189, 248, 0.65); }
+.canvas-card.link-src { border-color: var(--accent); outline: 1px solid var(--accent); }
+.cc-resize {
+  position: absolute; right: 2px; bottom: 2px; width: 12px; height: 12px;
+  cursor: nwse-resize; opacity: 0.45;
+  background: linear-gradient(135deg, transparent 55%, var(--text-faint) 55%, var(--text-faint) 70%, transparent 70%);
+}
+.cc-resize:hover { opacity: 1; }
+.cc-title-in {
+  border: none; background: transparent; color: var(--text-muted); font-family: inherit;
+  font-size: 11px; font-weight: 600; outline: none; width: 100%; letter-spacing: 0.03em;
+}
+.canvas-edge-hit { pointer-events: stroke; cursor: pointer; }
+.canvas-edge-hit:hover { stroke: var(--err) !important; stroke-width: 2.6 !important; }
+
+/* Obsidian Bases Table Controls */
+.bases-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex-wrap: wrap; margin-bottom: 12px;
+}
+.bases-views {
+  display: inline-flex; align-items: center; gap: 2px;
+  background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 6px; padding: 2px;
+}
+.pf-table th.sort { cursor: pointer; user-select: none; }
+.pf-table th.sort:hover { color: var(--text-normal); }
+input[type="checkbox"] { accent-color: var(--accent); opacity: 0.78; cursor: pointer; }
+input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
+.verdict-tag {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+  padding: 2px 8px; border-radius: 4px; border: 1px solid var(--divider-strong);
+}
+.verdict-approve { color: var(--ok); border-color: rgba(74, 222, 128, 0.35); }
+.verdict-warn { color: var(--warn); border-color: rgba(234, 179, 8, 0.4); }
+.verdict-block { color: var(--err); border-color: rgba(248, 113, 113, 0.45); }
 .cc-hdr {
   height: 28px; flex-shrink: 0; padding: 0 8px; border-bottom: 1px solid var(--divider);
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
@@ -582,6 +626,9 @@ pre.code {
     <button class="rib-icon" data-view="canvas" title="Spatial Canvas (Obsidian JSON Canvas 1.0)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="6" rx="1.5"/><rect x="13" y="12" width="8" height="9" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/></svg>
     </button>
+    <button class="rib-icon" data-view="bases" title="Vault Bases (Property Database)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/></svg>
+    </button>
     <button class="rib-icon" data-view="wiki" title="Living DeepWiki">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>
     </button>
@@ -597,7 +644,10 @@ pre.code {
     <button class="rib-icon" data-view="pack" title="Context Packer + Secret Shield">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 7l8-4 8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 17l8 4 8-4"/></svg>
     </button>
-    <button class="rib-icon" data-view="mcp" title="15-Tool MCP, 10 Clients & Git Diff">
+    <button class="rib-icon" data-view="review" title="Deterministic Pre-PR Code Review">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2V19M18 15.8V9a3 3 0 0 0-3-3h-3"/><path d="M14 4l-2 2 2 2"/></svg>
+    </button>
+    <button class="rib-icon" data-view="mcp" title="17-Tool MCP, 10 Clients & Git Diff">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>
     </button>
     <div class="rib-flex"></div>
@@ -721,7 +771,9 @@ pre.code {
               </div>
               <div class="graph-float-tl">
                 <button class="gseg" id="btnCanvasAddNote" title="Add sticky note card">+ Note</button>
+                <button class="gseg" id="btnCanvasAddGroup" title="Add JSON Canvas group container">+ Group</button>
                 <button class="gseg" id="btnCanvasAddFile" title="Add active file card">+ Active File</button>
+                <button class="gseg" id="btnCanvasLink" title="Link Mode: click source card then target card">Link</button>
                 <button class="gseg" id="btnCanvasAuto" title="Regenerate architectural layout">Auto-Layout</button>
                 <button class="gseg" id="btnCanvasSave" title="Save to .codelore_cache/canvas.json">Save</button>
                 <button class="gseg" id="btnCanvasExport" title="Export Obsidian JSON Canvas 1.0 (.canvas)">Export .canvas</button>
@@ -732,6 +784,33 @@ pre.code {
                 <button class="icon-btn" id="btnCZoomIn">+</button>
                 <button class="icon-btn" id="btnCFit">Fit</button>
               </div>
+            </div>
+          </div>
+
+          <!-- 1C. OBSIDIAN BASES (QUERYABLE PROPERTY DATABASE) -->
+          <div class="leaf-view" id="lv-bases">
+            <div class="page-flat" style="max-width:1120px">
+              <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+                <div><h1 class="pf-h1">Vault Bases</h1><p class="pf-sub" style="margin:0" id="basesSub">Sortable property database across every file in your codebase.</p></div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button class="flat-btn sm" id="btnBasesPack" disabled>Pack Selected</button>
+                  <button class="flat-btn sm" id="btnBasesCanvas" disabled>Add to Canvas</button>
+                  <button class="flat-btn sm" id="btnBasesCsv">Export CSV</button>
+                </div>
+              </div>
+              <div class="bases-bar">
+                <div class="bases-views" id="basesViewBar">
+                  <button class="gseg is-active" data-bview="all">All</button>
+                  <button class="gseg" data-bview="hotspots">Hotspots</button>
+                  <button class="gseg" data-bview="entry">Entrypoints</button>
+                  <button class="gseg" data-bview="silos">Bus=1 Silos</button>
+                  <button class="gseg" data-bview="orphans">Orphans</button>
+                  <button class="gseg" data-bview="bookmarks">Bookmarked</button>
+                  <button class="gseg" data-bview="noted">With Notes</button>
+                </div>
+                <input class="flat-input" id="basesFilter" style="width:230px" placeholder="Filter file, lang, author..." />
+              </div>
+              <div id="basesTableWrap" style="overflow-x:auto"></div>
             </div>
           </div>
 
@@ -821,11 +900,28 @@ pre.code {
             </div>
           </div>
 
-          <!-- 8. MCP CONNECT (15 TOOLS, 10 CLIENTS) & GIT DIFF VIEW -->
+          <!-- 7B. DETERMINISTIC PRE-PR CODE REVIEW STUDIO -->
+          <div class="leaf-view" id="lv-review">
+            <div class="page-flat">
+              <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+                <div><h1 class="pf-h1">Deterministic PR Review</h1><p class="pf-sub" style="margin:0">Zero-LLM pre-PR guard: newly added secrets, missing temporal co-changes, untouched public API callers, test gaps &amp; git ownership reviewers.</p></div>
+                <div style="display:flex;gap:6px">
+                  <button class="flat-btn sm" id="btnCopyReview">Copy Markdown</button>
+                  <button class="flat-btn sm primary" id="btnRunReview">Re-Review</button>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;margin-bottom:16px">
+                <input class="flat-input" id="reviewBaseRef" style="flex:1;font-family:var(--font-mono)" placeholder="Git base ref (leave blank for working tree + staged, or try HEAD~1 / origin/main)..." />
+              </div>
+              <div id="reviewBody"></div>
+            </div>
+          </div>
+
+          <!-- 8. MCP CONNECT (17 TOOLS, 10 CLIENTS) & GIT DIFF VIEW -->
           <div class="leaf-view" id="lv-mcp">
             <div class="page-flat">
               <h1 class="pf-h1">MCP Server, Clients &amp; Git Diff</h1>
-              <p class="pf-sub">15 zero-dependency MCP tools ready for VS Code, Claude Code, Cursor, Codex, Gemini CLI, Windsurf, Zed, Cline, OpenCode, and Antigravity.</p>
+              <p class="pf-sub">17 zero-dependency MCP tools ready for VS Code, Claude Code, Cursor, Codex, Gemini CLI, Windsurf, Zed, Cline, OpenCode, and Antigravity.</p>
               <div id="detectedClients" class="detected-strip"></div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:22px">
                 <div>
@@ -854,7 +950,7 @@ pre.code {
                   <div id="diffPanel"></div>
                 </div>
               </div>
-              <div class="doc-sec-title"><span>Live 15-Tool Playground</span><span id="mcpLatTxt" style="font-family:var(--font-mono);font-size:11px">idle</span></div>
+              <div class="doc-sec-title"><span>Live 17-Tool Playground</span><span id="mcpLatTxt" style="font-family:var(--font-mono);font-size:11px">idle</span></div>
               <div style="display:grid;grid-template-columns:220px 1fr auto;gap:8px;margin-bottom:6px">
                 <select class="flat-select" id="mcpToolSelect" style="font-family:var(--font-mono)"></select>
                 <input class="flat-input" id="mcpToolArgs" value="{}" style="font-family:var(--font-mono)" />
@@ -967,7 +1063,9 @@ pre.code {
     previewCache: new Map(), previewTimer: null,
     promptMode: 'files', promptIdx: 0, promptItems: [],
     canvasData: { nodes: [], edges: [] }, canvasCam: { x: 40, y: 56, zoom: 0.92 },
-    canvasSelected: null, canvasLoaded: false, clientsInfo: null, revision: null,
+    canvasSelected: null, canvasLoaded: false, canvasLinkMode: false, canvasLinkSrc: null, canvasSaveTimer: null,
+    basesRows: [], basesView: 'all', basesSort: { col: 'hotspot_score', dir: -1 }, basesFilter: '', basesChecked: new Set(),
+    lastReview: null, clientsInfo: null, revision: null,
     ideScheme: (typeof localStorage !== 'undefined' && localStorage.getItem('codelore_ide')) || 'vscode'
   };
 
@@ -1051,8 +1149,8 @@ pre.code {
   // TABS, NAVIGATION HISTORY & REAL SPLIT-RIGHT DUAL PANE
   // -----------------------------------------------------------------------
   const VIEW_TITLES = {
-    graph: 'Global Graph', canvas: 'Spatial Canvas', wiki: 'Living Wiki', search: 'Ask & Search',
-    trace: 'Flow Tracer', health: 'Health & Risk', pack: 'Context Pack', mcp: 'MCP & Clients'
+    graph: 'Global Graph', canvas: 'Spatial Canvas', bases: 'Vault Bases', wiki: 'Living Wiki', search: 'Ask & Search',
+    trace: 'Flow Tracer', health: 'Health & Risk', pack: 'Context Pack', review: 'PR Review', mcp: 'MCP & Clients'
   };
 
   // Open any workspace file + line directly in VS Code / Cursor / Windsurf / Zed
@@ -1165,9 +1263,11 @@ pre.code {
       $('viewHeaderActions').innerHTML = '';
       if (tab.view === 'graph') { resizeCanvas(); drawGraph(); }
       if (tab.view === 'canvas') loadCanvas(false);
+      if (tab.view === 'bases') loadBases();
       if (tab.view === 'wiki') loadWiki();
       if (tab.view === 'health') loadHealth();
       if (tab.view === 'pack' && !S.lastPack) runPack();
+      if (tab.view === 'review') loadReview();
       if (tab.view === 'mcp') { loadClients(); loadMcpSetup(); loadDiff(); }
     }
   }
@@ -1736,8 +1836,19 @@ pre.code {
   $('btnCopyMermaid').addEventListener('click', async () => { const h = S.health || await api('/api/health'); S.health = h; await navigator.clipboard.writeText(h.architecture.mermaid); toast('Mermaid copied'); });
 
   // -----------------------------------------------------------------------
-  // OBSIDIAN JSON CANVAS 1.0 SPATIAL WHITEBOARD
+  // OBSIDIAN JSON CANVAS 1.0 SPATIAL WHITEBOARD v2 (Groups, Link Mode, Resize, Color, Auto-Save)
   // -----------------------------------------------------------------------
+  const CANVAS_COLORS = ['', '5', '4', '3', '1'];
+
+  function scheduleCanvasAutoSave() {
+    clearTimeout(S.canvasSaveTimer);
+    S.canvasSaveTimer = setTimeout(async () => {
+      try {
+        await api('/api/canvas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(S.canvasData) });
+      } catch (_) {}
+    }, 950);
+  }
+
   function applyCanvasTransform() {
     $('canvasViewport').style.transform = `translate(${S.canvasCam.x}px, ${S.canvasCam.y}px) scale(${S.canvasCam.zoom})`;
     $('cZoomLabel').textContent = Math.round(S.canvasCam.zoom * 100) + '%';
@@ -1750,37 +1861,68 @@ pre.code {
     const paths = [];
     for (const e of (S.canvasData.edges || [])) {
       const a = byId.get(e.fromNode), b = byId.get(e.toNode); if (!a || !b) continue;
-      const ax = a.x + (a.width || 230), ay = a.y + (a.height || 106) / 2;
-      const bx = b.x, by = b.y + (b.height || 106) / 2;
+      const ax = a.x + (a.width || 236), ay = a.y + (a.height || 100) / 2;
+      const bx = b.x, by = b.y + (b.height || 100) / 2;
       const dx = Math.max(48, Math.abs(bx - ax) * 0.45);
-      paths.push(`<path d="M ${ax} ${ay} C ${ax + dx} ${ay}, ${bx - dx} ${by}, ${bx} ${by}" fill="none" stroke="${stroke}" stroke-width="1.5" marker-end="url(#cArrow)"/>`);
+      paths.push(`<path class="canvas-edge-hit" data-eid="${esc(e.id)}" title="Click to delete link" d="M ${ax} ${ay} C ${ax + dx} ${ay}, ${bx - dx} ${by}, ${bx} ${by}" fill="none" stroke="${stroke}" stroke-width="1.5" marker-end="url(#cArrow)"/>`);
     }
     svg.innerHTML = `<defs><marker id="cArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="${stroke}"/></marker></defs>${paths.join('')}`;
+    svg.querySelectorAll('[data-eid]').forEach(p => p.addEventListener('click', ev => {
+      ev.stopPropagation();
+      S.canvasData.edges = (S.canvasData.edges || []).filter(x => x.id !== p.dataset.eid);
+      renderCanvasEdges(); scheduleCanvasAutoSave(); toast('Removed link');
+    }));
   }
 
   function renderCanvas() {
     const host = $('canvasCards');
     host.innerHTML = (S.canvasData.nodes || []).map(n => {
-      const isNote = n.type === 'text', sel = S.canvasSelected === n.id ? 'is-selected' : '';
-      const langDot = !isNote && S.nodeMap.has(n.file) ? (LANG_DOT[S.nodeMap.get(n.file).language] || '#38bdf8') : '#38bdf8';
-      return `<div class="canvas-card ${isNote ? 'is-note' : ''} ${sel}" data-cid="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px;width:${n.width || 230}px;height:${n.height || 106}px">
+      const isNote = n.type === 'text', isGroup = n.type === 'group';
+      const sel = S.canvasSelected === n.id ? 'is-selected' : '';
+      const lsrc = S.canvasLinkSrc === n.id ? 'link-src' : '';
+      const colAttr = n.color ? ` data-color="${esc(n.color)}"` : '';
+      const langDot = !isNote && !isGroup && S.nodeMap.has(n.file) ? (LANG_DOT[S.nodeMap.get(n.file).language] || '#38bdf8') : '#38bdf8';
+      return `<div class="canvas-card ${isNote ? 'is-note' : ''} ${isGroup ? 'is-group' : ''} ${sel} ${lsrc}"${colAttr} data-cid="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px;width:${n.width || 236}px;height:${n.height || 100}px">
         <div class="cc-hdr" data-cdrag="${esc(n.id)}">
-          <span class="cc-hdr-name"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${langDot};margin-right:6px;vertical-align:middle"></span>${esc(isNote ? 'Note' : (n.label || (n.file || '').split('/').pop()))}</span>
-          <button class="cc-del" data-cdel="${esc(n.id)}" title="Remove card">✕</button>
+          ${isGroup
+            ? `<input class="cc-title-in" data-cglabel="${esc(n.id)}" value="${esc(n.label || 'Group')}" />`
+            : `<span class="cc-hdr-name"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${langDot};margin-right:6px;vertical-align:middle"></span>${esc(isNote ? 'Note' : (n.label || (n.file || '').split('/').pop()))}</span>`}
+          <span style="display:inline-flex;align-items:center;gap:2px;flex-shrink:0">
+            <button class="cc-del" data-ccol="${esc(n.id)}" title="Cycle accent color">◐</button>
+            <button class="cc-del" data-cdel="${esc(n.id)}" title="Remove card">✕</button>
+          </span>
         </div>
-        <div class="cc-body">
+        ${isGroup ? '' : `<div class="cc-body">
           ${isNote
             ? `<textarea class="cc-ta" data-ctext="${esc(n.id)}" placeholder="Write architecture note...">${esc(n.text || '')}</textarea>`
             : `<div>${esc(n.subtitle || '')}</div><div class="cc-path">${esc(n.file || '')}</div>`}
-        </div>
+        </div>`}
+        <div class="cc-resize" data-cresize="${esc(n.id)}" title="Drag to resize"></div>
       </div>`;
     }).join('');
     renderCanvasEdges();
     applyCanvasTransform();
 
+    host.querySelectorAll('.canvas-card').forEach(card => {
+      card.addEventListener('click', e => {
+        if (!S.canvasLinkMode) return;
+        e.stopPropagation();
+        const cid = card.dataset.cid;
+        if (!S.canvasLinkSrc) { S.canvasLinkSrc = cid; renderCanvas(); toast('Now click target card to link'); return; }
+        if (S.canvasLinkSrc !== cid) {
+          const exists = (S.canvasData.edges || []).some(ed => ed.fromNode === S.canvasLinkSrc && ed.toNode === cid);
+          if (!exists) {
+            S.canvasData.edges.push({ id: 'e_' + Date.now(), fromNode: S.canvasLinkSrc, toNode: cid, fromSide: 'right', toSide: 'left' });
+            scheduleCanvasAutoSave(); toast('Linked cards');
+          }
+        }
+        S.canvasLinkSrc = null; renderCanvas();
+      });
+    });
+
     host.querySelectorAll('[data-cdrag]').forEach(hdr => {
       hdr.addEventListener('mousedown', e => {
-        if (e.target.dataset.cdel) return;
+        if (e.target.dataset.cdel || e.target.dataset.ccol || e.target.tagName === 'INPUT' || S.canvasLinkMode) return;
         e.stopPropagation();
         const nid = hdr.dataset.cdrag, node = (S.canvasData.nodes || []).find(x => x.id === nid);
         if (!node) return;
@@ -1794,11 +1936,30 @@ pre.code {
           cardEl.style.left = node.x + 'px'; cardEl.style.top = node.y + 'px';
           renderCanvasEdges();
         };
-        const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+        const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); scheduleCanvasAutoSave(); };
         window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onUp);
       });
     });
-    host.querySelectorAll('.canvas-card:not(.is-note)').forEach(card => {
+
+    host.querySelectorAll('[data-cresize]').forEach(grip => {
+      grip.addEventListener('mousedown', e => {
+        e.stopPropagation(); e.preventDefault();
+        const nid = grip.dataset.cresize, node = (S.canvasData.nodes || []).find(x => x.id === nid);
+        if (!node) return;
+        const sx = e.clientX, sy = e.clientY, ow = node.width || 236, oh = node.height || 100;
+        const cardEl = grip.closest('.canvas-card');
+        const onMove = ev => {
+          node.width = Math.max(150, Math.round(ow + (ev.clientX - sx) / S.canvasCam.zoom));
+          node.height = Math.max(76, Math.round(oh + (ev.clientY - sy) / S.canvasCam.zoom));
+          cardEl.style.width = node.width + 'px'; cardEl.style.height = node.height + 'px';
+          renderCanvasEdges();
+        };
+        const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); scheduleCanvasAutoSave(); };
+        window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onUp);
+      });
+    });
+
+    host.querySelectorAll('.canvas-card:not(.is-note):not(.is-group)').forEach(card => {
       card.addEventListener('dblclick', () => {
         const node = (S.canvasData.nodes || []).find(x => x.id === card.dataset.cid);
         if (node && node.file && S.nodeMap.has(node.file)) openFileTab(node.file);
@@ -1806,14 +1967,27 @@ pre.code {
     });
     host.querySelectorAll('[data-ctext]').forEach(ta => ta.addEventListener('input', () => {
       const node = (S.canvasData.nodes || []).find(x => x.id === ta.dataset.ctext);
-      if (node) node.text = ta.value;
+      if (node) { node.text = ta.value; scheduleCanvasAutoSave(); }
+    }));
+    host.querySelectorAll('[data-cglabel]').forEach(inp => inp.addEventListener('input', () => {
+      const node = (S.canvasData.nodes || []).find(x => x.id === inp.dataset.cglabel);
+      if (node) { node.label = inp.value; scheduleCanvasAutoSave(); }
+    }));
+    host.querySelectorAll('[data-ccol]').forEach(btn => btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const node = (S.canvasData.nodes || []).find(x => x.id === btn.dataset.ccol);
+      if (!node) return;
+      const idx = CANVAS_COLORS.indexOf(node.color || '');
+      const nxt = CANVAS_COLORS[(idx + 1) % CANVAS_COLORS.length];
+      if (nxt) node.color = nxt; else delete node.color;
+      renderCanvas(); scheduleCanvasAutoSave();
     }));
     host.querySelectorAll('[data-cdel]').forEach(btn => btn.addEventListener('click', e => {
       e.stopPropagation();
       const id = btn.dataset.cdel;
       S.canvasData.nodes = (S.canvasData.nodes || []).filter(x => x.id !== id);
       S.canvasData.edges = (S.canvasData.edges || []).filter(x => x.fromNode !== id && x.toNode !== id);
-      renderCanvas();
+      renderCanvas(); scheduleCanvasAutoSave();
     }));
   }
 
@@ -1822,8 +1996,8 @@ pre.code {
     const rect = $('canvasStage').getBoundingClientRect();
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const n of nodes) {
-      minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x + (n.width || 230));
-      minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y + (n.height || 106));
+      minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x + (n.width || 236));
+      minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y + (n.height || 100));
     }
     const z = Math.max(0.35, Math.min(1.15, Math.min((rect.width - 80) / Math.max(200, maxX - minX), (rect.height - 110) / Math.max(160, maxY - minY))));
     S.canvasCam.zoom = z;
@@ -1864,18 +2038,32 @@ pre.code {
     const x = Math.round((rect.width / 2 - S.canvasCam.x) / S.canvasCam.zoom - 120);
     const y = Math.round((rect.height / 2 - S.canvasCam.y) / S.canvasCam.zoom - 60);
     S.canvasData.nodes.push({ id, type: 'text', text: '', x, y, width: 240, height: 120 });
-    renderCanvas();
+    renderCanvas(); scheduleCanvasAutoSave();
+  });
+  $('btnCanvasAddGroup').addEventListener('click', () => {
+    const id = 'group_' + Date.now();
+    const rect = $('canvasStage').getBoundingClientRect();
+    const x = Math.round((rect.width / 2 - S.canvasCam.x) / S.canvasCam.zoom - 180);
+    const y = Math.round((rect.height / 2 - S.canvasCam.y) / S.canvasCam.zoom - 120);
+    S.canvasData.nodes.unshift({ id, type: 'group', label: 'Architecture Group', x, y, width: 380, height: 240 });
+    renderCanvas(); scheduleCanvasAutoSave();
   });
   $('btnCanvasAddFile').addEventListener('click', () => {
     const f = S.activeFile || (S.nodes.find(n => !n.is_test) || S.nodes[0] || {}).id;
     if (!f) return;
     if ((S.canvasData.nodes || []).some(n => n.file === f)) { toast('File already on canvas'); return; }
     const rect = $('canvasStage').getBoundingClientRect();
-    const x = Math.round((rect.width / 2 - S.canvasCam.x) / S.canvasCam.zoom - 115);
-    const y = Math.round((rect.height / 2 - S.canvasCam.y) / S.canvasCam.zoom - 53);
+    const x = Math.round((rect.width / 2 - S.canvasCam.x) / S.canvasCam.zoom - 118);
+    const y = Math.round((rect.height / 2 - S.canvasCam.y) / S.canvasCam.zoom - 50);
     const nd = S.nodeMap.get(f) || {};
-    S.canvasData.nodes.push({ id: 'file_' + Date.now(), type: 'file', file: f, x, y, width: 230, height: 106, label: f.split('/').pop(), subtitle: nd.language || 'code' });
+    S.canvasData.nodes.push({ id: 'file_' + Date.now(), type: 'file', file: f, x, y, width: 236, height: 100, label: f.split('/').pop(), subtitle: nd.language || 'code' });
+    renderCanvas(); scheduleCanvasAutoSave();
+  });
+  $('btnCanvasLink').addEventListener('click', () => {
+    S.canvasLinkMode = !S.canvasLinkMode; S.canvasLinkSrc = null;
+    $('btnCanvasLink').classList.toggle('is-active', S.canvasLinkMode);
     renderCanvas();
+    toast(S.canvasLinkMode ? 'Link Mode ON: click source card, then target card' : 'Link Mode OFF');
   });
   $('btnCanvasAuto').addEventListener('click', () => { loadCanvas(true); toast('Auto-laid out architectural board'); });
   $('btnCanvasSave').addEventListener('click', async () => {
@@ -1884,9 +2072,14 @@ pre.code {
   });
   $('btnCanvasExport').addEventListener('click', () => {
     const spec = {
-      nodes: (S.canvasData.nodes || []).map(n => n.type === 'text'
-        ? { id: n.id, type: 'text', text: n.text || '', x: n.x, y: n.y, width: n.width || 240, height: n.height || 120 }
-        : { id: n.id, type: 'file', file: n.file, x: n.x, y: n.y, width: n.width || 230, height: n.height || 106 }),
+      nodes: (S.canvasData.nodes || []).map(n => {
+        const base = { id: n.id, type: n.type, x: n.x, y: n.y, width: n.width || 236, height: n.height || 100 };
+        if (n.color) base.color = n.color;
+        if (n.type === 'text') base.text = n.text || '';
+        else if (n.type === 'group') base.label = n.label || 'Group';
+        else base.file = n.file;
+        return base;
+      }),
       edges: (S.canvasData.edges || []).map(e => ({ id: e.id, fromNode: e.fromNode, toNode: e.toNode, fromSide: e.fromSide || 'right', toSide: e.toSide || 'left' }))
     };
     const a = document.createElement('a');
@@ -1900,6 +2093,161 @@ pre.code {
   $('btnCFit').addEventListener('click', fitCanvas);
 
   // -----------------------------------------------------------------------
+  // OBSIDIAN BASES (QUERYABLE PROPERTY DATABASE)
+  // -----------------------------------------------------------------------
+  function filteredBasesRows() {
+    const q = S.basesFilter.trim().toLowerCase(), v = S.basesView;
+    const rows = (S.basesRows || []).filter(r => {
+      if (v === 'hotspots' && r.hotspot_score < 35) return false;
+      if (v === 'entry' && (r.layer !== 0 || r.is_test)) return false;
+      if (v === 'silos' && r.bus_factor !== 1) return false;
+      if (v === 'orphans' && !r.is_orphan) return false;
+      if (v === 'bookmarks' && !r.bookmarked) return false;
+      if (v === 'noted' && !r.has_note) return false;
+      if (q && !(r.path.toLowerCase().includes(q) || r.language.toLowerCase().includes(q) || (r.primary_author || '').toLowerCase().includes(q) || (r.note_preview || '').toLowerCase().includes(q))) return false;
+      return true;
+    });
+    const { col, dir } = S.basesSort;
+    return rows.slice().sort((a, b) => {
+      const av = a[col] ?? '', bv = b[col] ?? '';
+      return typeof av === 'number' && typeof bv === 'number' ? (av - bv) * dir : String(av).localeCompare(String(bv)) * dir;
+    });
+  }
+
+  function renderBases() {
+    const rows = filteredBasesRows();
+    const { col, dir } = S.basesSort;
+    const arr = c => col === c ? (dir < 0 ? ' ↓' : ' ↑') : '';
+    $('basesSub').textContent = `Showing ${rows.length} of ${S.basesRows.length} indexed files · click any column to sort or check rows for bulk actions.`;
+    $('btnBasesPack').disabled = S.basesChecked.size === 0;
+    $('btnBasesPack').textContent = S.basesChecked.size ? `Pack Selected (${S.basesChecked.size})` : 'Pack Selected';
+    $('btnBasesCanvas').disabled = S.basesChecked.size === 0;
+
+    $('basesTableWrap').innerHTML = `<table class="pf-table">
+      <thead><tr>
+        <th style="width:26px"><input type="checkbox" id="basesChkAll" /></th>
+        <th class="sort" data-bsort="path">File${arr('path')}</th>
+        <th class="sort" data-bsort="language">Lang${arr('language')}</th>
+        <th class="sort" data-bsort="layer">Tier${arr('layer')}</th>
+        <th class="sort" data-bsort="lines">Lines${arr('lines')}</th>
+        <th class="sort" data-bsort="symbols">Syms${arr('symbols')}</th>
+        <th class="sort" data-bsort="backlinks">Backlinks${arr('backlinks')}</th>
+        <th class="sort" data-bsort="hotspot_score">Risk${arr('hotspot_score')}</th>
+        <th class="sort" data-bsort="bus_factor">Bus${arr('bus_factor')}</th>
+        <th class="sort" data-bsort="note_preview">Lore Note${arr('note_preview')}</th>
+      </tr></thead>
+      <tbody>${rows.map(r => {
+        const c = heatColor(r.hotspot_score);
+        return `<tr class="click" data-bopen="${esc(r.path)}" data-preview="${esc(r.path)}">
+          <td><input type="checkbox" data-bchk="${esc(r.path)}" ${S.basesChecked.has(r.path) ? 'checked' : ''} /></td>
+          <td style="font-family:var(--font-mono)">${r.bookmarked ? '<span style="color:var(--warn);margin-right:4px">★</span>' : ''}${esc(r.path)}</td>
+          <td style="color:var(--text-muted)">${esc(r.language)}</td>
+          <td style="color:var(--text-muted)">L${r.layer}</td>
+          <td>${r.lines}</td>
+          <td>${r.symbols}</td>
+          <td>${r.backlinks}</td>
+          <td><span style="color:${c}">${r.hotspot_score}</span></td>
+          <td style="color:${r.bus_factor === 1 ? 'var(--warn)' : 'var(--text-muted)'}">${r.bus_factor || '--'}</td>
+          <td style="color:var(--text-faint);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.note_preview || '')}</td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="10" style="color:var(--text-faint);padding:16px">No files match this view filter.</td></tr>'}</tbody>
+    </table>`;
+
+    $('basesTableWrap').querySelectorAll('[data-bsort]').forEach(th => th.addEventListener('click', () => {
+      const k = th.dataset.bsort;
+      S.basesSort = S.basesSort.col === k ? { col: k, dir: -S.basesSort.dir } : { col: k, dir: k === 'path' || k === 'language' ? 1 : -1 };
+      renderBases();
+    }));
+    const chkAll = $('basesChkAll');
+    if (chkAll) chkAll.addEventListener('change', () => {
+      rows.forEach(r => { if (chkAll.checked) S.basesChecked.add(r.path); else S.basesChecked.delete(r.path); });
+      renderBases();
+    });
+    $('basesTableWrap').querySelectorAll('[data-bchk]').forEach(cb => cb.addEventListener('click', e => {
+      e.stopPropagation();
+      if (cb.checked) S.basesChecked.add(cb.dataset.bchk); else S.basesChecked.delete(cb.dataset.bchk);
+      renderBases();
+    }));
+    $('basesTableWrap').querySelectorAll('[data-bopen]').forEach(tr => tr.addEventListener('click', e => openFileTab(tr.dataset.bopen, { inSplit: e.ctrlKey || e.metaKey })));
+    bindHoverPreview($('basesTableWrap'));
+  }
+
+  async function loadBases() {
+    const d = await api('/api/bases');
+    S.basesRows = d.rows || [];
+    renderBases();
+  }
+  $('basesViewBar').querySelectorAll('[data-bview]').forEach(b => b.addEventListener('click', () => {
+    S.basesView = b.dataset.bview;
+    $('basesViewBar').querySelectorAll('[data-bview]').forEach(x => x.classList.toggle('is-active', x === b));
+    renderBases();
+  }));
+  $('basesFilter').addEventListener('input', e => { S.basesFilter = e.target.value; renderBases(); });
+  $('btnBasesPack').addEventListener('click', () => {
+    S.packChecked = new Set(S.basesChecked); renderPackPicker(); openViewTab('pack'); runPack();
+  });
+  $('btnBasesCanvas').addEventListener('click', async () => {
+    if (!S.canvasLoaded) await loadCanvas(false);
+    let added = 0, ox = 80, oy = 80;
+    for (const p of S.basesChecked) {
+      if ((S.canvasData.nodes || []).some(n => n.file === p)) continue;
+      const nd = S.nodeMap.get(p) || {};
+      S.canvasData.nodes.push({ id: 'file_' + Date.now() + '_' + added, type: 'file', file: p, x: ox + (added % 3) * 260, y: oy + Math.floor(added / 3) * 124, width: 236, height: 100, label: p.split('/').pop(), subtitle: nd.language || 'code' });
+      added++;
+    }
+    openViewTab('canvas'); renderCanvas(); scheduleCanvasAutoSave(); toast(`Added ${added} file(s) to Canvas`);
+  });
+  $('btnBasesCsv').addEventListener('click', () => {
+    const rows = filteredBasesRows();
+    const hdr = ['path', 'language', 'layer', 'lines', 'symbols', 'backlinks', 'outgoing', 'hotspot_score', 'commits', 'bus_factor', 'primary_author'];
+    const csv = [hdr.join(','), ...rows.map(r => hdr.map(k => JSON.stringify(r[k] ?? '')).join(','))].join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = `${(S.overview && S.overview.workspace_name) || 'codelore'}-bases.csv`;
+    a.click(); toast('Exported Bases CSV');
+  });
+
+  // -----------------------------------------------------------------------
+  // DETERMINISTIC PRE-PR CODE REVIEW STUDIO
+  // -----------------------------------------------------------------------
+  async function loadReview() {
+    const base = ($('reviewBaseRef').value || '').trim();
+    const d = await api('/api/review' + (base ? '?base=' + encodeURIComponent(base) : ''));
+    S.lastReview = d;
+    const vCls = d.verdict === 'BLOCK' ? 'verdict-block' : d.verdict === 'REVIEW_CAREFULLY' ? 'verdict-warn' : 'verdict-approve';
+    const findings = d.findings || [];
+    $('reviewBody').innerHTML = `
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--divider);border-bottom:1px solid var(--divider);margin-bottom:18px;font-size:12.5px">
+        <span class="verdict-tag ${vCls}">${esc(d.verdict)}</span>
+        <span>Size <strong>${esc(d.size)}</strong> (<span style="color:var(--ok)">+${d.added_lines}</span> / <span style="color:var(--err)">-${d.removed_lines}</span>)</span>
+        <span>${d.changed_files.length} changed file(s)</span>
+        <span>Health <strong>${d.health_score}/100 (${esc(d.health_grade)})</strong></span>
+        ${(d.suggested_reviewers || []).length ? `<span style="color:var(--text-muted)">Suggested reviewer: <strong style="color:var(--text-normal)">${esc(d.suggested_reviewers.map(r => r.author).join(', '))}</strong></span>` : ''}
+      </div>
+      <div class="doc-sec-title" style="margin-top:0"><span>Review findings</span><span>${findings.length}</span></div>
+      ${findings.length ? findings.map(f => {
+        const col = f.severity === 'critical' ? 'var(--err)' : f.severity === 'warning' ? 'var(--warn)' : 'var(--accent-text)';
+        return `<div class="quiet-row" style="align-items:flex-start;padding:8px" data-open-file="${esc(f.path)}" data-preview="${esc(f.path)}">
+          <div><span style="color:${col};font-weight:600;margin-right:6px">[${esc(f.severity.toUpperCase())}]</span><strong style="color:var(--text-normal)">${esc(f.title)}</strong>
+          <div style="font-family:var(--font-ui);font-size:12px;color:var(--text-muted);margin-top:2px">${esc(f.detail)}</div></div>
+          <span class="quiet-tag">${esc(f.path)}:${f.line}</span>
+        </div>`;
+      }).join('') : '<div style="font-size:12.5px;color:var(--ok);padding:8px 0">Zero secrets, missing co-changes, breaking API callers, or cycle risks found in this diff.</div>'}
+      ${d.pytest_cmd ? `<div class="doc-sec-title"><span>Minimal verification command</span></div><pre class="code" style="padding:10px 12px">${esc(d.pytest_cmd)}</pre>` : ''}
+    `;
+    $('reviewBody').querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', () => openFileTab(el.dataset.openFile)));
+    bindHoverPreview($('reviewBody'));
+  }
+  $('btnRunReview').addEventListener('click', loadReview);
+  $('reviewBaseRef').addEventListener('keydown', e => { if (e.key === 'Enter') loadReview(); });
+  $('btnCopyReview').addEventListener('click', async () => { if (!S.lastReview) await loadReview(); await navigator.clipboard.writeText(S.lastReview.markdown || ''); toast('PR Review Markdown copied'); });
+
+  async function triggerObsidianExport() {
+    const res = await api('/api/export-obsidian', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ output_dir: '.codelore_obsidian_vault' }) });
+    toast(`Exported ${res.notes_written} notes + Architecture.canvas to .codelore_obsidian_vault`);
+  }
+
+  // -----------------------------------------------------------------------
   // WIKI, ASK, TRACE, HEALTH, PACK, MCP (Clean Minimal Editorial)
   // -----------------------------------------------------------------------
   async function loadWiki() {
@@ -1908,7 +2256,7 @@ pre.code {
     $('wikiBody').innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:18px;flex-wrap:wrap">
         <div><h1 class="pf-h1">${esc(w.workspace_name)} — Living Wiki</h1><p class="pf-sub" style="margin:0">${ov.files} files · ${ov.clusters} clusters · ${ov.layers} architectural tiers · Health ${esc(ov.health_grade)} (${ov.health_score})</p></div>
-        <div style="display:flex;gap:6px"><button class="flat-btn sm" id="btnWMer">Copy Mermaid</button><button class="flat-btn sm primary" id="btnWDl">Export .md</button></div>
+        <div style="display:flex;gap:6px"><button class="flat-btn sm" id="btnWMer">Copy Mermaid</button><button class="flat-btn sm" id="btnWObs" title="Export .codelore_obsidian_vault/ for Obsidian Desktop">Export Obsidian Vault</button><button class="flat-btn sm primary" id="btnWDl">Export .md</button></div>
       </div>
       <div class="doc-sec-title" style="margin-top:0"><span>Start reading here</span><span>${(w.reading_path || []).length} steps</span></div>
       <div class="quiet-list">
@@ -1922,6 +2270,7 @@ pre.code {
       </tbody></table>
     `;
     $('btnWMer').addEventListener('click', async () => { await navigator.clipboard.writeText(w.mermaid); toast('Mermaid copied'); });
+    $('btnWObs').addEventListener('click', triggerObsidianExport);
     $('btnWDl').addEventListener('click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([w.markdown], { type: 'text/markdown' })); a.download = `${w.workspace_name}-wiki.md`; a.click(); });
     $('wikiBody').querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', () => openFileTab(el.dataset.openFile)));
     bindHoverPreview($('wikiBody'));
@@ -2032,7 +2381,9 @@ pre.code {
       codelore_coupling: { max_commits: 200 },
       codelore_pack: { query: '', budget_tokens: 4000, format: 'xml' },
       codelore_patch: { path: f, search: '', replace: '', dry_run: true },
-      codelore_pr_report: { fail_on_secrets: false, fail_on_cycles: false, min_health: 0 }
+      codelore_pr_report: { fail_on_secrets: false, fail_on_cycles: false, min_health: 0 },
+      codelore_review: { base_ref: '', strict: false, format: 'markdown' },
+      codelore_export_obsidian: { output_dir: '.codelore_obsidian_vault' }
     };
     $('mcpToolArgs').value = JSON.stringify(p[name] || {});
     const spec = (S.overview && S.overview.mcp_tools || []).find(t => t.name === name);
@@ -2110,6 +2461,9 @@ pre.code {
       { label: 'Graph: Radial Blast', hint: '3', run: () => { openViewTab('graph'); setLayout('radial'); } },
       { label: 'Graph: CodeScene Treemap', hint: '4', run: () => { openViewTab('graph'); $('selOverlay').value = 'hotspots'; S.overlay = 'hotspots'; setLayout('treemap'); } },
       { label: 'Open Spatial Canvas (JSON Canvas 1.0)', hint: 'View', run: () => openViewTab('canvas') },
+      { label: 'Open Vault Bases (Property Database)', hint: 'View', run: () => openViewTab('bases') },
+      { label: 'Open Deterministic PR Review', hint: 'View', run: () => openViewTab('review') },
+      { label: 'Export Native Obsidian Vault (.md + .canvas)', hint: 'Action', run: triggerObsidianExport },
       { label: 'Open Active File in IDE', hint: S.ideScheme, run: () => openInIde(S.activeFileDetail && S.activeFileDetail.abs_path, 1) },
       { label: 'Open Living DeepWiki', hint: 'View', run: () => openViewTab('wiki') },
       { label: 'Open Ask & Search', hint: 'View', run: () => openViewTab('search') },

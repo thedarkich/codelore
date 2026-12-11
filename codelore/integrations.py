@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .diagnostics import architecture_health
+from .diagnostics import architecture_health, build_deep_wiki
 from .router import CodeloreRouter, _is_test_path
 from .symbol_index import SymbolIndex
 
@@ -370,3 +370,238 @@ def auto_architecture_canvas(
                 )
 
     return {"nodes": nodes, "edges": edges}
+
+
+PR_WORKFLOW_TEMPLATE = """name: codelore PR Intelligence
+
+on:
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  codelore-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install codelore
+        run: pip install codelore
+      - name: Run PR Blast-Radius, Health & Review Gate
+        run: |
+          codelore review . --base origin/${{ github.base_ref }} -o codelore-review.md
+          cat codelore-review.md >> "$GITHUB_STEP_SUMMARY"
+          codelore pr-report . --base origin/${{ github.base_ref }} --fail-on-secrets -o codelore-pr.md
+          cat codelore-pr.md >> "$GITHUB_STEP_SUMMARY"
+"""
+
+
+def install_github_pr_workflow(workspace: str | Path, *, overwrite: bool = False) -> Path:
+    """Write ``.github/workflows/codelore-pr.yml`` inside ``workspace``."""
+    ws = Path(workspace).resolve()
+    target = ws / ".github" / "workflows" / "codelore-pr.yml"
+    if target.is_file() and not overwrite:
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(PR_WORKFLOW_TEMPLATE, encoding="utf-8")
+    return target
+
+
+def _obsidian_note_rel(relpath: str) -> str:
+    """Map a workspace source path to a clean relative .md path inside the Obsidian vault."""
+    clean = relpath.strip().replace("\\", "/").lstrip("/")
+    return f"Files/{clean}.md"
+
+
+def _obsidian_wikilink(relpath: str) -> str:
+    note = _obsidian_note_rel(relpath)[:-3]  # strip .md for clean Obsidian wikilink
+    label = relpath.rsplit("/", 1)[-1]
+    return f"[[{note}|{label}]]"
+
+
+def export_obsidian_vault(workspace: str | Path, output_dir: str | Path) -> dict[str, Any]:
+    """Export an entire repository as a native Obsidian Vault (.md notes + YAML + .canvas).
+
+    Opening the exported folder in Obsidian Desktop gives instant Graph View,
+    Properties/Bases tables, Backlinks, Lore Notes, and JSON Canvas 1.0 whiteboard.
+    """
+    ws = Path(workspace).resolve()
+    out = Path(output_dir).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+
+    router = CodeloreRouter(ws, enable_embeddings=False)
+    router.ast.scan()
+    skels = router.ast.all_skeletons()
+    graph = router._build_import_graph(skels)
+    idx = SymbolIndex.from_skeletons(skels)
+    ref_graph = idx.reference_graph()
+    pr = router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(graph.values()) else {}
+    health = architecture_health(ws, skels, graph, ref_graph=ref_graph, pagerank=pr, include_secrets=False)
+    wiki = build_deep_wiki(ws, skels, graph, idx, pagerank=pr, health=health)
+
+    # Load any existing codelore Lore Notes & Bookmarks from .codelore_cache/vault.json
+    vault_notes: dict[str, str] = {}
+    vault_bookmarks: set[str] = set()
+    vault_file = ws / ".codelore_cache" / "vault.json"
+    if vault_file.is_file():
+        try:
+            vdata = json.loads(vault_file.read_text(encoding="utf-8"))
+            if isinstance(vdata, dict):
+                vault_notes = {str(k): str(v) for k, v in (vdata.get("notes") or {}).items()}
+                vault_bookmarks = {str(x) for x in (vdata.get("bookmarks") or [])}
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    layers = health.get("layers", {})
+    hotspot_map = {h["path"]: h for h in health.get("hotspots", [])}
+    rev_graph: dict[str, set[str]] = {p: set() for p in skels}
+    for src, dsts in graph.items():
+        for dst in dsts:
+            if dst in rev_graph:
+                rev_graph[dst].add(src)
+
+    # 1. Write per-file Markdown notes with authentic Obsidian YAML Properties & [[wikilinks]]
+    notes_written = 0
+    for rel in sorted(skels):
+        sk = skels[rel]
+        lang = str(sk.get("language") or "code")
+        lyr = int(layers.get(rel, 0))
+        hs = hotspot_map.get(rel, {})
+        hs_score = hs.get("score", 0)
+        outgoing = sorted(graph.get(rel, ()))
+        incoming = sorted(rev_graph.get(rel, ()))
+        tags = ["codelore", lang]
+        if _is_test_path(rel):
+            tags.append("tests")
+        if hs_score >= 55:
+            tags.append("hotspot")
+        if rel in vault_bookmarks:
+            tags.append("bookmarked")
+        if rel in vault_notes:
+            tags.append("noted")
+
+        syms = [s for s in idx.by_path.get(rel, ()) if s.kind not in ("variable", "key")]
+        doc = str(sk.get("module_doc") or "").strip()
+        line_count = int(sk.get("lines") or 0)
+        if not line_count:
+            try:
+                line_count = (ws / rel).read_bytes().count(b"\n") + 1
+            except OSError:
+                line_count = 0
+
+        lines = [
+            "---",
+            f"path: {json.dumps(rel)}",
+            f"language: {lang}",
+            f"layer: {lyr}",
+            f"lines: {line_count}",
+            f"symbols: {len(syms)}",
+            f"backlinks: {len(incoming)}",
+            f"outgoing: {len(outgoing)}",
+            f"hotspot_score: {hs_score}",
+            f"bookmarked: {'true' if rel in vault_bookmarks else 'false'}",
+            "tags:",
+            *[f"  - {t}" for t in tags],
+            "---",
+            "",
+            f"# {rel.rsplit('/', 1)[-1]}",
+            "",
+        ]
+        if doc:
+            lines.extend([doc, ""])
+        if rel in vault_notes and vault_notes[rel].strip():
+            lines.extend(["## Lore Note", "", vault_notes[rel].strip(), ""])
+
+        if syms:
+            lines.extend(["## Public Symbols", "", "| Symbol | Kind | Line |", "| --- | --- | ---: |"])
+            for s in syms[:30]:
+                lines.append(f"| `{s.qualname}` | {s.kind} | {s.lineno} |")
+            lines.append("")
+
+        if outgoing:
+            lines.extend(["## Outgoing Imports", ""])
+            for dst in outgoing:
+                lines.append(f"- {_obsidian_wikilink(dst)}")
+            lines.append("")
+
+        if incoming:
+            lines.extend(["## Backlinks (Imported By)", ""])
+            for src in incoming:
+                lines.append(f"- {_obsidian_wikilink(src)}")
+            lines.append("")
+
+        note_path = out / _obsidian_note_rel(rel)
+        note_path.parent.mkdir(parents=True, exist_ok=True)
+        note_path.write_text("\n".join(lines), encoding="utf-8")
+        notes_written += 1
+
+    # 2. Write Architecture.canvas (standard JSON Canvas 1.0 linked to exported .md notes!)
+    board = auto_architecture_canvas(skels, graph, pr, layers, max_nodes=12)
+    obsidian_canvas = {
+        "nodes": [
+            {
+                "id": n["id"],
+                "type": "file",
+                "file": _obsidian_note_rel(n["file"]),
+                "x": n["x"],
+                "y": n["y"],
+                "width": n["width"],
+                "height": n["height"],
+            }
+            for n in board["nodes"]
+            if n.get("type") == "file"
+        ],
+        "edges": board["edges"],
+    }
+    canvas_path = out / "Architecture.canvas"
+    canvas_path.write_text(json.dumps(obsidian_canvas, indent=2) + "\n", encoding="utf-8")
+
+    # 3. Write Home.md Map of Content (MOC)
+    home_lines = [
+        "---",
+        f"workspace: {json.dumps(ws.name)}",
+        f"health_score: {health['score']}",
+        f"health_grade: {health['grade']}",
+        f"files: {notes_written}",
+        "tags:",
+        "  - codelore",
+        "  - moc",
+        "---",
+        "",
+        f"# {ws.name} -- Codebase Vault",
+        "",
+        f"> Generated deterministically by **codelore**. Open [[Architecture.canvas]] for the spatial board, or press `Ctrl+G` in Obsidian for the full dependency Graph View.",
+        "",
+        f"**Health:** `{health['score']}/100 ({health['grade']})` | **Files:** `{notes_written}` | **Cycles:** `{health['summary']['cycles']}`",
+        "",
+        "## Start Reading Here",
+        "",
+    ]
+    for st in wiki.get("reading_path", []):
+        home_lines.append(
+            f"{st['step']}. {_obsidian_wikilink(st['path'])} ({st['role']}, {st['dependents']} backlinks) -- {st['summary']}"
+        )
+    home_lines.extend(
+        [
+            "",
+            "## Architecture Diagram",
+            "",
+            "```mermaid",
+            health["architecture"]["mermaid"],
+            "```",
+            "",
+        ]
+    )
+    home_path = out / "Home.md"
+    home_path.write_text("\n".join(home_lines), encoding="utf-8")
+
+    return {
+        "output_dir": str(out),
+        "notes_written": notes_written,
+        "home_path": str(home_path),
+        "canvas_path": str(canvas_path),
+        "health_score": health["score"],
+    }

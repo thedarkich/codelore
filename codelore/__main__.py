@@ -547,6 +547,45 @@ def _cmd_wrap(args: argparse.Namespace) -> int:
     return int(proc.returncode)
 
 
+def _cmd_review(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .review import review_changes
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    rep = review_changes(ws, base_ref=args.base or "", strict=args.strict)
+    text = json.dumps(rep, indent=2, ensure_ascii=False) if args.json else str(rep["markdown"])
+    if args.output:
+        Path(args.output).write_text(text, encoding="utf-8")
+        print(f"[review] wrote {args.output} (verdict={rep['verdict']}, findings={len(rep['findings'])})")
+    else:
+        print(text)
+    return 0 if rep["ok"] else 1
+
+
+def _cmd_export_obsidian(args: argparse.Namespace) -> int:
+    from .integrations import export_obsidian_vault
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    out_dir = args.output or str(ws / ".codelore_obsidian_vault")
+    res = export_obsidian_vault(ws, out_dir)
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        print(f"[obsidian] exported {res['notes_written']} notes + Architecture.canvas -> {res['output_dir']}")
+        print(f"[obsidian] open that folder in Obsidian Desktop (start at Home.md)")
+    return 0
+
+
+def _cmd_install_ci(args: argparse.Namespace) -> int:
+    from .integrations import install_github_pr_workflow
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    path = install_github_pr_workflow(ws, overwrite=args.force)
+    print(f"[ci] wrote GitHub PR workflow -> {path}")
+    return 0
+
+
 def _add_config_flag(sp: argparse.ArgumentParser) -> None:
     sp.add_argument(
         "--config",
@@ -729,6 +768,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--no-redact", action="store_true", help="Disable automatic secret redaction")
     sp.add_argument("command", nargs=argparse.REMAINDER, help="External CLI command after --")
     sp.set_defaults(fn=_cmd_wrap)
+
+    sp = sub.add_parser("review", help="Deterministic zero-LLM pre-PR code review over git diff")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("--base", default="", help="Git base ref to diff against (default: working tree + staged)")
+    sp.add_argument("--strict", action="store_true", help="Exit 1 on warning-level findings as well as critical")
+    sp.add_argument("-o", "--output", default=None, help="Write review Markdown/JSON to file")
+    sp.add_argument("--json", action="store_true", help="Output structured JSON")
+    sp.set_defaults(fn=_cmd_review)
+
+    sp = sub.add_parser("export-obsidian", help="Export repo as a native Obsidian Vault (.md + YAML + .canvas)")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("-o", "--output", default=None, help="Target vault directory (default: .codelore_obsidian_vault)")
+    sp.add_argument("--json", action="store_true", help="Output structured JSON")
+    sp.set_defaults(fn=_cmd_export_obsidian)
+
+    sp = sub.add_parser("install-ci", help="Write .github/workflows/codelore-pr.yml PR review & secret gate")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("--force", action="store_true", help="Overwrite existing workflow file")
+    sp.set_defaults(fn=_cmd_install_ci)
 
     sp = sub.add_parser("ui", help="Launch zero-dep local Observatory web UI (graph, search, impact, MCP)")
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")

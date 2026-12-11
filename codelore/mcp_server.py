@@ -23,9 +23,10 @@ from typing import Any, TextIO
 
 from . import __version__
 from .diagnostics import architecture_health, build_deep_wiki, git_history_analysis, trace_flow
-from .integrations import generate_pr_report
+from .integrations import export_obsidian_vault, generate_pr_report
 from .pack import pack_workspace
 from .patch import FilePatch, Hunk, apply_patch, parse_patch
+from .review import review_changes
 from .router import CodeloreRouter
 from .symbol_index import SymbolIndex
 
@@ -409,6 +410,52 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "codelore_review",
+        "description": (
+            "Deterministic zero-LLM pre-PR code review over git diff: detects newly added secrets, "
+            "missing CodeScene temporal co-change partners, modified public API symbols with untouched "
+            "callers, untested high-blast edits, circular deps, and suggested human reviewers."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "base_ref": {
+                    "type": "string",
+                    "description": "Optional git base ref (default: working tree + staged diff).",
+                    "default": "",
+                },
+                "strict": {
+                    "type": "boolean",
+                    "description": "If true, treat warning-level findings as BLOCK verdict.",
+                    "default": False,
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["json", "markdown"],
+                    "description": "Output structured JSON (default) or Markdown review comment.",
+                    "default": "json",
+                },
+            },
+        },
+    },
+    {
+        "name": "codelore_export_obsidian",
+        "description": (
+            "Export the entire repository as a native Obsidian Vault folder (.md file notes with "
+            "YAML properties, [[wikilinks]], Lore Notes, Home.md MOC, and Architecture.canvas JSON Canvas 1.0)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "output_dir": {
+                    "type": "string",
+                    "description": "Target directory inside workspace (default '.codelore_obsidian_vault').",
+                    "default": ".codelore_obsidian_vault",
+                },
+            },
+        },
+    },
 ]
 
 
@@ -746,6 +793,24 @@ class MCPServer:
             return json.dumps(rep, indent=2, ensure_ascii=False)
         return str(rep["markdown"])
 
+    def _tool_review(self, args: dict[str, Any]) -> str:
+        base_ref = str(args.get("base_ref") or "").strip()
+        strict = bool(args.get("strict", False))
+        rep = review_changes(self.workspace, base_ref=base_ref, strict=strict)
+        if str(args.get("format") or "json").lower() == "markdown":
+            return str(rep["markdown"])
+        return json.dumps(rep, indent=2, ensure_ascii=False)
+
+    def _tool_export_obsidian(self, args: dict[str, Any]) -> str:
+        raw_out = str(args.get("output_dir") or ".codelore_obsidian_vault").strip()
+        target = (self.workspace / raw_out).resolve()
+        try:
+            target.relative_to(self.workspace)
+        except ValueError as exc:
+            raise ValueError(f"output_dir must stay inside workspace: {raw_out}") from exc
+        res = export_obsidian_vault(self.workspace, target)
+        return json.dumps(res, indent=2, ensure_ascii=False)
+
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Dispatch one MCP tools/call invocation."""
         handlers = {
@@ -764,6 +829,8 @@ class MCPServer:
             "codelore_wiki": self._tool_wiki,
             "codelore_coupling": self._tool_coupling,
             "codelore_pr_report": self._tool_pr_report,
+            "codelore_review": self._tool_review,
+            "codelore_export_obsidian": self._tool_export_obsidian,
         }
         handler = handlers.get(name)
         if handler is None:
