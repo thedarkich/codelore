@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-12
+
+### Added
+
+- **Deterministic Zero-LLM Pre-PR Code Reviewer (`codelore/review.py`, `codelore review`, MCP #16 `codelore_review`, `PR Review` tab)** —
+  inspects unified `git diff` hunks in milliseconds with zero LLM calls:
+  - Flags **newly added secrets** on exact `+` diff lines.
+  - Flags **missing CodeScene temporal co-change partners** (*"you edited `billing.py` without `receipt.py`"*).
+  - Flags **modified public API symbols with untouched cross-file callers** and **high-impact production edits missing test updates**.
+  - Suggests **human reviewers** from git ownership history, computes diff size (`XS`–`XL`) & verdict (`APPROVE` / `REVIEW_CAREFULLY` / `BLOCK`), and emits copy-ready GitHub PR Review Markdown.
+- **Native Obsidian Vault Exporter (`codelore export-obsidian`, MCP #17 `codelore_export_obsidian`, 1-click UI button)** —
+  exports any repository into a genuine Obsidian Desktop Vault folder (`Home.md` Map of Content, `Architecture.canvas` JSON Canvas 1.0, and per-file `.md` notes with full YAML frontmatter, AST symbols, `[[wikilinks]]`, backlinks, and saved Lore Notes).
+- **Obsidian Bases Property Database (`Bases` ribbon tab + `/api/bases`)** —
+  sortable, filterable database table across every file (`Tier`, `Lines`, `Symbols`, `Backlinks`, `Hotspot Risk`, `Bus Factor`, `Lore Note`) with 7 saved views (`All`, `Hotspots`, `Entrypoints`, `Bus=1 Silos`, `Orphans`, `Bookmarked`, `With Notes`), bulk checkbox actions (`Pack Selected`, `Add to Canvas`), and 1-click CSV export.
+- **Spatial Canvas v2 (`lv-canvas`)** —
+  upgraded the JSON Canvas 1.0 whiteboard with **Group frames (`+ Group`)**, interactive **Link Mode** (click source -> target to draw Bezier edges, click edge to delete), subtle **hairline accent color cycling** (`color` 1–5 spec), **card resize grips**, and **auto-save debounce**.
+- **Self-Dogfooding CI & VS Code Extension v2.5 (`codelore install-ci`, `.github/workflows/codelore-pr.yml`, `vscode-extension/`)** —
+  added `codelore install-ci`, wired `codelore-pr.yml` into `codelore` itself, and added `codelore: Run Pre-PR Self-Review` and `codelore: Export Native Obsidian Vault` commands to the zero-npm VS Code extension.
+
 ## [2.4.0] - 2026-12-12
 
 ### Added
