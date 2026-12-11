@@ -6,17 +6,19 @@ standard library :mod:`http.server` -- zero Node, zero npm, zero external CDN,
 
 Endpoints (JSON API + self-contained single-page HTML):
     GET  /              Observatory SPA (HTML/CSS/JS, offline-capable)
-    GET  /api/overview  Workspace stats, PageRank/layered/hotspot graph nodes & edges
-    GET  /api/health    Architecture health score, cycles, hotspots, orphans, secrets, wiki
+    GET  /api/overview  Workspace stats, PageRank/layered/hotspot/coupling graph
+    GET  /api/wiki      Deterministic multi-page living DeepWiki & reading path
+    GET  /api/ask       Instant zero-LLM grounded Q&A with BM25F + symbol + cAST citations
+    GET  /api/health    Architecture health, cycles, hotspots, temporal coupling & silos
     GET  /api/trace     Shortest execution/import path or downstream call tree
     GET  /api/search    Live inverted BM25F + PageRank search + cAST previews
     GET  /api/file      AST skeleton, cAST chunks, dependencies, blast radius
     GET  /api/symbols   Cross-file SymbolIndex search + callers
     GET  /api/impact    Multi-hop blast-radius impact analysis
-    GET  /api/pack      Query-focused, token-budgeted context pack with secret redaction
+    GET  /api/pack      Query-focused or custom-file context pack with secret redaction
     GET  /api/diff      Git working-tree diff impact (when in a git repo)
     POST /api/rescan    Incremental AST rescan
-    POST /api/mcp/call  Invoke any of the 12 MCP tools live against workspace
+    POST /api/mcp/call  Invoke any of the 14 MCP tools live against workspace
     POST /api/setup     Generate or write .mcp.json / .cursor/mcp.json
 """
 from __future__ import annotations
@@ -33,7 +35,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
-from .diagnostics import architecture_health, trace_flow
+from .diagnostics import architecture_health, build_deep_wiki, redact_secrets, trace_flow
 from .mcp_server import TOOLS_SPEC, MCPServer
 from .pack import pack_workspace
 from .router import CodeloreRouter, _is_test_path
@@ -215,11 +217,80 @@ class ObservatoryState:
                     "orphans": health_rep["summary"]["orphans"],
                     "secrets": health_rep["summary"]["secrets"],
                     "layers": health_rep["summary"]["layers"],
+                    "hidden_couplings": health_rep["summary"].get("hidden_couplings", 0),
                 },
                 "languages": dict(sorted(lang_counts.items(), key=lambda kv: (-kv[1], kv[0]))),
                 "mcp_tools": [{"name": t["name"], "description": t["description"]} for t in TOOLS_SPEC],
+                "temporal_coupling": health_rep.get("temporal_coupling", []),
                 "nodes": nodes,
                 "edges": edges,
+            }
+
+    def wiki(self) -> dict[str, Any]:
+        with self._lock:
+            skels = self.router.ast.all_skeletons()
+            import_graph, _, combined, idx = self._combined_graph(skels)
+            pr = self.router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(combined.values()) else {}
+            hl = self.health()
+            return build_deep_wiki(self.workspace, skels, import_graph, idx, pagerank=pr, health=hl)
+
+    def ask(self, query: str) -> dict[str, Any]:
+        """Instant zero-LLM grounded answer combining BM25F, SymbolIndex & cAST chunks."""
+        with self._lock:
+            q = query.strip()
+            if not q:
+                raise ValueError("q is required")
+            sr = self.search(q, top_k=6)
+            skels = self.router.ast.all_skeletons()
+            idx = SymbolIndex.from_skeletons(skels)
+            graph = self.router._build_import_graph(skels)
+
+            # Match relevant symbols across query tokens
+            matched_syms: list[dict[str, Any]] = []
+            seen_sym: set[tuple[str, str]] = set()
+            for tok in [q, *sr.get("tokens", [])[:5]]:
+                if len(tok) < 3:
+                    continue
+                for d in idx.find_symbol(tok, exact=False, limit=4):
+                    key = (d.path, d.qualname)
+                    if key in seen_sym or d.kind in ("variable", "key", "field"):
+                        continue
+                    seen_sym.add(key)
+                    matched_syms.append(
+                        {
+                            "name": d.qualname,
+                            "kind": d.kind,
+                            "path": d.path,
+                            "lineno": d.lineno,
+                            "signature": d.signature[:90],
+                            "doc": d.doc[:140],
+                            "callers": len(idx.find_callers(d.name, limit=30)),
+                        }
+                    )
+                    if len(matched_syms) >= 8:
+                        break
+                if len(matched_syms) >= 8:
+                    break
+
+            top_results = sr.get("results", [])
+            summary_bullets: list[str] = []
+            for r in top_results[:4]:
+                doc = r.get("summary") or r.get("doc") or f"{r['language']} module"
+                deps = SymbolIndex.file_dependencies(r["path"], graph)
+                dep_note = (
+                    f" (used by {len(deps['imported_by'])} file(s))"
+                    if deps["imported_by"]
+                    else ""
+                )
+                summary_bullets.append(f"{r['path']}{dep_note}: {doc}")
+
+            return {
+                "query": q,
+                "latency_ms": sr["latency_ms"],
+                "ranking_mode": sr["ranking_mode"],
+                "summary_bullets": summary_bullets,
+                "matched_symbols": matched_syms,
+                "results": top_results,
             }
 
     def trace(self, source: str, target: str = "", depth: int = 5) -> dict[str, Any]:
@@ -370,8 +441,52 @@ class ObservatoryState:
         fmt: str = "xml",
         top: int = 8,
         redact: bool = True,
+        files: list[str] | None = None,
     ) -> dict[str, Any]:
         with self._lock:
+            if files:
+                skels = self.router.ast.all_skeletons()
+                selected = [f.strip().replace("\\", "/") for f in files if f.strip().replace("\\", "/") in skels]
+                budget_chars = max(1200, max(500, min(64_000, budget)) * 4)
+                total_chars = sum(int(skels[p].get("size") or 0) for p in skels)
+                per_file = max(1200, budget_chars // max(1, len(selected)))
+                redacted_total = 0
+                parts: list[str] = [
+                    f'<codelore_pack workspace="{self.workspace.name}" files="{len(selected)}/{len(skels)}" mode="custom">'
+                    if fmt == "xml"
+                    else f"# Codelore Custom Pack ({self.workspace.name})\n"
+                ]
+                included: list[str] = []
+                for rel in selected:
+                    p = self.workspace / rel
+                    try:
+                        raw = p.read_text(encoding="utf-8", errors="replace").lstrip("\ufeff")
+                    except OSError:
+                        continue
+                    excerpt = raw if len(raw) <= per_file else raw[:per_file] + "\n# ... truncated ..."
+                    if redact:
+                        excerpt, n_red = redact_secrets(excerpt)
+                        redacted_total += n_red
+                    lang = str(skels[rel].get("language") or "python")
+                    included.append(rel)
+                    if fmt == "xml":
+                        parts.append(f'<file path="{rel}" language="{lang}">\n<source>\n{excerpt}\n</source>\n</file>')
+                    else:
+                        parts.append(f"## `{rel}`\n```{lang}\n{excerpt}\n```\n")
+                if fmt == "xml":
+                    parts.append("</codelore_pack>")
+                content = "\n".join(parts)
+                return {
+                    "format": fmt,
+                    "query": query or "(custom selection)",
+                    "files_included": included,
+                    "total_workspace_files": len(skels),
+                    "estimated_tokens": max(1, len(content) // 4),
+                    "workspace_tokens": max(1, total_chars // 4),
+                    "compression_ratio": round(total_chars / max(len(content), 1), 2),
+                    "secrets_redacted": redacted_total,
+                    "content": content,
+                }
             res = pack_workspace(
                 self.workspace,
                 query=query,
@@ -509,6 +624,12 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                 if route == "/api/overview":
                     self._send_json(state.overview())
                     return
+                if route == "/api/wiki":
+                    self._send_json(state.wiki())
+                    return
+                if route == "/api/ask":
+                    self._send_json(state.ask(_param("q")))
+                    return
                 if route == "/api/health":
                     refresh = _param("refresh", "0") in ("1", "true", "yes")
                     self._send_json(state.health(refresh=refresh))
@@ -537,7 +658,18 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                     top = int(_param("top", "8") or 8)
                     fmt = _param("format", "xml") or "xml"
                     redact = _param("redact", "1") not in ("0", "false", "no")
-                    self._send_json(state.pack(_param("q"), budget=budget, fmt=fmt, top=top, redact=redact))
+                    raw_files = _param("files", "")
+                    file_list = [x for x in raw_files.split(",") if x.strip()] if raw_files else None
+                    self._send_json(
+                        state.pack(
+                            _param("q"),
+                            budget=budget,
+                            fmt=fmt,
+                            top=top,
+                            redact=redact,
+                            files=file_list,
+                        )
+                    )
                     return
                 if route == "/api/diff":
                     self._send_json(state.diff_context())

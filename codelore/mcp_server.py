@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from . import __version__
-from .diagnostics import architecture_health, trace_flow
+from .diagnostics import architecture_health, build_deep_wiki, git_history_analysis, trace_flow
 from .pack import pack_workspace
 from .patch import FilePatch, Hunk, apply_patch, parse_patch
 from .router import CodeloreRouter
@@ -348,6 +348,43 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             "required": ["source"],
         },
     },
+    {
+        "name": "codelore_wiki",
+        "description": (
+            "Generate a deterministic, zero-LLM multi-page DeepWiki for the workspace: "
+            "guided 'Start Here' reading path, module cluster pages, top public APIs, "
+            "and a Mermaid architecture diagram."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "format": {
+                    "type": "string",
+                    "enum": ["json", "markdown"],
+                    "description": "Output structured JSON wiki (default) or Markdown brief.",
+                    "default": "json",
+                },
+            },
+        },
+    },
+    {
+        "name": "codelore_coupling",
+        "description": (
+            "CodeScene-style behavioral git analysis: detect hidden temporal coupling "
+            "(files that change together in git commits without static imports) and "
+            "bus-factor knowledge silos (single-author ownership hotspots)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "max_commits": {
+                    "type": "integer",
+                    "description": "Number of recent git commits to analyze (default 200).",
+                    "default": 200,
+                },
+            },
+        },
+    },
 ]
 
 
@@ -646,6 +683,38 @@ class MCPServer:
         report = trace_flow(graph, idx, source, target=target, max_depth=max_depth)
         return json.dumps(report, indent=2, ensure_ascii=False)
 
+    def _tool_wiki(self, args: dict[str, Any]) -> str:
+        self._ensure_index()
+        skels = self.router.ast.all_skeletons()
+        graph = self.router._build_import_graph(skels)
+        idx = SymbolIndex.from_skeletons(skels)
+        ref_graph = idx.reference_graph()
+        pr = self.router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(graph.values()) else {}
+        hl = architecture_health(self.workspace, skels, graph, ref_graph=ref_graph, pagerank=pr)
+        wiki = build_deep_wiki(self.workspace, skels, graph, idx, pagerank=pr, health=hl)
+        if str(args.get("format") or "json").lower() == "markdown":
+            return str(wiki["markdown"])
+        return json.dumps(wiki, indent=2, ensure_ascii=False)
+
+    def _tool_coupling(self, args: dict[str, Any]) -> str:
+        self._ensure_index()
+        skels = self.router.ast.all_skeletons()
+        graph = self.router._build_import_graph(skels)
+        idx = SymbolIndex.from_skeletons(skels)
+        static_edges = {(s, d) for s, ds in graph.items() for d in ds if s != d}
+        for s, ds in idx.reference_graph().items():
+            for d in ds:
+                if s != d:
+                    static_edges.add((s, d))
+        max_commits = max(10, min(1000, int(args.get("max_commits", 200))))
+        report = git_history_analysis(
+            self.workspace,
+            max_commits=max_commits,
+            valid_files=set(skels),
+            static_edges=static_edges,
+        )
+        return json.dumps(report, indent=2, ensure_ascii=False)
+
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Dispatch one MCP tools/call invocation."""
         handlers = {
@@ -661,6 +730,8 @@ class MCPServer:
             "codelore_diff_context": self._tool_diff_context,
             "codelore_health": self._tool_health,
             "codelore_trace": self._tool_trace,
+            "codelore_wiki": self._tool_wiki,
+            "codelore_coupling": self._tool_coupling,
         }
         handler = handlers.get(name)
         if handler is None:

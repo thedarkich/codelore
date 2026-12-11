@@ -3,13 +3,15 @@
 Hybrid Routing via Semantic Compression and AST Sidecars.
 """
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 from .ast_engine import ASTEngine
 from .diagnostics import (
     architecture_health,
     build_architecture_brief,
+    build_deep_wiki,
     find_cycles,
+    git_history_analysis,
     redact_secrets,
     trace_flow,
 )
@@ -47,8 +49,10 @@ __all__ = [
     "apply_patch",
     "architecture_health",
     "build_architecture_brief",
+    "build_deep_wiki",
     "create_ui_server",
     "find_cycles",
+    "git_history_analysis",
     "pack_workspace",
     "parse_patch",
     "redact_secrets",

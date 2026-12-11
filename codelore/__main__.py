@@ -11,6 +11,8 @@ Subcommands:
     impact        - compute multi-hop blast-radius impact for a file or symbol
     health        - architecture health score, circular deps, hotspots, secret scan
     trace         - trace call/import execution paths between files or symbols
+    wiki          - generate a zero-LLM living DeepWiki & guided onboarding guide
+    coupling      - detect hidden git temporal coupling & bus-factor knowledge silos
     pack          - build a query-focused, token-budgeted context pack
     mcp           - start the zero-dep MCP stdio server (Claude Code / Cursor / Codex)
     ui            - launch the zero-dep local Observatory web UI (graph, search, pack, MCP)
@@ -382,6 +384,67 @@ def _cmd_trace(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_wiki(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .diagnostics import architecture_health, build_deep_wiki
+    from .router import CodeloreRouter
+    from .symbol_index import SymbolIndex
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    router = CodeloreRouter(ws, enable_embeddings=False)
+    if args.rescan or not router.ast.all_skeletons():
+        router.ast.scan()
+    skels = router.ast.all_skeletons()
+    graph = router._build_import_graph(skels)
+    idx = SymbolIndex.from_skeletons(skels)
+    pr = router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(graph.values()) else {}
+    hl = architecture_health(ws, skels, graph, ref_graph=idx.reference_graph(), pagerank=pr)
+    wiki = build_deep_wiki(ws, skels, graph, idx, pagerank=pr, health=hl)
+    text = json.dumps(wiki, indent=2, ensure_ascii=False) if args.json else str(wiki["markdown"])
+    if args.output:
+        Path(args.output).write_text(text, encoding="utf-8")
+        print(f"[wiki] wrote {args.output} ({len(wiki['pages'])} cluster page(s))")
+    else:
+        print(text)
+    return 0
+
+
+def _cmd_coupling(args: argparse.Namespace) -> int:
+    from .diagnostics import git_history_analysis
+    from .router import CodeloreRouter
+    from .symbol_index import SymbolIndex
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    router = CodeloreRouter(ws, enable_embeddings=False)
+    if args.rescan or not router.ast.all_skeletons():
+        router.ast.scan()
+    skels = router.ast.all_skeletons()
+    graph = router._build_import_graph(skels)
+    idx = SymbolIndex.from_skeletons(skels)
+    static_edges = {(s, d) for s, ds in graph.items() for d in ds if s != d}
+    for s, ds in idx.reference_graph().items():
+        for d in ds:
+            if s != d:
+                static_edges.add((s, d))
+    rep = git_history_analysis(
+        ws, max_commits=args.commits, valid_files=set(skels), static_edges=static_edges
+    )
+    if args.json:
+        print(json.dumps(rep, indent=2, ensure_ascii=False))
+        return 0
+    print(f"Commits analyzed    : {rep['commits_analyzed']}")
+    print(f"Temporal couplings  : {len(rep['temporal_coupling'])}")
+    for c in rep["temporal_coupling"][:12]:
+        tag = "HIDDEN" if c["hidden"] else "static"
+        print(f"  - {c['file_a']} <-> {c['file_b']}  ({c['coupling_pct']}%, {c['co_commits']} commits) [{tag}]")
+    if rep["knowledge_silos"]:
+        print("\nBus-factor knowledge silos:")
+        for s in rep["knowledge_silos"][:10]:
+            print(f"  - {s['path']}  {s['primary_author']} ({s['ownership_pct']}%, {s['commits']} commits)")
+    return 0
+
+
 def _cmd_setup(args: argparse.Namespace) -> int:
     """Print or write zero-friction MCP config for popular AI coding clients."""
     from pathlib import Path
@@ -560,6 +623,20 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--mermaid", action="store_true", help="Print Mermaid flowchart only")
     sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
     sp.set_defaults(fn=_cmd_trace)
+
+    sp = sub.add_parser("wiki", help="Generate zero-LLM DeepWiki architecture guide & onboarding path")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("-o", "--output", default=None, help="Write wiki output to file")
+    sp.add_argument("--rescan", action="store_true", help="Refresh AST index first")
+    sp.add_argument("--json", action="store_true", help="Output structured JSON wiki")
+    sp.set_defaults(fn=_cmd_wiki)
+
+    sp = sub.add_parser("coupling", help="Detect hidden git temporal coupling & bus-factor knowledge silos")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("--commits", type=int, default=200, help="Recent git commits to analyze (default: 200)")
+    sp.add_argument("--rescan", action="store_true", help="Refresh AST index first")
+    sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    sp.set_defaults(fn=_cmd_coupling)
 
     sp = sub.add_parser("setup", help="Generate or write MCP config for Claude Code, Cursor, Codex, etc.")
     sp.add_argument(

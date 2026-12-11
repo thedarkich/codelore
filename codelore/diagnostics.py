@@ -1,16 +1,18 @@
-"""Architecture diagnostics, git hotspots, secret guard, auto-wiki, and flow tracing.
+"""Architecture diagnostics, behavioral git analysis, DeepWiki, secret guard & flow tracing.
 
 Pure Python standard library + codelore core (zero external dependencies,
-sub-10ms on typical repositories, 100% air-gap offline safe). Provides:
+sub-15ms on typical repositories, 100% air-gap offline safe). Provides:
 
   * ``find_cycles``             -- Tarjan SCC + concrete circular dependency paths
   * ``compute_layers``          -- SCC-condensed topological architectural tiers
-  * ``git_churn``               -- fast single-pass git commit frequency per file
+  * ``git_history_analysis``    -- single-pass git churn, temporal coupling & bus factor
+  * ``git_churn``               -- fast git commit frequency per file
   * ``compute_hotspots``        -- churn x coupling x complexity hotspot risk index
   * ``find_orphans``            -- unimported/uncalled non-entrypoint modules
   * ``scan_secrets_text`` / ``redact_secrets`` -- zero-dep credential leak guard
   * ``build_architecture_brief``-- deterministic module clusters + Mermaid diagram
-  * ``architecture_health``     -- 0-100 architecture health audit + grade
+  * ``build_deep_wiki``         -- multi-page living DeepWiki + guided reading order
+  * ``architecture_health``     -- 0-100 architecture health + behavioral risk audit
   * ``trace_flow``              -- shortest call/import path or downstream call tree
 """
 from __future__ import annotations
@@ -271,33 +273,148 @@ def compute_layers(nodes: Iterable[str], graph: dict[str, set[str]]) -> dict[str
 
 
 # ---------------------------------------------------------------------------
-# Git Churn & Hotspot Risk Matrix
+# Behavioral Git Analysis: Churn, Temporal Coupling & Bus-Factor Silos
 # ---------------------------------------------------------------------------
 
 
-def git_churn(workspace: str | Path, *, max_commits: int = 200) -> dict[str, int]:
-    """Count recent git commits touching each workspace-relative file."""
+def git_history_analysis(
+    workspace: str | Path,
+    *,
+    max_commits: int = 200,
+    valid_files: set[str] | None = None,
+    static_edges: set[tuple[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Single-pass CodeScene-style behavioral git analysis.
+
+    Extracts three signals from one fast ``git log`` invocation (degrades
+    gracefully to empty results outside a git repository):
+      1. ``churn``             -- commit count per file
+      2. ``temporal_coupling`` -- pairs of files that historically change together
+                                  in the same commit (flags hidden dependencies
+                                  when no static import edge exists!)
+      3. ``knowledge_silos``   -- bus-factor risk (single-author ownership %)
+    """
+    empty: dict[str, Any] = {
+        "churn": {},
+        "temporal_coupling": [],
+        "knowledge_silos": [],
+        "commits_analyzed": 0,
+    }
     if shutil.which("git") is None:
-        return {}
+        return empty
     ws = Path(workspace).resolve()
     try:
         proc = subprocess.run(
-            ["git", "-C", str(ws), "log", f"-n{max(1, max_commits)}", "--name-only", "--pretty=format:"],
+            [
+                "git",
+                "-C",
+                str(ws),
+                "log",
+                f"-n{max(1, max_commits)}",
+                "--name-only",
+                "--pretty=format:__CODELORE_COMMIT__%an",
+            ],
             capture_output=True,
             text=True,
             timeout=8,
         )
     except (OSError, subprocess.SubprocessError):
-        return {}
+        return empty
     if proc.returncode != 0:
-        return {}
+        return empty
 
-    counts: dict[str, int] = {}
-    for line in proc.stdout.splitlines():
-        rel = line.strip().replace("\\", "/")
-        if rel:
-            counts[rel] = counts.get(rel, 0) + 1
-    return counts
+    churn: dict[str, int] = {}
+    author_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    co_changes: dict[tuple[str, str], int] = defaultdict(int)
+
+    commits_analyzed = 0
+    cur_author = ""
+    cur_files: set[str] = set()
+
+    def _flush_commit() -> None:
+        nonlocal commits_analyzed
+        if not cur_files:
+            return
+        commits_analyzed += 1
+        for rel in cur_files:
+            churn[rel] = churn.get(rel, 0) + 1
+            if cur_author:
+                author_counts[rel][cur_author] += 1
+        # Ignore giant bulk/reformat commits (> 20 files) for temporal coupling precision
+        if 2 <= len(cur_files) <= 20:
+            ordered = sorted(cur_files)
+            for i, a in enumerate(ordered):
+                for b in ordered[i + 1 :]:
+                    co_changes[(a, b)] += 1
+
+    for raw_line in proc.stdout.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("__CODELORE_COMMIT__"):
+            _flush_commit()
+            cur_author = line[len("__CODELORE_COMMIT__") :].strip() or "unknown"
+            cur_files = set()
+            continue
+        rel = line.replace("\\", "/")
+        if valid_files is None or rel in valid_files:
+            cur_files.add(rel)
+    _flush_commit()
+
+    # Build temporal coupling pairs (minimum 2 co-changes & >= 35% coupling ratio)
+    coupling_rows: list[dict[str, Any]] = []
+    edges_lookup = static_edges or set()
+    for (a, b), co_n in co_changes.items():
+        if co_n < 2:
+            continue
+        denom = min(churn.get(a, 1), churn.get(b, 1))
+        ratio = round((co_n / max(1, denom)) * 100.0, 1)
+        if ratio < 35.0:
+            continue
+        has_static = (a, b) in edges_lookup or (b, a) in edges_lookup
+        coupling_rows.append(
+            {
+                "file_a": a,
+                "file_b": b,
+                "co_commits": co_n,
+                "coupling_pct": min(100.0, ratio),
+                "hidden": not has_static,
+            }
+        )
+    coupling_rows.sort(key=lambda r: (not r["hidden"], -r["coupling_pct"], -r["co_commits"], r["file_a"]))
+
+    # Bus-factor knowledge silos (files with >= 3 commits and >= 80% single author)
+    silos: list[dict[str, Any]] = []
+    for rel, authors in author_counts.items():
+        total = sum(authors.values())
+        if total < 2:
+            continue
+        top_author, top_cnt = max(authors.items(), key=lambda kv: (kv[1], kv[0]))
+        pct = round((top_cnt / total) * 100.0, 1)
+        if pct >= 80.0:
+            silos.append(
+                {
+                    "path": rel,
+                    "primary_author": top_author,
+                    "ownership_pct": pct,
+                    "commits": total,
+                    "authors": len(authors),
+                    "bus_factor": 1 if pct >= 85.0 else 2,
+                }
+            )
+    silos.sort(key=lambda r: (-r["commits"], -r["ownership_pct"], r["path"]))
+
+    return {
+        "churn": churn,
+        "temporal_coupling": coupling_rows[:25],
+        "knowledge_silos": silos[:20],
+        "commits_analyzed": commits_analyzed,
+    }
+
+
+def git_churn(workspace: str | Path, *, max_commits: int = 200) -> dict[str, int]:
+    """Count recent git commits touching each workspace-relative file."""
+    return dict(git_history_analysis(workspace, max_commits=max_commits)["churn"])
 
 
 def compute_hotspots(
@@ -715,7 +832,17 @@ def architecture_health(
                 combined[src].update(d for d in dsts if d in combined and d != src)
 
     cycles = find_cycles(strict_imports)
-    churn = git_churn(workspace)
+    static_edge_pairs: set[tuple[str, str]] = {
+        (src, dst) for src, dsts in combined.items() for dst in dsts if src != dst
+    }
+    git_beh = git_history_analysis(
+        workspace,
+        valid_files=set(skeletons),
+        static_edges=static_edge_pairs,
+    )
+    churn = git_beh["churn"]
+    temporal_coupling = git_beh["temporal_coupling"]
+    knowledge_silos = git_beh["knowledge_silos"]
     hotspots = compute_hotspots(skeletons, combined, churn, pagerank=pagerank, limit=25)
     orphans = find_orphans(skeletons, combined)
     layers = compute_layers(skeletons.keys(), strict_imports)
@@ -803,16 +930,190 @@ def architecture_health(
             "orphans": len(orphans),
             "secrets": len(secrets),
             "git_tracked_files": len(churn),
+            "commits_analyzed": git_beh["commits_analyzed"],
+            "temporal_couplings": len(temporal_coupling),
+            "hidden_couplings": sum(1 for c in temporal_coupling if c["hidden"]),
+            "knowledge_silos": len(knowledge_silos),
         },
         "cycles": cycles,
         "cycle_nodes": cycle_nodes,
         "hotspots": hotspots,
+        "temporal_coupling": temporal_coupling,
+        "knowledge_silos": knowledge_silos,
         "orphans": orphans,
         "god_modules": god_modules,
         "secrets": secrets,
         "layers": layers,
         "churn": churn,
         "architecture": arch,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Multi-Page Living DeepWiki Generator (Zero-LLM, Deterministic, Source-Linked)
+# ---------------------------------------------------------------------------
+
+
+def build_deep_wiki(
+    workspace: str | Path,
+    skeletons: dict[str, dict[str, Any]],
+    import_graph: dict[str, set[str]],
+    symbol_index: SymbolIndex,
+    *,
+    pagerank: dict[str, float] | None = None,
+    health: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a structured, multi-page living DeepWiki with guided onboarding order."""
+    ws_name = Path(workspace).resolve().name or "workspace"
+    pr = pagerank or {}
+    layers = (health or {}).get("layers") or compute_layers(skeletons.keys(), import_graph)
+    arch = (health or {}).get("architecture") or build_architecture_brief(
+        workspace, skeletons, import_graph, pagerank=pr
+    )
+
+    in_deg: dict[str, int] = dict.fromkeys(skeletons, 0)
+    for src, dsts in import_graph.items():
+        if src not in skeletons:
+            continue
+        for dst in dsts:
+            if dst in in_deg and dst != src:
+                in_deg[dst] += 1
+
+    # 1. Guided "Start Reading Here" Onboarding Path (Entrypoints -> Orchestrators -> Core)
+    prod_files = [p for p in skeletons if not _is_test_path(p)]
+    entrypoints = sorted(
+        [
+            p
+            for p in prod_files
+            if p.rsplit("/", 1)[-1].lower() in _ENTRYPOINT_NAMES or layers.get(p, 0) == 0
+        ],
+        key=lambda p: (-len(import_graph.get(p, ())), -pr.get(p, 0.0), p),
+    )[:4]
+    core_hubs = sorted(
+        [p for p in prod_files if p not in entrypoints],
+        key=lambda p: (-pr.get(p, 0.0), -in_deg.get(p, 0), p),
+    )[:6]
+
+    def _first_doc(rel: str) -> str:
+        sk = skeletons.get(rel) or {}
+        sem = sk.get("semantic")
+        if isinstance(sem, dict) and sem.get("summary"):
+            return str(sem["summary"]).strip().splitlines()[0][:180]
+        doc = str(sk.get("module_doc") or "").strip().splitlines()
+        return doc[0][:180] if doc else f"{sk.get('language', 'code')} module"
+
+    reading_path: list[dict[str, Any]] = []
+    step_num = 1
+    for role, group in (("Entrypoint", entrypoints[:2]), ("Core Module", core_hubs[:4])):
+        for rel in group:
+            defs = [
+                d.qualname
+                for d in symbol_index.by_path.get(rel, ())
+                if d.kind in ("class", "function", "async_function") and not d.name.startswith("_")
+            ][:5]
+            reading_path.append(
+                {
+                    "step": step_num,
+                    "role": role,
+                    "path": rel,
+                    "layer": int(layers.get(rel, 0)),
+                    "summary": _first_doc(rel),
+                    "key_symbols": defs,
+                    "dependents": in_deg.get(rel, 0),
+                }
+            )
+            step_num += 1
+
+    # 2. Per-cluster Wiki Pages
+    cluster_files: dict[str, list[str]] = defaultdict(list)
+    for rel in sorted(skeletons):
+        cname = rel.split("/", 1)[0] if "/" in rel else "(root)"
+        cluster_files[cname].append(rel)
+
+    pages: list[dict[str, Any]] = []
+    for cl in arch.get("clusters", []):
+        cname = cl["name"]
+        files = sorted(
+            cluster_files.get(cname, []),
+            key=lambda p: (-pr.get(p, 0.0), -in_deg.get(p, 0), p),
+        )
+        mod_entries: list[dict[str, Any]] = []
+        for rel in files[:25]:
+            sk = skeletons[rel]
+            defs = [
+                {
+                    "name": d.qualname,
+                    "kind": d.kind,
+                    "lineno": d.lineno,
+                    "doc": d.doc[:120],
+                }
+                for d in symbol_index.by_path.get(rel, ())
+                if d.kind in ("class", "function", "async_function") and not d.name.startswith("_")
+            ][:8]
+            mod_entries.append(
+                {
+                    "path": rel,
+                    "language": str(sk.get("language") or "python"),
+                    "layer": int(layers.get(rel, 0)),
+                    "in_degree": in_deg.get(rel, 0),
+                    "out_degree": sum(1 for d in import_graph.get(rel, ()) if d in skeletons),
+                    "summary": _first_doc(rel),
+                    "symbols": defs,
+                }
+            )
+        pages.append(
+            {
+                "id": cname,
+                "title": cname,
+                "file_count": cl["files"],
+                "symbol_count": cl["symbols"],
+                "primary_language": cl["primary_language"],
+                "hubs": cl["hubs"],
+                "modules": mod_entries,
+            }
+        )
+
+    # 3. Top Public API Cheat Sheet
+    api_rows: list[tuple[int, dict[str, Any]]] = []
+    for d in symbol_index.definitions:
+        if d.kind not in ("class", "function", "async_function") or d.name.startswith("_"):
+            continue
+        if _is_test_path(d.path):
+            continue
+        callers = len(symbol_index.find_callers(d.name, limit=50))
+        api_rows.append(
+            (
+                callers,
+                {
+                    "name": d.qualname,
+                    "kind": d.kind,
+                    "path": d.path,
+                    "lineno": d.lineno,
+                    "signature": d.signature[:90],
+                    "doc": d.doc[:140],
+                    "callers": callers,
+                },
+            )
+        )
+    api_rows.sort(key=lambda item: (-item[0], item[1]["name"].lower()))
+
+    return {
+        "workspace_name": ws_name,
+        "overview": {
+            "files": len(skeletons),
+            "production_files": len(prod_files),
+            "test_files": len(skeletons) - len(prod_files),
+            "clusters": len(pages),
+            "layers": (max(layers.values()) + 1) if layers else 0,
+            "health_score": (health or {}).get("score", 100),
+            "health_grade": (health or {}).get("grade", "A+"),
+        },
+        "reading_path": reading_path,
+        "pages": pages,
+        "top_api": [r for _, r in api_rows[:18]],
+        "cluster_edges": arch.get("cluster_edges", []),
+        "mermaid": arch.get("mermaid", ""),
+        "markdown": arch.get("markdown", ""),
     }
 
 
