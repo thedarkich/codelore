@@ -1,20 +1,22 @@
 """Zero-dependency local web workbench (``codelore ui``).
 
 Serves an interactive Codebase Observatory over ``127.0.0.1`` using Python's
-standard library :mod:`http.server` — zero Node, zero npm, zero external CDN,
+standard library :mod:`http.server` -- zero Node, zero npm, zero external CDN,
 100% air-gap safe.
 
 Endpoints (JSON API + self-contained single-page HTML):
     GET  /              Observatory SPA (HTML/CSS/JS, offline-capable)
-    GET  /api/overview  Workspace stats, PageRank graph nodes/edges, file tree
+    GET  /api/overview  Workspace stats, PageRank/layered/hotspot graph nodes & edges
+    GET  /api/health    Architecture health score, cycles, hotspots, orphans, secrets, wiki
+    GET  /api/trace     Shortest execution/import path or downstream call tree
     GET  /api/search    Live inverted BM25F + PageRank search + cAST previews
     GET  /api/file      AST skeleton, cAST chunks, dependencies, blast radius
     GET  /api/symbols   Cross-file SymbolIndex search + callers
     GET  /api/impact    Multi-hop blast-radius impact analysis
-    GET  /api/pack      Query-focused, token-budgeted context pack
+    GET  /api/pack      Query-focused, token-budgeted context pack with secret redaction
     GET  /api/diff      Git working-tree diff impact (when in a git repo)
     POST /api/rescan    Incremental AST rescan
-    POST /api/mcp/call  Invoke any of the 10 MCP tools live against workspace
+    POST /api/mcp/call  Invoke any of the 12 MCP tools live against workspace
     POST /api/setup     Generate or write .mcp.json / .cursor/mcp.json
 """
 from __future__ import annotations
@@ -31,6 +33,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
+from .diagnostics import architecture_health, trace_flow
 from .mcp_server import TOOLS_SPEC, MCPServer
 from .pack import pack_workspace
 from .router import CodeloreRouter, _is_test_path
@@ -52,7 +55,20 @@ class ObservatoryState:
         self.mcp.router = self.router
         self._lock = threading.RLock()
         self._last_scan_ms = 0.0
+        self._health_cache: dict[str, Any] | None = None
         self.rescan(force=False)
+
+    def _combined_graph(
+        self, skels: dict[str, dict[str, Any]]
+    ) -> tuple[dict[str, set[str]], dict[str, set[str]], dict[str, set[str]], SymbolIndex]:
+        import_graph = self.router._build_import_graph(skels)
+        idx = SymbolIndex.from_skeletons(skels)
+        ref_graph = idx.reference_graph()
+        combined: dict[str, set[str]] = {p: set(import_graph.get(p, ())) for p in skels}
+        for src, dsts in ref_graph.items():
+            if src in combined:
+                combined[src].update(d for d in dsts if d in combined and d != src)
+        return import_graph, ref_graph, combined, idx
 
     def rescan(self, force: bool = False) -> dict[str, Any]:
         with self._lock:
@@ -60,6 +76,7 @@ class ObservatoryState:
             rep = self.router.ast.scan(force=force)
             self._last_scan_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             self.mcp._indexed = True
+            self._health_cache = None
             return {
                 "parsed": rep.parsed,
                 "cached": rep.cached,
@@ -68,24 +85,42 @@ class ObservatoryState:
                 "scan_ms": self._last_scan_ms,
             }
 
+    def health(self, *, refresh: bool = False) -> dict[str, Any]:
+        with self._lock:
+            if self._health_cache is not None and not refresh:
+                return self._health_cache
+            skels = self.router.ast.all_skeletons()
+            import_graph, ref_graph, combined, _ = self._combined_graph(skels)
+            pr = self.router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(combined.values()) else {}
+            report = architecture_health(
+                self.workspace,
+                skels,
+                import_graph,
+                ref_graph=ref_graph,
+                pagerank=pr,
+                include_secrets=True,
+            )
+            self._health_cache = report
+            return report
+
     def overview(self) -> dict[str, Any]:
         with self._lock:
             skels = self.router.ast.all_skeletons()
-            import_graph = self.router._build_import_graph(skels)
-            idx = SymbolIndex.from_skeletons(skels)
-            ref_graph = idx.reference_graph()
-
-            combined: dict[str, set[str]] = {p: set(import_graph.get(p, ())) for p in skels}
-            for src, dsts in ref_graph.items():
-                if src in combined:
-                    combined[src].update(d for d in dsts if d in combined and d != src)
-
+            import_graph, ref_graph, combined, _ = self._combined_graph(skels)
             pr = self.router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(combined.values()) else {}
+            health_rep = self.health()
+
             in_deg: dict[str, int] = dict.fromkeys(skels, 0)
             for outs in combined.values():
                 for dst in outs:
                     if dst in in_deg:
                         in_deg[dst] += 1
+
+            hotspot_map = {h["path"]: h for h in health_rep.get("hotspots", [])}
+            cycle_set = set(health_rep.get("cycle_nodes", []))
+            orphan_set = set(health_rep.get("orphans", []))
+            layers_map = health_rep.get("layers", {})
+            churn_map = health_rep.get("churn", {})
 
             lang_counts: dict[str, int] = {}
             total_symbols = 0
@@ -104,6 +139,7 @@ class ObservatoryState:
                 sym_count = n_cls + n_fn + n_m
                 total_symbols += sym_count
                 top_dir = rel.split("/", 1)[0] if "/" in rel else "."
+                hs = hotspot_map.get(rel) or {}
                 nodes.append(
                     {
                         "id": rel,
@@ -117,6 +153,12 @@ class ObservatoryState:
                         "pagerank": round(pr.get(rel, 0.0), 4),
                         "in_degree": in_deg.get(rel, 0),
                         "out_degree": len(combined.get(rel, ())),
+                        "layer": int(layers_map.get(rel, 0)),
+                        "churn": int(churn_map.get(rel, 0)),
+                        "hotspot_score": float(hs.get("score", 0.0)),
+                        "hotspot_risk": str(hs.get("risk", "low")),
+                        "in_cycle": rel in cycle_set,
+                        "is_orphan": rel in orphan_set,
                         "is_test": _is_test_path(rel),
                         "has_semantic": isinstance(skel.get("semantic"), dict),
                         "doc": str(skel.get("module_doc") or "")[:160],
@@ -125,15 +167,34 @@ class ObservatoryState:
 
             edges: list[dict[str, Any]] = []
             seen_edges: set[tuple[str, str]] = set()
+            cycle_edge_pairs: set[tuple[str, str]] = set()
+            for cyc in health_rep.get("cycles", []):
+                for a, b in zip(cyc, cyc[1:], strict=False):
+                    cycle_edge_pairs.add((a, b))
+
             for src, dsts in import_graph.items():
                 for dst in sorted(dsts):
                     if dst in skels and src != dst:
-                        edges.append({"source": src, "target": dst, "kind": "import"})
+                        edges.append(
+                            {
+                                "source": src,
+                                "target": dst,
+                                "kind": "import",
+                                "in_cycle": (src, dst) in cycle_edge_pairs,
+                            }
+                        )
                         seen_edges.add((src, dst))
             for src, dsts in ref_graph.items():
                 for dst in sorted(dsts):
                     if dst in skels and src != dst and (src, dst) not in seen_edges:
-                        edges.append({"source": src, "target": dst, "kind": "call"})
+                        edges.append(
+                            {
+                                "source": src,
+                                "target": dst,
+                                "kind": "call",
+                                "in_cycle": (src, dst) in cycle_edge_pairs,
+                            }
+                        )
                         seen_edges.add((src, dst))
 
             return {
@@ -148,12 +209,25 @@ class ObservatoryState:
                     "bytes": total_bytes,
                     "estimated_tokens": max(1, total_bytes // 4),
                     "scan_ms": self._last_scan_ms,
+                    "health_score": health_rep["score"],
+                    "health_grade": health_rep["grade"],
+                    "cycles": health_rep["summary"]["cycles"],
+                    "orphans": health_rep["summary"]["orphans"],
+                    "secrets": health_rep["summary"]["secrets"],
+                    "layers": health_rep["summary"]["layers"],
                 },
                 "languages": dict(sorted(lang_counts.items(), key=lambda kv: (-kv[1], kv[0]))),
                 "mcp_tools": [{"name": t["name"], "description": t["description"]} for t in TOOLS_SPEC],
                 "nodes": nodes,
                 "edges": edges,
             }
+
+    def trace(self, source: str, target: str = "", depth: int = 5) -> dict[str, Any]:
+        with self._lock:
+            skels = self.router.ast.all_skeletons()
+            graph = self.router._build_import_graph(skels)
+            idx = SymbolIndex.from_skeletons(skels)
+            return trace_flow(graph, idx, source, target=target or None, max_depth=depth)
 
     def search(self, query: str, top_k: int = 12) -> dict[str, Any]:
         with self._lock:
@@ -279,7 +353,14 @@ class ObservatoryState:
             idx = SymbolIndex.from_skeletons(skels)
             return idx.impact_analysis(target, graph, max_depth=max(1, min(5, depth)))
 
-    def pack(self, query: str = "", budget: int = 8000, fmt: str = "xml", top: int = 8) -> dict[str, Any]:
+    def pack(
+        self,
+        query: str = "",
+        budget: int = 8000,
+        fmt: str = "xml",
+        top: int = 8,
+        redact: bool = True,
+    ) -> dict[str, Any]:
         with self._lock:
             res = pack_workspace(
                 self.workspace,
@@ -288,6 +369,7 @@ class ObservatoryState:
                 max_files=max(1, min(25, top)),
                 fmt=fmt,
                 rescan=False,
+                redact=redact,
             )
             return {
                 "format": res.fmt,
@@ -297,6 +379,7 @@ class ObservatoryState:
                 "estimated_tokens": res.estimated_tokens,
                 "workspace_tokens": res.workspace_tokens,
                 "compression_ratio": round(res.compression_ratio, 2),
+                "secrets_redacted": res.secrets_redacted,
                 "content": res.content,
             }
 
@@ -370,7 +453,6 @@ class ObservatoryState:
 def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
     class ObservatoryHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
-            # Keep terminal output quiet unless debugging
             return
 
         def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
@@ -417,6 +499,14 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                 if route == "/api/overview":
                     self._send_json(state.overview())
                     return
+                if route == "/api/health":
+                    refresh = _param("refresh", "0") in ("1", "true", "yes")
+                    self._send_json(state.health(refresh=refresh))
+                    return
+                if route == "/api/trace":
+                    depth = max(1, min(8, int(_param("depth", "5") or 5)))
+                    self._send_json(state.trace(_param("source"), target=_param("target"), depth=depth))
+                    return
                 if route == "/api/search":
                     top_k = max(1, min(30, int(_param("top", "12") or 12)))
                     self._send_json(state.search(_param("q"), top_k=top_k))
@@ -436,7 +526,8 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                     budget = int(_param("budget", "8000") or 8000)
                     top = int(_param("top", "8") or 8)
                     fmt = _param("format", "xml") or "xml"
-                    self._send_json(state.pack(_param("q"), budget=budget, fmt=fmt, top=top))
+                    redact = _param("redact", "1") not in ("0", "false", "no")
+                    self._send_json(state.pack(_param("q"), budget=budget, fmt=fmt, top=top, redact=redact))
                     return
                 if route == "/api/diff":
                     self._send_json(state.diff_context())

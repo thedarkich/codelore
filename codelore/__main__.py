@@ -8,6 +8,9 @@ Subcommands:
     semantic-show - print cached semantic summary for one file
     find          - locate symbol definitions across all indexed languages
     callers       - find callers, subclasses, and imports of a symbol
+    impact        - compute multi-hop blast-radius impact for a file or symbol
+    health        - architecture health score, circular deps, hotspots, secret scan
+    trace         - trace call/import execution paths between files or symbols
     pack          - build a query-focused, token-budgeted context pack
     mcp           - start the zero-dep MCP stdio server (Claude Code / Cursor / Codex)
     ui            - launch the zero-dep local Observatory web UI (graph, search, pack, MCP)
@@ -237,20 +240,22 @@ def _cmd_pack(args: argparse.Namespace) -> int:
         max_files=args.top,
         fmt=args.format,
         include_map=not args.no_map,
+        redact=not args.no_redact,
     )
+    redact_note = f", {res.secrets_redacted} secret(s) redacted" if res.secrets_redacted else ""
     if args.output:
         Path(args.output).write_text(res.content, encoding="utf-8")
         print(
             f"[pack] wrote {args.output} ({len(res.files_included)}/{res.total_workspace_files} files, "
             f"~{res.estimated_tokens} tok vs ~{res.workspace_tokens} tok full, "
-            f"{res.compression_ratio:.1f}x smaller)"
+            f"{res.compression_ratio:.1f}x smaller{redact_note})"
         )
     else:
         print(res.content)
         if args.stats:
             print(
                 f"[pack] {len(res.files_included)}/{res.total_workspace_files} files | "
-                f"~{res.estimated_tokens} tok (~{res.compression_ratio:.1f}x compression)",
+                f"~{res.estimated_tokens} tok (~{res.compression_ratio:.1f}x compression{redact_note})",
                 file=sys.stderr,
             )
     return 0
@@ -294,6 +299,86 @@ def _cmd_impact(args: argparse.Namespace) -> int:
         print("Affected tests:")
         for t in report["affected_tests"]:
             print(f"  - {t}")
+    return 0
+
+
+def _cmd_health(args: argparse.Namespace) -> int:
+    from .diagnostics import architecture_health
+    from .router import CodeloreRouter
+    from .symbol_index import SymbolIndex
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    router = CodeloreRouter(ws, enable_embeddings=False)
+    if args.rescan or not router.ast.all_skeletons():
+        router.ast.scan()
+    skels = router.ast.all_skeletons()
+    graph = router._build_import_graph(skels)
+    idx = SymbolIndex.from_skeletons(skels)
+    ref_graph = idx.reference_graph()
+    pr = router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(graph.values()) else {}
+    report = architecture_health(
+        ws, skels, graph, ref_graph=ref_graph, pagerank=pr, include_secrets=not args.no_secrets
+    )
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0
+    if args.mermaid:
+        print(report["architecture"]["mermaid"])
+        return 0
+    s = report["summary"]
+    print(f"Architecture Health : {report['score']}/100 (Grade {report['grade']})")
+    print(
+        f"Summary             : {s['files']} files, {s['edges']} edges, "
+        f"{s['layers']} layers, {s['cycles']} cycle(s), {s['orphans']} orphan(s), {s['secrets']} secret(s)"
+    )
+    if report["cycles"]:
+        print("\nCircular dependencies:")
+        for cyc in report["cycles"][:10]:
+            print("  - " + " -> ".join(cyc))
+    if report["hotspots"]:
+        print("\nTop hotspots (churn x coupling x complexity):")
+        for h in report["hotspots"][:8]:
+            print(
+                f"  - {h['path']}  score={h['score']} [{h['risk']}]  "
+                f"commits={h['commits']} in={h['in_degree']} out={h['out_degree']}"
+            )
+    if report["secrets"]:
+        print("\nPotential hardcoded secrets:")
+        for sec in report["secrets"][:10]:
+            print(f"  - {sec['path']}:{sec['line']}  [{sec['kind']}]  {sec['preview']}")
+    return 0
+
+
+def _cmd_trace(args: argparse.Namespace) -> int:
+    from .diagnostics import trace_flow
+    from .router import CodeloreRouter
+    from .symbol_index import SymbolIndex
+
+    ws = _resolve_workspace(args.workspace)
+    router = CodeloreRouter(ws, enable_embeddings=False)
+    if args.rescan or not router.ast.all_skeletons():
+        router.ast.scan()
+    skels = router.ast.all_skeletons()
+    graph = router._build_import_graph(skels)
+    idx = SymbolIndex.from_skeletons(skels)
+    report = trace_flow(graph, idx, args.source, target=args.target, max_depth=args.depth)
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0 if report.get("found") else 1
+    if args.mermaid:
+        print(report["mermaid"])
+        return 0
+    if not report.get("found"):
+        print(f"No trace path found from '{args.source}'" + (f" to '{args.target}'." if args.target else "."))
+        return 1
+    if report["mode"] == "path":
+        print(f"Shortest path ({report['hops']} hop(s)):")
+        for path in report["paths"]:
+            print("  " + " -> ".join(path))
+    else:
+        print(f"Downstream flow from {report['source']} ({len(report['subgraph_nodes'])} files):")
+        for lvl, nodes in report["levels"].items():
+            print(f"  hop {lvl}: {', '.join(nodes)}")
     return 0
 
 
@@ -441,6 +526,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--top", type=int, default=10, help="Max source files to embed")
     sp.add_argument("--format", choices=("xml", "md", "json"), default="xml", help="Output format")
     sp.add_argument("--no-map", action="store_true", help="Omit the project symbol map")
+    sp.add_argument("--no-redact", action="store_true", help="Disable automatic secret redaction")
     sp.add_argument("-o", "--output", default=None, help="Write pack to file instead of stdout")
     sp.add_argument("--stats", action="store_true", help="Print compression stats to stderr")
     sp.set_defaults(fn=_cmd_pack)
@@ -456,6 +542,24 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--rescan", action="store_true", help="Refresh AST index before analysis")
     sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
     sp.set_defaults(fn=_cmd_impact)
+
+    sp = sub.add_parser("health", help="Audit architecture health, circular deps, hotspots, and secrets")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("--no-secrets", action="store_true", help="Skip hardcoded credential scan")
+    sp.add_argument("--rescan", action="store_true", help="Refresh AST index before audit")
+    sp.add_argument("--mermaid", action="store_true", help="Print Mermaid architecture diagram only")
+    sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    sp.set_defaults(fn=_cmd_health)
+
+    sp = sub.add_parser("trace", help="Trace shortest call/import paths or downstream execution tree")
+    sp.add_argument("workspace", help="Workspace directory")
+    sp.add_argument("source", help="Source file path or symbol name")
+    sp.add_argument("target", nargs="?", default=None, help="Optional target file path or symbol name")
+    sp.add_argument("--depth", type=int, default=5, help="Max traversal hops (default: 5)")
+    sp.add_argument("--rescan", action="store_true", help="Refresh AST index before tracing")
+    sp.add_argument("--mermaid", action="store_true", help="Print Mermaid flowchart only")
+    sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    sp.set_defaults(fn=_cmd_trace)
 
     sp = sub.add_parser("setup", help="Generate or write MCP config for Claude Code, Cursor, Codex, etc.")
     sp.add_argument(

@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .diagnostics import redact_secrets
 from .router import CodeloreRouter, RankedFile
 
 CHARS_PER_TOKEN = 4
@@ -55,6 +56,7 @@ class PackResult:
     total_workspace_files: int = 0
     total_workspace_chars: int = 0
     packed_chars: int = 0
+    secrets_redacted: int = 0
 
     @property
     def estimated_tokens(self) -> int:
@@ -101,6 +103,7 @@ def pack_workspace(
     fmt: str = "xml",
     include_map: bool = True,
     rescan: bool = True,
+    redact: bool = True,
 ) -> PackResult:
     """Build a token-budgeted context pack for ``workspace``.
 
@@ -173,6 +176,7 @@ def pack_workspace(
     remaining_chars = max(800, budget_chars - len(map_text) - 600)
     entries: list[dict[str, Any]] = []
     used_chars = 0
+    total_redacted = 0
     n_target = max(1, len(ranked))
 
     for idx, rf in enumerate(ranked):
@@ -186,6 +190,9 @@ def pack_workspace(
         excerpt = _select_source_excerpt(router, rf, q_tokens, per_file_budget)
         if not excerpt:
             continue
+        if redact:
+            excerpt, n_red = redact_secrets(excerpt)
+            total_redacted += n_red
         sem_summary = str(rf.semantic.get("summary") or "") if rf.semantic else ""
         entries.append(
             {
@@ -207,6 +214,7 @@ def pack_workspace(
             "query": query,
             "total_workspace_files": total_files,
             "total_workspace_chars": total_chars,
+            "secrets_redacted": total_redacted,
             "project_map": map_text,
             "files": entries,
         }
@@ -258,4 +266,5 @@ def pack_workspace(
         total_workspace_files=total_files,
         total_workspace_chars=total_chars,
         packed_chars=len(rendered),
+        secrets_redacted=total_redacted,
     )

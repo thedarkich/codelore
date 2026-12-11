@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from . import __version__
+from .diagnostics import architecture_health, trace_flow
 from .pack import pack_workspace
 from .patch import FilePatch, Hunk, apply_patch, parse_patch
 from .router import CodeloreRouter
@@ -297,6 +298,56 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "codelore_health",
+        "description": (
+            "Run a zero-LLM architecture health audit: 0-100 score & grade, Tarjan circular "
+            "dependency detection, git churn x coupling hotspots, orphan modules, secret "
+            "leak scan, module cluster summary, and a Mermaid architecture diagram."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "include_secrets": {
+                    "type": "boolean",
+                    "description": "Scan production source files for hardcoded credentials (default true).",
+                    "default": True,
+                },
+                "rescan": {
+                    "type": "boolean",
+                    "description": "Run incremental AST rescan first (default false).",
+                    "default": False,
+                },
+            },
+        },
+    },
+    {
+        "name": "codelore_trace",
+        "description": (
+            "Trace the shortest call/import execution path between two files or symbols "
+            "(source -> target), or trace the full downstream dependency/call tree from "
+            "an entry file or symbol, returning steps, subgraph, and Mermaid diagram."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source": {
+                    "type": "string",
+                    "description": "Starting workspace-relative file path or symbol name.",
+                },
+                "target": {
+                    "type": "string",
+                    "description": "Optional destination file path or symbol name (omit to trace downstream tree).",
+                },
+                "max_depth": {
+                    "type": "integer",
+                    "description": "Maximum hop depth (default 5, max 8).",
+                    "default": 5,
+                },
+            },
+            "required": ["source"],
+        },
+    },
 ]
 
 
@@ -565,6 +616,36 @@ class MCPServer:
             ensure_ascii=False,
         )
 
+    def _tool_health(self, args: dict[str, Any]) -> str:
+        self._ensure_index(rescan=bool(args.get("rescan", False)))
+        skels = self.router.ast.all_skeletons()
+        graph = self.router._build_import_graph(skels)
+        idx = SymbolIndex.from_skeletons(skels)
+        ref_graph = idx.reference_graph()
+        pr = self.router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(graph.values()) else {}
+        report = architecture_health(
+            self.workspace,
+            skels,
+            graph,
+            ref_graph=ref_graph,
+            pagerank=pr,
+            include_secrets=bool(args.get("include_secrets", True)),
+        )
+        return json.dumps(report, indent=2, ensure_ascii=False)
+
+    def _tool_trace(self, args: dict[str, Any]) -> str:
+        source = str(args.get("source") or "").strip()
+        if not source:
+            raise ValueError("source is required")
+        target = str(args.get("target") or "").strip() or None
+        max_depth = max(1, min(8, int(args.get("max_depth", 5))))
+        self._ensure_index()
+        skels = self.router.ast.all_skeletons()
+        graph = self.router._build_import_graph(skels)
+        idx = SymbolIndex.from_skeletons(skels)
+        report = trace_flow(graph, idx, source, target=target, max_depth=max_depth)
+        return json.dumps(report, indent=2, ensure_ascii=False)
+
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Dispatch one MCP tools/call invocation."""
         handlers = {
@@ -578,6 +659,8 @@ class MCPServer:
             "codelore_patch": self._tool_patch,
             "codelore_impact": self._tool_impact,
             "codelore_diff_context": self._tool_diff_context,
+            "codelore_health": self._tool_health,
+            "codelore_trace": self._tool_trace,
         }
         handler = handlers.get(name)
         if handler is None:
