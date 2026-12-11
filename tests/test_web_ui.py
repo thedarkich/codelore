@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 import urllib.error
 import urllib.request
@@ -70,12 +71,12 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
             assert "graphCanvas" in html
             assert "localGraphCanvas" in html
 
-        # 2. /api/overview returns graph nodes, edges, stats, health summary, and 15 MCP tools
+        # 2. /api/overview returns graph nodes, edges, stats, health summary, and 17 MCP tools
         ov = _get_json(f"{base}/api/overview")
         assert ov["stats"]["files"] == 3
         assert ov["stats"]["edges"] >= 2
         assert ov["stats"]["health_score"] == 100
-        assert len(ov["mcp_tools"]) == 15
+        assert len(ov["mcp_tools"]) == 17
         node_ids = {n["id"] for n in ov["nodes"]}
         assert {"core.py", "gateway.py", "tests/test_gateway.py"} == node_ids
 
@@ -148,6 +149,23 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         assert pv["path"] == "core.py"
         assert pv["backlinks"] >= 1
         assert "verify_jwt_signature" in pv["symbols"]
+
+        # 4d. Obsidian Bases property database, Deterministic Review & Native Obsidian Vault Export
+        bs = _get_json(f"{base}/api/bases")
+        assert bs["count"] == 3
+        assert any(
+            r["path"] == "core.py" and r["bookmarked"] is True and r["has_note"] is True and r["lines"] >= 4
+            for r in bs["rows"]
+        )
+
+        rv = _get_json(f"{base}/api/review")
+        assert rv["verdict"] in ("APPROVE", "REVIEW_CAREFULLY", "BLOCK")
+
+        exp = _post_json(f"{base}/api/export-obsidian", {"output_dir": ".codelore_obsidian_vault"})
+        assert exp["notes_written"] == 3
+        assert (tmp_path / ".codelore_obsidian_vault" / "Home.md").is_file()
+        assert (tmp_path / ".codelore_obsidian_vault" / "Architecture.canvas").is_file()
+        shutil.rmtree(tmp_path / ".codelore_obsidian_vault", ignore_errors=True)
 
         # 5. Path-escape attempt must fail with HTTP 400
         with pytest.raises(urllib.error.HTTPError) as exc_info:
