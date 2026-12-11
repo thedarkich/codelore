@@ -81,8 +81,6 @@ Encoder (0.6B) and decoder (8B) co-resident at ~9.2 GB VRAM peak. Comfortably in
 Pure Python, stdlib-first, one `requests` dependency. The "vector database" is a JSON cache folder. The "orchestrator" is a local Ollama daemon.
 
 </td>
-</tr>
-<tr>
 <td width="50%">
 
 **🔒 Hard air-gap mode**
@@ -90,6 +88,8 @@ Pure Python, stdlib-first, one `requests` dependency. The "vector database" is a
 `CODELORE_OFFLINE=1` makes any non-localhost endpoint fail at startup. For air-gapped environments, regulated code, or plain paranoia.
 
 </td>
+</tr>
+<tr>
 <td width="50%">
 
 **🧪 Honest benchmarks**
@@ -97,20 +97,11 @@ Pure Python, stdlib-first, one `requests` dependency. The "vector database" is a
 96% gold-answer accuracy on code the decoder has never seen, vs. 16% for a naive paste baseline. Measured on invented symbols with zero training prior. Repeated fresh full runs (qwen3:8b): 24-25/25 gold, grounding 0.85-0.95, vs. 3-4/25 baseline.
 
 </td>
-</tr>
-<tr>
-<td width="50%">
-
-**🔌 Any Ollama model**
-
-Swap the decoder or encoder freely — qwen3:8b is the default, but any chat model works; ranking degrades gracefully when the embedding model is absent.
-
-</td>
 <td width="50%">
 
 **🛡️ Refuses to hallucinate**
 
-Asked about a module that does not exist ("how does the warp drive work?"), codelore declines instead of inventing an answer — verified automatically.
+Asked about a module that does not exist ("how does the warp drive work?"), codelore declines instead of inventing an answer — verified automatically. Swap any Ollama decoder/encoder freely.
 
 </td>
 </tr>
@@ -260,6 +251,14 @@ Three complementary retrieval signals, blended per query:
 The blend hands the decoder a structured prompt — `<project_map>` (every file's symbols, zero LLM cost), `<ast_structure>` skeletons, `<semantic_logic>` summaries, `<history>`, and raw source of the top files (top-1 on edit intent, top-3 on explain/defect queries). The model never guesses structure; it reads it.
 
 ## The Numbers
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/benchmark-light.svg">
+    <img src="assets/benchmark-dark.svg" width="100%" alt="codelore benchmarks: 96% vs 16% gold-answer accuracy on unseen 68-file code, 0.846 vs 0.666 OSS grounding, 3.7 ms PageRank, 9.2 GB peak VRAM">
+  </picture>
+</p>
 
 **On code the decoder has never seen** (synthetic 68-file repo, invented symbols, zero training prior) — the honest test for a private codebase:
 
