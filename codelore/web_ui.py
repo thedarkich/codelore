@@ -12,7 +12,11 @@ Endpoints (JSON API + self-contained single-page HTML):
     GET  /api/health    Architecture health, cycles, hotspots, temporal coupling & silos
     GET  /api/trace     Shortest execution/import path or downstream call tree
     GET  /api/search    Live inverted BM25F + PageRank search + cAST previews
-    GET  /api/file      AST skeleton, cAST chunks, dependencies, blast radius
+    GET  /api/file      AST skeleton, cAST chunks, dependencies, blast radius & lore note
+    GET  /api/preview   Lightweight Obsidian-style Hover Page Preview for any file
+    GET  /api/vault     Persistent bookmarks & file-attached Markdown lore notes
+    POST /api/vault/bookmark  Toggle bookmark on a workspace file
+    POST /api/vault/note      Save/update Markdown lore note for a workspace file
     GET  /api/symbols   Cross-file SymbolIndex search + callers
     GET  /api/impact    Multi-hop blast-radius impact analysis
     GET  /api/pack      Query-focused or custom-file context pack with secret redaction
@@ -58,7 +62,99 @@ class ObservatoryState:
         self._lock = threading.RLock()
         self._last_scan_ms = 0.0
         self._health_cache: dict[str, Any] | None = None
+        self._vault_path = self.workspace / ".codelore_cache" / "vault.json"
         self.rescan(force=False)
+
+    def _load_vault(self) -> dict[str, Any]:
+        if self._vault_path.is_file():
+            try:
+                data = json.loads(self._vault_path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    bms = data.get("bookmarks")
+                    notes = data.get("notes")
+                    return {
+                        "bookmarks": [str(x) for x in bms] if isinstance(bms, list) else [],
+                        "notes": {str(k): str(v) for k, v in notes.items()} if isinstance(notes, dict) else {},
+                    }
+            except (OSError, json.JSONDecodeError):
+                pass
+        return {"bookmarks": [], "notes": {}}
+
+    def _save_vault(self, data: dict[str, Any]) -> None:
+        self._vault_path.parent.mkdir(parents=True, exist_ok=True)
+        self._vault_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def vault_state(self) -> dict[str, Any]:
+        with self._lock:
+            return self._load_vault()
+
+    def toggle_bookmark(self, relpath: str) -> dict[str, Any]:
+        with self._lock:
+            norm = relpath.strip().replace("\\", "/")
+            if not norm:
+                raise ValueError("path is required")
+            data = self._load_vault()
+            bms: list[str] = data["bookmarks"]
+            if norm in bms:
+                bms.remove(norm)
+                bookmarked = False
+            else:
+                bms.append(norm)
+                bookmarked = True
+            self._save_vault(data)
+            return {"path": norm, "bookmarked": bookmarked, "bookmarks": bms}
+
+    def save_note(self, relpath: str, note: str) -> dict[str, Any]:
+        with self._lock:
+            norm = relpath.strip().replace("\\", "/")
+            if not norm:
+                raise ValueError("path is required")
+            data = self._load_vault()
+            cleaned = note.strip()
+            if cleaned:
+                data["notes"][norm] = note
+            else:
+                data["notes"].pop(norm, None)
+            self._save_vault(data)
+            return {"path": norm, "note": data["notes"].get(norm, ""), "notes_count": len(data["notes"])}
+
+    def file_preview(self, relpath: str) -> dict[str, Any]:
+        """Lightweight Obsidian Hover Page Preview payload."""
+        with self._lock:
+            norm = relpath.strip().replace("\\", "/")
+            if not norm:
+                raise ValueError("path is required")
+            target = (self.workspace / norm).resolve()
+            try:
+                target.relative_to(self.workspace)
+            except ValueError as exc:
+                raise ValueError(f"path escapes workspace: {norm}") from exc
+            if not target.is_file():
+                raise FileNotFoundError(f"file not found: {norm}")
+
+            skels = self.router.ast.all_skeletons()
+            skel = skels.get(norm) or {}
+            graph = self.router._build_import_graph(skels)
+            idx = SymbolIndex.from_skeletons(skels)
+            deps = SymbolIndex.file_dependencies(norm, graph)
+            raw = target.read_text(encoding="utf-8", errors="replace").lstrip("\ufeff")
+            vault = self._load_vault()
+            syms = [
+                d.qualname
+                for d in idx.by_path.get(norm, ())
+                if d.kind in ("class", "function", "async_function") and not d.name.startswith("_")
+            ][:8]
+            return {
+                "path": norm,
+                "language": str(skel.get("language") or "python"),
+                "lines": len(raw.splitlines()),
+                "doc": str(skel.get("module_doc") or "")[:200],
+                "note": vault["notes"].get(norm, "")[:240],
+                "backlinks": len(deps["imported_by"]),
+                "outgoing": len(deps["imports"]),
+                "symbols": syms,
+                "snippet": "\n".join(raw.splitlines()[:22])[:1100],
+            }
 
     def _combined_graph(
         self, skels: dict[str, dict[str, Any]]
@@ -382,6 +478,7 @@ class ObservatoryState:
                 excerpt = raw[:6000]
                 truncated = True
 
+            vault = self._load_vault()
             symbols = [d.to_dict() for d in idx.by_path.get(norm, ())]
             return {
                 "path": norm,
@@ -395,6 +492,8 @@ class ObservatoryState:
                 "impact": impact,
                 "excerpt": excerpt,
                 "truncated": truncated,
+                "note": vault["notes"].get(norm, ""),
+                "bookmarked": norm in vault["bookmarks"],
             }
 
     def symbols(self, query: str = "", kind: str | None = None, limit: int = 80) -> dict[str, Any]:
@@ -645,6 +744,12 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                 if route == "/api/file":
                     self._send_json(state.file_detail(_param("path"), query=_param("q")))
                     return
+                if route == "/api/preview":
+                    self._send_json(state.file_preview(_param("path")))
+                    return
+                if route == "/api/vault":
+                    self._send_json(state.vault_state())
+                    return
                 if route == "/api/symbols":
                     limit = max(1, min(200, int(_param("limit", "80") or 80)))
                     self._send_json(state.symbols(_param("q"), kind=_param("kind") or None, limit=limit))
@@ -688,6 +793,12 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                 body = self._read_json_body()
                 if route == "/api/rescan":
                     self._send_json(state.rescan(force=bool(body.get("force", False))))
+                    return
+                if route == "/api/vault/bookmark":
+                    self._send_json(state.toggle_bookmark(str(body.get("path") or "")))
+                    return
+                if route == "/api/vault/note":
+                    self._send_json(state.save_note(str(body.get("path") or ""), str(body.get("note") or "")))
                     return
                 if route == "/api/mcp/call":
                     tool = str(body.get("name") or "").strip()
