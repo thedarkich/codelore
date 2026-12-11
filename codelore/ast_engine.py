@@ -52,7 +52,7 @@ _PY_BUILTIN_CALLS: frozenset[str] = frozenset(
         "rstrip", "split", "rsplit", "splitlines", "join", "replace", "lower",
         "upper", "startswith", "endswith", "update", "pop", "add", "clear",
         "copy", "sort", "setdefault", "encode", "decode", "read", "write",
-        "close", "format", "count", "index", "find",
+        "close", "count", "index", "find",
     }
 )
 

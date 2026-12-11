@@ -29,6 +29,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .ast_engine import LANGUAGE_EXTENSIONS
+
 SEARCH_MARKER = "<<<<<<< SEARCH"
 DIVIDER_MARKER = "======="
 REPLACE_MARKER = ">>>>>>> REPLACE"
@@ -124,8 +126,6 @@ def parse_patch(text: str) -> list[FilePatch]:
         i += 1
     return [paths[p] for p in order]
 
-
-from .ast_engine import LANGUAGE_EXTENSIONS
 
 _PATCH_FILE_EXTS: tuple[str, ...] = tuple(
     sorted(

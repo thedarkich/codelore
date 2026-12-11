@@ -194,6 +194,35 @@ def _is_test_path(relpath: str) -> bool:
 class _BM25FIndex:
     """In-memory inverted BM25F index with bigram proximity & query coordination."""
 
+    @staticmethod
+    def _add_bigrams_from_seq(seq: list[str], dst: set[tuple[str, str]]) -> None:
+        stems = [
+            CodeloreRouter._stem_token(p)
+            for p in seq
+            if len(p) >= 3 and p not in STOP_WORDS and not p.isdigit()
+        ]
+        for i in range(len(stems) - 1):
+            if stems[i] != stems[i + 1]:
+                dst.add((stems[i], stems[i + 1]))
+
+    @staticmethod
+    def _record_sym_parts(
+        name: str,
+        dst_sets: list[frozenset[str]],
+        seen_sets: set[frozenset[str]],
+        dst_bigrams: set[tuple[str, str]],
+    ) -> None:
+        split_parts = CodeloreRouter._split_identifier(name)
+        _BM25FIndex._add_bigrams_from_seq(split_parts, dst_bigrams)
+        parts = frozenset(
+            CodeloreRouter._stem_token(p)
+            for p in split_parts
+            if len(p) >= 3 and p not in STOP_WORDS and not p.isdigit()
+        )
+        if len(parts) >= 2 and parts not in seen_sets:
+            seen_sets.add(parts)
+            dst_sets.append(parts)
+
     def __init__(self, skeletons: dict[str, dict[str, Any]]):
         self.num_docs = len(skeletons)
         self._docs: dict[str, dict[str, tuple[Counter[str], Counter[str], int]]] = {}
@@ -215,35 +244,13 @@ class _BM25FIndex:
             seen_sym_sets: set[frozenset[str]] = set()
             bigrams: set[tuple[str, str]] = set()
 
-            def _add_bigrams_from_seq(seq: list[str]) -> None:
-                stems = [
-                    CodeloreRouter._stem_token(p)
-                    for p in seq
-                    if len(p) >= 3 and p not in STOP_WORDS and not p.isdigit()
-                ]
-                for i in range(len(stems) - 1):
-                    if stems[i] != stems[i + 1]:
-                        bigrams.add((stems[i], stems[i + 1]))
-
-            def _record_sym_parts(name: str) -> None:
-                split_parts = CodeloreRouter._split_identifier(name)
-                _add_bigrams_from_seq(split_parts)
-                parts = frozenset(
-                    CodeloreRouter._stem_token(p)
-                    for p in split_parts
-                    if len(p) >= 3 and p not in STOP_WORDS and not p.isdigit()
-                )
-                if len(parts) >= 2 and parts not in seen_sym_sets:
-                    seen_sym_sets.add(parts)
-                    sym_part_sets.append(parts)
-
             base = relpath.rsplit("/", 1)[-1].lower()
             exact_files.add(base)
             stem_base = os.path.splitext(base)[0]
             if len(stem_base) >= 3:
                 exact_files.add(stem_base)
             exact_files.add(relpath.lower())
-            _add_bigrams_from_seq(CodeloreRouter._split_identifier(relpath))
+            self._add_bigrams_from_seq(CodeloreRouter._split_identifier(relpath), bigrams)
 
             # Collect field raw texts
             path_tokens = self._tokenize_field(relpath, include_whole=True)
@@ -261,7 +268,7 @@ class _BM25FIndex:
                 if cname:
                     sym_raws.append(cname)
                     exact_syms.add(cname.lower())
-                    _record_sym_parts(cname)
+                    self._record_sym_parts(cname, sym_part_sets, seen_sym_sets, bigrams)
                 if cls.get("doc"):
                     doc_raws.append(str(cls["doc"]))
                 for base_cls in cls.get("bases") or []:
@@ -271,7 +278,7 @@ class _BM25FIndex:
                     if mname:
                         sym_raws.append(mname)
                         exact_syms.add(mname.lower())
-                        _record_sym_parts(mname)
+                        self._record_sym_parts(mname, sym_part_sets, seen_sym_sets, bigrams)
                         if cname:
                             exact_syms.add(f"{cname}.{mname}".lower())
                     if m.get("doc"):
@@ -288,7 +295,7 @@ class _BM25FIndex:
                 if fname:
                     sym_raws.append(fname)
                     exact_syms.add(fname.lower())
-                    _record_sym_parts(fname)
+                    self._record_sym_parts(fname, sym_part_sets, seen_sym_sets, bigrams)
                 if fn.get("doc"):
                     doc_raws.append(str(fn["doc"]))
                 if fn.get("signature"):
@@ -303,7 +310,7 @@ class _BM25FIndex:
                 if vname:
                     sym_raws.append(vname)
                     exact_syms.add(vname.lower())
-                    _record_sym_parts(vname)
+                    self._record_sym_parts(vname, sym_part_sets, seen_sym_sets, bigrams)
                 if var.get("annotation"):
                     doc_raws.append(str(var["annotation"]))
 
@@ -320,9 +327,9 @@ class _BM25FIndex:
             sem_text = str(raw_semantic.get("summary", "")) if isinstance(raw_semantic, dict) else ""
 
             for text_piece in doc_raws:
-                _add_bigrams_from_seq(CodeloreRouter._split_identifier(text_piece))
+                self._add_bigrams_from_seq(CodeloreRouter._split_identifier(text_piece), bigrams)
             if sem_text:
-                _add_bigrams_from_seq(CodeloreRouter._split_identifier(sem_text))
+                self._add_bigrams_from_seq(CodeloreRouter._split_identifier(sem_text), bigrams)
 
             field_map: dict[str, tuple[Counter[str], Counter[str], int]] = {
                 "path": path_tokens,
@@ -663,9 +670,7 @@ class CodeloreRouter:
         t = tok.lower()
         if len(t) <= 3:
             return t
-        if t.endswith("ies") and len(t) > 4:
-            t = t[:-3] + "y"
-        elif t.endswith("ied") and len(t) > 4:
+        if len(t) > 4 and t.endswith(("ies", "ied")):
             t = t[:-3] + "y"
         else:
             for suffix in ("ation", "ition", "ments", "ment", "ness", "ings", "ing", "ers", "ed", "es"):
