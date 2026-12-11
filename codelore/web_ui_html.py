@@ -1,10 +1,11 @@
-"""Self-contained Minimal-Obsidian Code Vault SPA for ``codelore ui`` (v2.3).
+"""Self-contained Minimal-Obsidian Code Vault SPA for ``codelore ui`` (v2.4).
 
 Reverse-engineered from Obsidian's native workspace architecture (ribbon,
 resizable splits, multi-tab leaves, split-right dual pane, borderless reading
-canvas, YAML properties, quiet backlinks, Local Graph, hover page preview,
-Ctrl+O Quick Switcher, Ctrl+P Command Palette) in codelore's original
-graphite + ice-sapphire palette. Zero CDN dependencies, 100% air-gap offline.
+canvas, JSON Canvas 1.0 whiteboard, YAML properties, quiet backlinks, Local
+Graph, hover page preview, live file sync, Open-in-IDE URI links, Ctrl+O Quick
+Switcher, Ctrl+P Command Palette) in codelore's original graphite + ice-sapphire
+palette. Zero CDN dependencies, 100% air-gap offline.
 """
 from __future__ import annotations
 
@@ -256,7 +257,7 @@ html, body {
 .leaf-stage { flex: 1; position: relative; overflow: hidden; }
 .leaf-view { display: none; position: absolute; inset: 0; overflow: auto; }
 .leaf-view.is-active { display: block; }
-#lv-graph.is-active { overflow: hidden; }
+#lv-graph.is-active, #lv-canvas.is-active { overflow: hidden; }
 
 /* Flat Native Controls (ZERO neon glows, ZERO SaaS pill-spam) */
 .flat-input, .flat-select {
@@ -443,6 +444,56 @@ pre.code {
 .pack-split { display: grid; grid-template-columns: 236px 1fr; gap: 16px; margin-top: 14px; }
 @media (max-width: 860px) { .pack-split { grid-template-columns: 1fr; } }
 
+/* Obsidian JSON Canvas 1.0 Spatial Whiteboard (Flat Matte Minimal) */
+.canvas-stage {
+  position: relative; width: 100%; height: 100%; overflow: hidden; cursor: grab;
+  background-color: var(--bg-primary);
+  background-image: radial-gradient(var(--divider-strong) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.canvas-stage:active { cursor: grabbing; }
+.canvas-viewport { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.canvas-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.canvas-card {
+  position: absolute; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg-surface); border: 1px solid var(--divider-strong);
+  border-radius: 6px; user-select: none;
+}
+.canvas-card.is-selected { border-color: var(--accent); }
+.canvas-card.is-note { background: var(--bg-secondary); border-left: 2px solid var(--accent); }
+.cc-hdr {
+  height: 28px; flex-shrink: 0; padding: 0 8px; border-bottom: 1px solid var(--divider);
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  cursor: move; font-size: 11.5px; font-weight: 600; color: var(--text-normal);
+}
+.cc-hdr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+.cc-del {
+  border: none; background: transparent; color: var(--text-faint); cursor: pointer;
+  font-size: 11px; padding: 0 3px; border-radius: 3px; opacity: 0.6;
+}
+.cc-del:hover { color: var(--err); opacity: 1; background: var(--bg-modifier-hover); }
+.cc-body {
+  flex: 1; padding: 8px 10px; font-size: 11.5px; color: var(--text-muted);
+  line-height: 1.45; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between;
+}
+.cc-path { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-ta {
+  width: 100%; height: 100%; border: none; background: transparent; color: var(--text-normal);
+  font-family: var(--font-ui); font-size: 12px; line-height: 1.5; resize: none; outline: none;
+}
+
+.live-dot {
+  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ok); margin-right: 5px; vertical-align: middle;
+}
+.sb-select {
+  background: transparent; border: none; color: var(--text-muted);
+  font-family: inherit; font-size: 11px; cursor: pointer; outline: none; padding: 0;
+}
+.sb-select:hover { color: var(--text-normal); }
+.sb-select option { background: var(--bg-secondary); color: var(--text-normal); }
+.detected-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; align-items: center; }
+
 /* Obsidian Native Bottom Status Bar (22px) */
 .statusbar {
   grid-column: 1 / 3; grid-row: 3;
@@ -528,6 +579,9 @@ pre.code {
     <button class="rib-icon is-active" data-view="graph" title="Global Graph View (1–4 layouts)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="5" cy="6" r="2.4"/><circle cx="19" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M7.2 7.3L10.7 15.7M16.8 7.3L13.3 15.7M7.4 6h9.2"/></svg>
     </button>
+    <button class="rib-icon" data-view="canvas" title="Spatial Canvas (Obsidian JSON Canvas 1.0)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="6" rx="1.5"/><rect x="13" y="12" width="8" height="9" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/></svg>
+    </button>
     <button class="rib-icon" data-view="wiki" title="Living DeepWiki">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>
     </button>
@@ -543,7 +597,7 @@ pre.code {
     <button class="rib-icon" data-view="pack" title="Context Packer + Secret Shield">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 7l8-4 8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 17l8 4 8-4"/></svg>
     </button>
-    <button class="rib-icon" data-view="mcp" title="14-Tool MCP & Git Diff">
+    <button class="rib-icon" data-view="mcp" title="15-Tool MCP, 10 Clients & Git Diff">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>
     </button>
     <div class="rib-flex"></div>
@@ -658,6 +712,29 @@ pre.code {
             </div>
           </div>
 
+          <!-- 1B. OBSIDIAN JSON CANVAS 1.0 SPATIAL WHITEBOARD -->
+          <div class="leaf-view" id="lv-canvas">
+            <div class="canvas-stage" id="canvasStage">
+              <div class="canvas-viewport" id="canvasViewport">
+                <svg class="canvas-edges" id="canvasEdges" width="1" height="1"></svg>
+                <div id="canvasCards"></div>
+              </div>
+              <div class="graph-float-tl">
+                <button class="gseg" id="btnCanvasAddNote" title="Add sticky note card">+ Note</button>
+                <button class="gseg" id="btnCanvasAddFile" title="Add active file card">+ Active File</button>
+                <button class="gseg" id="btnCanvasAuto" title="Regenerate architectural layout">Auto-Layout</button>
+                <button class="gseg" id="btnCanvasSave" title="Save to .codelore_cache/canvas.json">Save</button>
+                <button class="gseg" id="btnCanvasExport" title="Export Obsidian JSON Canvas 1.0 (.canvas)">Export .canvas</button>
+              </div>
+              <div class="graph-float-br">
+                <button class="icon-btn" id="btnCZoomOut">-</button>
+                <span id="cZoomLabel" style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);min-width:34px;text-align:center">92%</span>
+                <button class="icon-btn" id="btnCZoomIn">+</button>
+                <button class="icon-btn" id="btnCFit">Fit</button>
+              </div>
+            </div>
+          </div>
+
           <!-- 2. BORDERLESS FILE DOCUMENT VIEW -->
           <div class="leaf-view" id="lv-file">
             <article class="doc-canvas" id="fileDocBody"></article>
@@ -744,16 +821,28 @@ pre.code {
             </div>
           </div>
 
-          <!-- 8. MCP CONNECT (14 TOOLS) & GIT DIFF VIEW -->
+          <!-- 8. MCP CONNECT (15 TOOLS, 10 CLIENTS) & GIT DIFF VIEW -->
           <div class="leaf-view" id="lv-mcp">
             <div class="page-flat">
-              <h1 class="pf-h1">MCP Server &amp; Git Diff</h1>
-              <p class="pf-sub">14 zero-dependency MCP tools ready for Claude Code, Cursor, Codex, Windsurf, and Antigravity.</p>
+              <h1 class="pf-h1">MCP Server, Clients &amp; Git Diff</h1>
+              <p class="pf-sub">15 zero-dependency MCP tools ready for VS Code, Claude Code, Cursor, Codex, Gemini CLI, Windsurf, Zed, Cline, OpenCode, and Antigravity.</p>
+              <div id="detectedClients" class="detected-strip"></div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:22px">
                 <div>
-                  <div class="doc-sec-title" style="margin-top:0"><span>Agent Config</span></div>
+                  <div class="doc-sec-title" style="margin-top:0"><span>Universal Agent Config</span><span id="mcpTargetHint" style="font-family:var(--font-mono);font-size:10.5px;font-weight:400"></span></div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
-                    <select class="flat-select" id="mcpClient"><option value="claude">Claude Code (.mcp.json)</option><option value="cursor">Cursor (.cursor/mcp.json)</option><option value="codex">Codex (config.toml)</option><option value="windsurf">Windsurf</option><option value="antigravity">Antigravity</option></select>
+                    <select class="flat-select" id="mcpClient">
+                      <option value="vscode">VS Code (.vscode/mcp.json)</option>
+                      <option value="claude" selected>Claude Code (.mcp.json)</option>
+                      <option value="cursor">Cursor (.cursor/mcp.json)</option>
+                      <option value="codex">Codex CLI (config.toml)</option>
+                      <option value="gemini">Gemini CLI (.gemini/settings.json)</option>
+                      <option value="windsurf">Windsurf (mcp_config.json)</option>
+                      <option value="zed">Zed (context_servers)</option>
+                      <option value="cline">Cline (mcpServers)</option>
+                      <option value="opencode">OpenCode (opencode.json)</option>
+                      <option value="antigravity">Antigravity (mcpServers)</option>
+                    </select>
                     <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--text-muted)"><input type="checkbox" id="mcpUsePython" /> Python path</label>
                     <button class="flat-btn sm" id="btnCopyMcp">Copy</button>
                     <button class="flat-btn sm primary" id="btnWriteMcp">Write</button>
@@ -765,7 +854,7 @@ pre.code {
                   <div id="diffPanel"></div>
                 </div>
               </div>
-              <div class="doc-sec-title"><span>Live 14-Tool Playground</span><span id="mcpLatTxt" style="font-family:var(--font-mono);font-size:11px">idle</span></div>
+              <div class="doc-sec-title"><span>Live 15-Tool Playground</span><span id="mcpLatTxt" style="font-family:var(--font-mono);font-size:11px">idle</span></div>
               <div style="display:grid;grid-template-columns:220px 1fr auto;gap:8px;margin-bottom:6px">
                 <select class="flat-select" id="mcpToolSelect" style="font-family:var(--font-mono)"></select>
                 <input class="flat-input" id="mcpToolArgs" value="{}" style="font-family:var(--font-mono)" />
@@ -819,6 +908,8 @@ pre.code {
       <span id="sbNotes">0 notes · 0 bookmarks</span>
     </div>
     <div class="sb-grp">
+      <span id="sbLive" title="Auto-syncing workspace changes every 2.5s"><span class="live-dot"></span>Live</span>
+      <label style="display:inline-flex;align-items:center;gap:3px">IDE <select id="sbIde" class="sb-select" title="Editor URI scheme for Open in IDE"><option value="vscode">VS Code</option><option value="cursor">Cursor</option><option value="windsurf">Windsurf</option><option value="zed">Zed</option></select></label>
       <span class="sb-link" id="sbHealth">Health --</span>
       <span id="sbScan">0 ms</span>
     </div>
@@ -874,7 +965,10 @@ pre.code {
     draggingNode: null, panning: false, panStart: { x: 0, y: 0, cx: 0, cy: 0 },
     simTicks: 0, lastTrace: null, lastPack: null, packChecked: new Set(),
     previewCache: new Map(), previewTimer: null,
-    promptMode: 'files', promptIdx: 0, promptItems: []
+    promptMode: 'files', promptIdx: 0, promptItems: [],
+    canvasData: { nodes: [], edges: [] }, canvasCam: { x: 40, y: 56, zoom: 0.92 },
+    canvasSelected: null, canvasLoaded: false, clientsInfo: null, revision: null,
+    ideScheme: (typeof localStorage !== 'undefined' && localStorage.getItem('codelore_ide')) || 'vscode'
   };
 
   const $ = id => document.getElementById(id);
@@ -957,9 +1051,30 @@ pre.code {
   // TABS, NAVIGATION HISTORY & REAL SPLIT-RIGHT DUAL PANE
   // -----------------------------------------------------------------------
   const VIEW_TITLES = {
-    graph: 'Global Graph', wiki: 'Living Wiki', search: 'Ask & Search',
-    trace: 'Flow Tracer', health: 'Health & Risk', pack: 'Context Pack', mcp: 'MCP & Diff'
+    graph: 'Global Graph', canvas: 'Spatial Canvas', wiki: 'Living Wiki', search: 'Ask & Search',
+    trace: 'Flow Tracer', health: 'Health & Risk', pack: 'Context Pack', mcp: 'MCP & Clients'
   };
+
+  // Open any workspace file + line directly in VS Code / Cursor / Windsurf / Zed
+  function openInIde(absPath, line = 1) {
+    if (!absPath) { toast('No file selected'); return; }
+    const scheme = S.ideScheme || 'vscode';
+    const posix = String(absPath).replace(/\\/g, '/');
+    const norm = posix.startsWith('/') ? posix : '/' + posix;
+    const uri = `${scheme}://file${encodeURI(norm)}:${Math.max(1, Number(line) || 1)}`;
+    const a = document.createElement('a');
+    a.href = uri;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast(`Opening in ${scheme} (line ${line})`);
+  }
+  $('sbIde').value = S.ideScheme;
+  $('sbIde').addEventListener('change', e => {
+    S.ideScheme = e.target.value;
+    try { localStorage.setItem('codelore_ide', S.ideScheme); } catch (_) {}
+    toast(`Editor set to ${S.ideScheme}`);
+  });
 
   function pushHistory(tabId) {
     if (S.history[S.historyIdx] === tabId) return;
@@ -1033,11 +1148,13 @@ pre.code {
       const starred = (S.vault.bookmarks || []).includes(tab.path);
       $('viewHeaderActions').innerHTML = `
         <button class="icon-btn ${starred ? 'is-active' : ''}" id="vhStar" title="Bookmark">${starred ? '★' : '☆'}</button>
+        <button class="icon-btn" id="vhIde" title="Open in ${esc(S.ideScheme)}">Open in IDE</button>
         <button class="icon-btn" id="vhGraph" title="Focus in Graph">Graph</button>
         <button class="icon-btn" id="vhTrace" title="Trace Flow">Trace</button>
         <button class="icon-btn" id="vhPack" title="Pack Focus">Pack</button>
       `;
       $('vhStar').addEventListener('click', () => toggleBookmark(tab.path));
+      $('vhIde').addEventListener('click', () => openInIde(S.activeFileDetail && S.activeFileDetail.abs_path, 1));
       $('vhGraph').addEventListener('click', () => { openViewTab('graph'); setLayout('radial'); });
       $('vhTrace').addEventListener('click', () => { $('traceSrc').value = tab.path; $('traceDst').value = ''; openViewTab('trace'); runTrace(); });
       $('vhPack').addEventListener('click', () => { $('packQuery').value = tab.path; S.packChecked.clear(); openViewTab('pack'); runPack(); });
@@ -1047,10 +1164,11 @@ pre.code {
       $('viewBreadcrumb').innerHTML = `<strong>${esc(tab.title)}</strong>`;
       $('viewHeaderActions').innerHTML = '';
       if (tab.view === 'graph') { resizeCanvas(); drawGraph(); }
+      if (tab.view === 'canvas') loadCanvas(false);
       if (tab.view === 'wiki') loadWiki();
       if (tab.view === 'health') loadHealth();
       if (tab.view === 'pack' && !S.lastPack) runPack();
-      if (tab.view === 'mcp') { loadMcpSetup(); loadDiff(); }
+      if (tab.view === 'mcp') { loadClients(); loadMcpSetup(); loadDiff(); }
     }
   }
 
@@ -1311,8 +1429,11 @@ pre.code {
     if (S.rightTab === 'outline') {
       const syms = (fd.symbols || []).filter(s => s.kind !== 'variable' && s.kind !== 'key');
       body.innerHTML = `<div class="dock-sec-hdr"><span>Symbols</span><span>${syms.length}</span></div>` +
-        (syms.map(s => `<div class="quiet-row" data-trace-s="${esc(s.name)}"><span style="overflow:hidden;text-overflow:ellipsis">${esc(s.qualname)}</span><span class="quiet-tag">:${s.lineno}</span></div>`).join('') || '<div style="padding:8px;color:var(--text-faint);font-size:12px">No definitions</div>');
-      body.querySelectorAll('[data-trace-s]').forEach(el => el.addEventListener('click', () => { $('traceSrc').value = el.dataset.traceS; $('traceDst').value = ''; openViewTab('trace'); runTrace(); }));
+        (syms.map(s => `<div class="quiet-row" data-trace-s="${esc(s.name)}"><span style="overflow:hidden;text-overflow:ellipsis">${esc(s.qualname)}</span><span class="quiet-tag" data-ide-line="${s.lineno}" title="Open line ${s.lineno} in IDE" style="color:var(--accent-text)">:${s.lineno}</span></div>`).join('') || '<div style="padding:8px;color:var(--text-faint);font-size:12px">No definitions</div>');
+      body.querySelectorAll('[data-trace-s]').forEach(el => el.addEventListener('click', e => {
+        if (e.target.dataset.ideLine) { e.stopPropagation(); openInIde(fd.abs_path, e.target.dataset.ideLine); return; }
+        $('traceSrc').value = el.dataset.traceS; $('traceDst').value = ''; openViewTab('trace'); runTrace();
+      }));
       return;
     }
 
@@ -1615,6 +1736,170 @@ pre.code {
   $('btnCopyMermaid').addEventListener('click', async () => { const h = S.health || await api('/api/health'); S.health = h; await navigator.clipboard.writeText(h.architecture.mermaid); toast('Mermaid copied'); });
 
   // -----------------------------------------------------------------------
+  // OBSIDIAN JSON CANVAS 1.0 SPATIAL WHITEBOARD
+  // -----------------------------------------------------------------------
+  function applyCanvasTransform() {
+    $('canvasViewport').style.transform = `translate(${S.canvasCam.x}px, ${S.canvasCam.y}px) scale(${S.canvasCam.zoom})`;
+    $('cZoomLabel').textContent = Math.round(S.canvasCam.zoom * 100) + '%';
+  }
+
+  function renderCanvasEdges() {
+    const svg = $('canvasEdges'), byId = new Map((S.canvasData.nodes || []).map(n => [n.id, n]));
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    const stroke = isLight ? 'rgba(2, 132, 199, 0.52)' : 'rgba(56, 189, 248, 0.45)';
+    const paths = [];
+    for (const e of (S.canvasData.edges || [])) {
+      const a = byId.get(e.fromNode), b = byId.get(e.toNode); if (!a || !b) continue;
+      const ax = a.x + (a.width || 230), ay = a.y + (a.height || 106) / 2;
+      const bx = b.x, by = b.y + (b.height || 106) / 2;
+      const dx = Math.max(48, Math.abs(bx - ax) * 0.45);
+      paths.push(`<path d="M ${ax} ${ay} C ${ax + dx} ${ay}, ${bx - dx} ${by}, ${bx} ${by}" fill="none" stroke="${stroke}" stroke-width="1.5" marker-end="url(#cArrow)"/>`);
+    }
+    svg.innerHTML = `<defs><marker id="cArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="${stroke}"/></marker></defs>${paths.join('')}`;
+  }
+
+  function renderCanvas() {
+    const host = $('canvasCards');
+    host.innerHTML = (S.canvasData.nodes || []).map(n => {
+      const isNote = n.type === 'text', sel = S.canvasSelected === n.id ? 'is-selected' : '';
+      const langDot = !isNote && S.nodeMap.has(n.file) ? (LANG_DOT[S.nodeMap.get(n.file).language] || '#38bdf8') : '#38bdf8';
+      return `<div class="canvas-card ${isNote ? 'is-note' : ''} ${sel}" data-cid="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px;width:${n.width || 230}px;height:${n.height || 106}px">
+        <div class="cc-hdr" data-cdrag="${esc(n.id)}">
+          <span class="cc-hdr-name"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${langDot};margin-right:6px;vertical-align:middle"></span>${esc(isNote ? 'Note' : (n.label || (n.file || '').split('/').pop()))}</span>
+          <button class="cc-del" data-cdel="${esc(n.id)}" title="Remove card">✕</button>
+        </div>
+        <div class="cc-body">
+          ${isNote
+            ? `<textarea class="cc-ta" data-ctext="${esc(n.id)}" placeholder="Write architecture note...">${esc(n.text || '')}</textarea>`
+            : `<div>${esc(n.subtitle || '')}</div><div class="cc-path">${esc(n.file || '')}</div>`}
+        </div>
+      </div>`;
+    }).join('');
+    renderCanvasEdges();
+    applyCanvasTransform();
+
+    host.querySelectorAll('[data-cdrag]').forEach(hdr => {
+      hdr.addEventListener('mousedown', e => {
+        if (e.target.dataset.cdel) return;
+        e.stopPropagation();
+        const nid = hdr.dataset.cdrag, node = (S.canvasData.nodes || []).find(x => x.id === nid);
+        if (!node) return;
+        S.canvasSelected = nid;
+        host.querySelectorAll('.canvas-card').forEach(c => c.classList.toggle('is-selected', c.dataset.cid === nid));
+        const sx = e.clientX, sy = e.clientY, ox = node.x, oy = node.y;
+        const cardEl = hdr.closest('.canvas-card');
+        const onMove = ev => {
+          node.x = Math.round(ox + (ev.clientX - sx) / S.canvasCam.zoom);
+          node.y = Math.round(oy + (ev.clientY - sy) / S.canvasCam.zoom);
+          cardEl.style.left = node.x + 'px'; cardEl.style.top = node.y + 'px';
+          renderCanvasEdges();
+        };
+        const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+        window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onUp);
+      });
+    });
+    host.querySelectorAll('.canvas-card:not(.is-note)').forEach(card => {
+      card.addEventListener('dblclick', () => {
+        const node = (S.canvasData.nodes || []).find(x => x.id === card.dataset.cid);
+        if (node && node.file && S.nodeMap.has(node.file)) openFileTab(node.file);
+      });
+    });
+    host.querySelectorAll('[data-ctext]').forEach(ta => ta.addEventListener('input', () => {
+      const node = (S.canvasData.nodes || []).find(x => x.id === ta.dataset.ctext);
+      if (node) node.text = ta.value;
+    }));
+    host.querySelectorAll('[data-cdel]').forEach(btn => btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const id = btn.dataset.cdel;
+      S.canvasData.nodes = (S.canvasData.nodes || []).filter(x => x.id !== id);
+      S.canvasData.edges = (S.canvasData.edges || []).filter(x => x.fromNode !== id && x.toNode !== id);
+      renderCanvas();
+    }));
+  }
+
+  function fitCanvas() {
+    const nodes = S.canvasData.nodes || []; if (!nodes.length) return;
+    const rect = $('canvasStage').getBoundingClientRect();
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const n of nodes) {
+      minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x + (n.width || 230));
+      minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y + (n.height || 106));
+    }
+    const z = Math.max(0.35, Math.min(1.15, Math.min((rect.width - 80) / Math.max(200, maxX - minX), (rect.height - 110) / Math.max(160, maxY - minY))));
+    S.canvasCam.zoom = z;
+    S.canvasCam.x = Math.round(rect.width / 2 - ((minX + maxX) / 2) * z);
+    S.canvasCam.y = Math.round(rect.height / 2 - ((minY + maxY) / 2) * z + 14);
+    applyCanvasTransform();
+  }
+
+  async function loadCanvas(reset = false) {
+    if (!S.canvasLoaded || reset) {
+      S.canvasData = await api('/api/canvas' + (reset ? '?reset=1' : ''));
+      S.canvasLoaded = true;
+    }
+    renderCanvas();
+    setTimeout(fitCanvas, 30);
+  }
+
+  $('canvasStage').addEventListener('mousedown', e => {
+    if (e.target.closest('.canvas-card') || e.target.closest('.graph-float-tl') || e.target.closest('.graph-float-br')) return;
+    const sx = e.clientX, sy = e.clientY, cx = S.canvasCam.x, cy = S.canvasCam.y;
+    const onMove = ev => { S.canvasCam.x = cx + (ev.clientX - sx); S.canvasCam.y = cy + (ev.clientY - sy); applyCanvasTransform(); };
+    const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onUp);
+  });
+  $('canvasStage').addEventListener('wheel', e => {
+    if (e.target.tagName === 'TEXTAREA') return;
+    e.preventDefault();
+    const r = $('canvasStage').getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const wx = (mx - S.canvasCam.x) / S.canvasCam.zoom, wy = (my - S.canvasCam.y) / S.canvasCam.zoom;
+    S.canvasCam.zoom = Math.max(0.28, Math.min(2.0, S.canvasCam.zoom * (e.deltaY < 0 ? 1.1 : 0.91)));
+    S.canvasCam.x = mx - wx * S.canvasCam.zoom; S.canvasCam.y = my - wy * S.canvasCam.zoom;
+    applyCanvasTransform();
+  }, { passive: false });
+
+  $('btnCanvasAddNote').addEventListener('click', () => {
+    const id = 'note_' + Date.now();
+    const rect = $('canvasStage').getBoundingClientRect();
+    const x = Math.round((rect.width / 2 - S.canvasCam.x) / S.canvasCam.zoom - 120);
+    const y = Math.round((rect.height / 2 - S.canvasCam.y) / S.canvasCam.zoom - 60);
+    S.canvasData.nodes.push({ id, type: 'text', text: '', x, y, width: 240, height: 120 });
+    renderCanvas();
+  });
+  $('btnCanvasAddFile').addEventListener('click', () => {
+    const f = S.activeFile || (S.nodes.find(n => !n.is_test) || S.nodes[0] || {}).id;
+    if (!f) return;
+    if ((S.canvasData.nodes || []).some(n => n.file === f)) { toast('File already on canvas'); return; }
+    const rect = $('canvasStage').getBoundingClientRect();
+    const x = Math.round((rect.width / 2 - S.canvasCam.x) / S.canvasCam.zoom - 115);
+    const y = Math.round((rect.height / 2 - S.canvasCam.y) / S.canvasCam.zoom - 53);
+    const nd = S.nodeMap.get(f) || {};
+    S.canvasData.nodes.push({ id: 'file_' + Date.now(), type: 'file', file: f, x, y, width: 230, height: 106, label: f.split('/').pop(), subtitle: nd.language || 'code' });
+    renderCanvas();
+  });
+  $('btnCanvasAuto').addEventListener('click', () => { loadCanvas(true); toast('Auto-laid out architectural board'); });
+  $('btnCanvasSave').addEventListener('click', async () => {
+    await api('/api/canvas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(S.canvasData) });
+    toast('Saved canvas to .codelore_cache/canvas.json');
+  });
+  $('btnCanvasExport').addEventListener('click', () => {
+    const spec = {
+      nodes: (S.canvasData.nodes || []).map(n => n.type === 'text'
+        ? { id: n.id, type: 'text', text: n.text || '', x: n.x, y: n.y, width: n.width || 240, height: n.height || 120 }
+        : { id: n.id, type: 'file', file: n.file, x: n.x, y: n.y, width: n.width || 230, height: n.height || 106 }),
+      edges: (S.canvasData.edges || []).map(e => ({ id: e.id, fromNode: e.fromNode, toNode: e.toNode, fromSide: e.fromSide || 'right', toSide: e.toSide || 'left' }))
+    };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(spec, null, 2)], { type: 'application/json' }));
+    a.download = `${(S.overview && S.overview.workspace_name) || 'codelore'}.canvas`;
+    a.click();
+    toast('Exported Obsidian JSON Canvas 1.0 (.canvas)');
+  });
+  $('btnCZoomIn').addEventListener('click', () => { S.canvasCam.zoom = Math.min(2.0, S.canvasCam.zoom * 1.15); applyCanvasTransform(); });
+  $('btnCZoomOut').addEventListener('click', () => { S.canvasCam.zoom = Math.max(0.28, S.canvasCam.zoom * 0.86); applyCanvasTransform(); });
+  $('btnCFit').addEventListener('click', fitCanvas);
+
+  // -----------------------------------------------------------------------
   // WIKI, ASK, TRACE, HEALTH, PACK, MCP (Clean Minimal Editorial)
   // -----------------------------------------------------------------------
   async function loadWiki() {
@@ -1732,16 +2017,52 @@ pre.code {
 
   function fillMcpPreset(name) {
     const f = (S.nodes.find(n => !n.is_test) || S.nodes[0] || { id: 'main.py' }).id;
-    const p = { codelore_map: { budget_chars: 4000 }, codelore_search: { query: f.split('/').pop().replace(/\.[^.]+$/, ''), top_k: 5 }, codelore_symbol: { name: 'main' }, codelore_callers: { symbol: 'main' }, codelore_read_chunks: { path: f, budget_chars: 3000 }, codelore_deps: { path: f }, codelore_impact: { target: f, max_depth: 3 }, codelore_diff_context: {}, codelore_health: { include_secrets: true }, codelore_trace: { source: f, max_depth: 4 }, codelore_wiki: { format: 'markdown' }, codelore_coupling: { max_commits: 200 }, codelore_pack: { query: '', budget_tokens: 4000, format: 'xml' }, codelore_patch: { path: f, search: '', replace: '', dry_run: true } };
+    const p = {
+      codelore_map: { budget_chars: 4000 },
+      codelore_search: { query: f.split('/').pop().replace(/\.[^.]+$/, ''), top_k: 5 },
+      codelore_symbol: { name: 'main' },
+      codelore_callers: { symbol: 'main' },
+      codelore_read_chunks: { path: f, budget_chars: 3000 },
+      codelore_deps: { path: f },
+      codelore_impact: { target: f, max_depth: 3 },
+      codelore_diff_context: {},
+      codelore_health: { include_secrets: true },
+      codelore_trace: { source: f, max_depth: 4 },
+      codelore_wiki: { format: 'markdown' },
+      codelore_coupling: { max_commits: 200 },
+      codelore_pack: { query: '', budget_tokens: 4000, format: 'xml' },
+      codelore_patch: { path: f, search: '', replace: '', dry_run: true },
+      codelore_pr_report: { fail_on_secrets: false, fail_on_cycles: false, min_health: 0 }
+    };
     $('mcpToolArgs').value = JSON.stringify(p[name] || {});
     const spec = (S.overview && S.overview.mcp_tools || []).find(t => t.name === name);
     $('mcpToolDesc').textContent = spec ? spec.description : '';
   }
   $('mcpToolSelect').addEventListener('change', e => fillMcpPreset(e.target.value));
+
+  async function loadClients() {
+    if (!S.clientsInfo) S.clientsInfo = await api('/api/clients');
+    const det = (S.clientsInfo && S.clientsInfo.detected) || [];
+    const sup = new Set((S.clientsInfo && S.clientsInfo.supported) || []);
+    $('detectedClients').innerHTML = det.length
+      ? `<span style="font-size:11px;color:var(--text-faint);margin-right:4px">Detected locally:</span>` + det.map(t => {
+        const clickable = sup.has(t.id);
+        return `<button class="flat-btn sm" ${clickable ? `data-pick-client="${esc(t.id)}"` : 'disabled'} title="${esc(t.setup_cmd)}">${esc(t.name)}${t.configured ? ' ✓' : ''}</button>`;
+      }).join('')
+      : `<span style="font-size:11px;color:var(--text-faint)">Choose any of the 10 supported editors &amp; AI CLIs below to connect codelore via MCP.</span>`;
+    $('detectedClients').querySelectorAll('[data-pick-client]').forEach(btn => btn.addEventListener('click', () => {
+      $('mcpClient').value = btn.dataset.pickClient;
+      loadMcpSetup(false);
+    }));
+  }
+
   async function loadMcpSetup(write = false) {
     const d = await api('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: $('mcpClient').value, use_python: $('mcpUsePython').checked, write }) });
-    $('mcpConfigOut').textContent = $('mcpClient').value === 'codex' ? d.toml : d.json;
-    if (write && d.written_path) toast('Wrote ' + d.written_path);
+    $('mcpConfigOut').textContent = d.snippet || (d.format === 'toml' ? d.toml : d.json);
+    $('mcpTargetHint').textContent = d.target_file ? d.target_file.replace(/\\/g, '/').split('/').slice(-2).join('/') : 'copy & paste';
+    $('btnWriteMcp').disabled = !d.target_file;
+    $('btnWriteMcp').title = d.target_file ? `Write ${d.target_file}` : 'Paste snippet into client config';
+    if (write && d.written_path) { S.clientsInfo = null; loadClients(); toast('Wrote ' + d.written_path); }
   }
   $('mcpClient').addEventListener('change', () => loadMcpSetup(false));
   $('mcpUsePython').addEventListener('change', () => loadMcpSetup(false));
@@ -1770,7 +2091,7 @@ pre.code {
   function toggleRight() { const c = $('rightDock').classList.toggle('is-collapsed'); $('resizeRight').classList.toggle('hidden', c); setTimeout(() => { resizeCanvas(); drawGraph(); drawLocalGraph(); }, 40); }
   $('btnToggleLeft').addEventListener('click', toggleLeft);
   $('btnToggleRight').addEventListener('click', toggleRight);
-  $('btnTheme').addEventListener('click', () => { document.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); drawGraph(); drawLocalGraph(); });
+  $('btnTheme').addEventListener('click', () => { document.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); drawGraph(); drawLocalGraph(); if (S.canvasLoaded) renderCanvasEdges(); });
 
   function openPrompt(mode) {
     S.promptMode = mode;
@@ -1788,6 +2109,8 @@ pre.code {
       { label: 'Graph: Architectural Layers', hint: '2', run: () => { openViewTab('graph'); setLayout('layered'); } },
       { label: 'Graph: Radial Blast', hint: '3', run: () => { openViewTab('graph'); setLayout('radial'); } },
       { label: 'Graph: CodeScene Treemap', hint: '4', run: () => { openViewTab('graph'); $('selOverlay').value = 'hotspots'; S.overlay = 'hotspots'; setLayout('treemap'); } },
+      { label: 'Open Spatial Canvas (JSON Canvas 1.0)', hint: 'View', run: () => openViewTab('canvas') },
+      { label: 'Open Active File in IDE', hint: S.ideScheme, run: () => openInIde(S.activeFileDetail && S.activeFileDetail.abs_path, 1) },
       { label: 'Open Living DeepWiki', hint: 'View', run: () => openViewTab('wiki') },
       { label: 'Open Ask & Search', hint: 'View', run: () => openViewTab('search') },
       { label: 'Open Architecture Health', hint: 'View', run: () => openViewTab('health') },
@@ -1885,6 +2208,25 @@ pre.code {
       await loadOverview(); toast(`Rescanned ${r.total} files in ${r.scan_ms} ms`);
     } finally { $('btnRescan').textContent = 'Rescan'; }
   });
+
+  // Lightweight Live File Watcher Sync (auto-rescans when files change on disk)
+  async function pollWorkspace() {
+    if (document.hidden || !S.overview) return;
+    try {
+      const r = await api('/api/poll');
+      if (S.revision === null) { S.revision = r.revision; return; }
+      if (r.changed && r.revision !== S.revision) {
+        S.revision = r.revision;
+        S.health = null; S.wiki = null; S.lastPack = null; S.previewCache.clear();
+        const prevFile = S.activeFile;
+        await loadOverview();
+        if (prevFile && S.nodeMap.has(prevFile)) await openFileTab(prevFile, { focusOnly: S.activeTabId !== 'file:' + prevFile });
+        $('sbLive').innerHTML = `<span class="live-dot"></span>Synced · ${r.scan_ms}ms`;
+        toast(`Live synced ${r.parsed} changed file(s)`);
+      }
+    } catch (_) {}
+  }
+  setInterval(pollWorkspace, 2500);
 
   loadOverview().catch(err => toast('Load error: ' + err.message));
 })();

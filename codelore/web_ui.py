@@ -21,14 +21,17 @@ Endpoints (JSON API + self-contained single-page HTML):
     GET  /api/impact    Multi-hop blast-radius impact analysis
     GET  /api/pack      Query-focused or custom-file context pack with secret redaction
     GET  /api/diff      Git working-tree diff impact (when in a git repo)
+    GET  /api/poll      Lightweight live-sync file watcher check
+    GET  /api/canvas    Load Obsidian JSON Canvas 1.0 spatial architecture board
+    POST /api/canvas    Save spatial architecture board to .codelore_cache/canvas.json
+    GET  /api/clients   Detect installed local CLIs/editors and list 10 supported clients
     POST /api/rescan    Incremental AST rescan
-    POST /api/mcp/call  Invoke any of the 14 MCP tools live against workspace
-    POST /api/setup     Generate or write .mcp.json / .cursor/mcp.json
+    POST /api/mcp/call  Invoke any of the 15 MCP tools live against workspace
+    POST /api/setup     Generate or write native MCP config for any of 10 clients
 """
 from __future__ import annotations
 
 import json
-import sys
 import threading
 import time
 import webbrowser
@@ -40,6 +43,12 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .diagnostics import architecture_health, build_deep_wiki, redact_secrets, trace_flow
+from .integrations import (
+    SUPPORTED_CLIENTS,
+    auto_architecture_canvas,
+    build_client_config,
+    detect_installed_tools,
+)
 from .mcp_server import TOOLS_SPEC, MCPServer
 from .pack import pack_workspace
 from .router import CodeloreRouter, _is_test_path
@@ -63,7 +72,71 @@ class ObservatoryState:
         self._last_scan_ms = 0.0
         self._health_cache: dict[str, Any] | None = None
         self._vault_path = self.workspace / ".codelore_cache" / "vault.json"
+        self._canvas_path = self.workspace / ".codelore_cache" / "canvas.json"
+        self._revision = 0
+        self._last_mtime_sig: dict[str, tuple[int, int]] = {}
         self.rescan(force=False)
+        self._last_mtime_sig = self._snapshot_mtimes()
+
+    def _snapshot_mtimes(self) -> dict[str, tuple[int, int]]:
+        sig: dict[str, tuple[int, int]] = {}
+        for p in self.router.ast._iter_source_files():
+            try:
+                st = p.stat()
+                rel = p.relative_to(self.workspace).as_posix()
+                sig[rel] = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                continue
+        return sig
+
+    def poll_changes(self) -> dict[str, Any]:
+        """Lightweight live-sync check: rescans incrementally if any file changed on disk."""
+        with self._lock:
+            cur = self._snapshot_mtimes()
+            if cur != self._last_mtime_sig:
+                self._last_mtime_sig = cur
+                rep = self.rescan(force=False)
+                self._revision += 1
+                return {
+                    "changed": True,
+                    "revision": self._revision,
+                    "parsed": rep["parsed"],
+                    "scan_ms": rep["scan_ms"],
+                }
+            return {"changed": False, "revision": self._revision, "parsed": 0, "scan_ms": 0.0}
+
+    def canvas_load(self, *, reset: bool = False) -> dict[str, Any]:
+        with self._lock:
+            if not reset and self._canvas_path.is_file():
+                try:
+                    loaded = json.loads(self._canvas_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict) and isinstance(loaded.get("nodes"), list):
+                        return loaded
+                except (OSError, json.JSONDecodeError):
+                    pass
+            skels = self.router.ast.all_skeletons()
+            import_graph, _, combined, _ = self._combined_graph(skels)
+            pr = self.router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(combined.values()) else {}
+            hl = self.health()
+            return auto_architecture_canvas(skels, import_graph, pr, hl.get("layers", {}))
+
+    def canvas_save(self, payload: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            nodes = payload.get("nodes")
+            edges = payload.get("edges")
+            if not isinstance(nodes, list) or not isinstance(edges, list):
+                raise ValueError("canvas payload must contain 'nodes' and 'edges' lists")
+            clean = {"nodes": nodes, "edges": edges}
+            self._canvas_path.parent.mkdir(parents=True, exist_ok=True)
+            self._canvas_path.write_text(json.dumps(clean, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            return {"ok": True, "nodes": len(nodes), "edges": len(edges), "path": str(self._canvas_path)}
+
+    def clients_info(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "supported": list(SUPPORTED_CLIENTS),
+                "detected": detect_installed_tools(self.workspace),
+            }
 
     def _load_vault(self) -> dict[str, Any]:
         if self._vault_path.is_file():
@@ -146,6 +219,7 @@ class ObservatoryState:
             ][:8]
             return {
                 "path": norm,
+                "abs_path": target.as_posix(),
                 "language": str(skel.get("language") or "python"),
                 "lines": len(raw.splitlines()),
                 "doc": str(skel.get("module_doc") or "")[:200],
@@ -482,6 +556,7 @@ class ObservatoryState:
             symbols = [d.to_dict() for d in idx.by_path.get(norm, ())]
             return {
                 "path": norm,
+                "abs_path": target.as_posix(),
                 "language": str(skel.get("language") or "python"),
                 "lines": len(raw.splitlines()),
                 "chars": len(raw),
@@ -629,49 +704,7 @@ class ObservatoryState:
 
     def setup_config(self, client: str, *, use_python: bool = False, write: bool = False) -> dict[str, Any]:
         with self._lock:
-            ws = str(self.workspace)
-            command = sys.executable if use_python else "codelore"
-            cmd_args = ["-m", "codelore", "mcp", ws] if use_python else ["mcp", ws]
-            entry = {"command": command, "args": cmd_args}
-            snippet_json = json.dumps({"mcpServers": {"codelore": entry}}, indent=2)
-            cli_cmd = f'claude mcp add codelore -- "{command}" ' + " ".join(f'"{a}"' for a in cmd_args)
-            args_toml = ", ".join(json.dumps(a) for a in cmd_args)
-            snippet_toml = f"[mcp_servers.codelore]\ncommand = {json.dumps(command)}\nargs = [{args_toml}]\n"
-
-            written_path = ""
-            if write:
-                target_file = (
-                    self.workspace / ".cursor" / "mcp.json"
-                    if client == "cursor"
-                    else self.workspace / ".mcp.json"
-                )
-                existing: dict[str, Any] = {}
-                if target_file.is_file():
-                    try:
-                        loaded = json.loads(target_file.read_text(encoding="utf-8"))
-                        if isinstance(loaded, dict):
-                            existing = loaded
-                    except (OSError, json.JSONDecodeError):
-                        existing = {}
-                servers = existing.get("mcpServers")
-                if not isinstance(servers, dict):
-                    servers = {}
-                    existing["mcpServers"] = servers
-                servers["codelore"] = entry
-                target_file.parent.mkdir(parents=True, exist_ok=True)
-                target_file.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
-                written_path = str(target_file)
-
-            return {
-                "client": client,
-                "use_python": use_python,
-                "command": command,
-                "args": cmd_args,
-                "json": snippet_json,
-                "toml": snippet_toml,
-                "claude_cli": cli_cmd,
-                "written_path": written_path,
-            }
+            return build_client_config(self.workspace, client, use_python=use_python, write=write)
 
 
 def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
@@ -750,6 +783,16 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                 if route == "/api/vault":
                     self._send_json(state.vault_state())
                     return
+                if route == "/api/poll":
+                    self._send_json(state.poll_changes())
+                    return
+                if route == "/api/canvas":
+                    reset = _param("reset", "0") in ("1", "true", "yes")
+                    self._send_json(state.canvas_load(reset=reset))
+                    return
+                if route == "/api/clients":
+                    self._send_json(state.clients_info())
+                    return
                 if route == "/api/symbols":
                     limit = max(1, min(200, int(_param("limit", "80") or 80)))
                     self._send_json(state.symbols(_param("q"), kind=_param("kind") or None, limit=limit))
@@ -799,6 +842,9 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                     return
                 if route == "/api/vault/note":
                     self._send_json(state.save_note(str(body.get("path") or ""), str(body.get("note") or "")))
+                    return
+                if route == "/api/canvas":
+                    self._send_json(state.canvas_save(body))
                     return
                 if route == "/api/mcp/call":
                     tool = str(body.get("name") or "").strip()

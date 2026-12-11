@@ -3,7 +3,7 @@
 Hybrid Routing via Semantic Compression and AST Sidecars.
 """
 
-__version__ = "2.3.0"
+__version__ = "2.4.0"
 
 from .ast_engine import ASTEngine
 from .diagnostics import (
@@ -14,6 +14,13 @@ from .diagnostics import (
     git_history_analysis,
     redact_secrets,
     trace_flow,
+)
+from .integrations import (
+    SUPPORTED_CLIENTS,
+    auto_architecture_canvas,
+    build_client_config,
+    detect_installed_tools,
+    generate_pr_report,
 )
 from .llm_client import AnthropicClient, OllamaClient, OllamaError
 from .mcp_server import MCPServer
@@ -42,16 +49,21 @@ __all__ = [
     "OllamaError",
     "PackResult",
     "CodeloreRouter",
+    "SUPPORTED_CLIENTS",
     "SemanticEngine",
     "SemanticResult",
     "SymbolDef",
     "SymbolIndex",
     "apply_patch",
     "architecture_health",
+    "auto_architecture_canvas",
     "build_architecture_brief",
+    "build_client_config",
     "build_deep_wiki",
     "create_ui_server",
+    "detect_installed_tools",
     "find_cycles",
+    "generate_pr_report",
     "git_history_analysis",
     "pack_workspace",
     "parse_patch",

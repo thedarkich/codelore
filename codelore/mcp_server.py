@@ -23,6 +23,7 @@ from typing import Any, TextIO
 
 from . import __version__
 from .diagnostics import architecture_health, build_deep_wiki, git_history_analysis, trace_flow
+from .integrations import generate_pr_report
 from .pack import pack_workspace
 from .patch import FilePatch, Hunk, apply_patch, parse_patch
 from .router import CodeloreRouter
@@ -385,6 +386,29 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "codelore_pr_report",
+        "description": (
+            "Generate a CI-ready PR Blast-Radius, Architecture Health, Circular Dep & "
+            "Secret Gate report (Markdown or JSON) with the minimal pytest verification command."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "base_ref": {
+                    "type": "string",
+                    "description": "Optional git ref to diff against (e.g. 'origin/main').",
+                    "default": "",
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["markdown", "json"],
+                    "description": "Output Markdown PR comment (default) or structured JSON.",
+                    "default": "markdown",
+                },
+            },
+        },
+    },
 ]
 
 
@@ -715,6 +739,13 @@ class MCPServer:
         )
         return json.dumps(report, indent=2, ensure_ascii=False)
 
+    def _tool_pr_report(self, args: dict[str, Any]) -> str:
+        base_ref = str(args.get("base_ref") or "").strip()
+        rep = generate_pr_report(self.workspace, base_ref=base_ref)
+        if str(args.get("format") or "markdown").lower() == "json":
+            return json.dumps(rep, indent=2, ensure_ascii=False)
+        return str(rep["markdown"])
+
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Dispatch one MCP tools/call invocation."""
         handlers = {
@@ -732,6 +763,7 @@ class MCPServer:
             "codelore_trace": self._tool_trace,
             "codelore_wiki": self._tool_wiki,
             "codelore_coupling": self._tool_coupling,
+            "codelore_pr_report": self._tool_pr_report,
         }
         handler = handlers.get(name)
         if handler is None:

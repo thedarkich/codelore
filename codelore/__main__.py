@@ -13,7 +13,10 @@ Subcommands:
     trace         - trace call/import execution paths between files or symbols
     wiki          - generate a zero-LLM living DeepWiki & guided onboarding guide
     coupling      - detect hidden git temporal coupling & bus-factor knowledge silos
+    pr-report     - CI/GitHub Actions PR blast-radius, health & secret gate report
+    wrap          - pipe AST-ranked, secret-redacted codebase context into any CLI
     pack          - build a query-focused, token-budgeted context pack
+    setup         - configure MCP for VS Code, Claude, Cursor, Codex, Gemini, Zed, etc.
     mcp           - start the zero-dep MCP stdio server (Claude Code / Cursor / Codex)
     ui            - launch the zero-dep local Observatory web UI (graph, search, pack, MCP)
     status        - list available models on the configured backend
@@ -446,66 +449,102 @@ def _cmd_coupling(args: argparse.Namespace) -> int:
 
 
 def _cmd_setup(args: argparse.Namespace) -> int:
-    """Print or write zero-friction MCP config for popular AI coding clients."""
-    from pathlib import Path
+    """Detect installed CLIs/editors or print/write native MCP config for 10 clients."""
+    from .integrations import build_client_config, detect_installed_tools
 
     ws = _resolve_workspace(args.workspace or os.getcwd())
-    use_python = args.use_python
-    if use_python:
-        command = sys.executable
-        cmd_args = ["-m", "codelore", "mcp", ws]
-    else:
-        command = "codelore"
-        cmd_args = ["mcp", ws]
-
-    entry = {"command": command, "args": cmd_args}
-    snippet = {"mcpServers": {"codelore": entry}}
-
     client = args.client
+    if client == "detect":
+        found = detect_installed_tools(ws)
+        if not found:
+            print("No supported AI CLIs or editors detected on PATH.")
+            print("Supported clients: vscode, claude, cursor, codex, gemini, windsurf, zed, cline, opencode, antigravity")
+            return 0
+        print(f"Detected {len(found)} tool(s) for workspace {ws}:")
+        for item in found:
+            status = "configured" if item["configured"] else "ready"
+            print(f"  - {item['name']:<12} [{status}]  ->  {item['setup_cmd']}")
+        return 0
+
+    try:
+        res = build_client_config(ws, client, use_python=args.use_python, write=args.write)
+    except ValueError as exc:
+        print(f"[setup] {exc}", file=sys.stderr)
+        return 1
+
     if client == "claude":
-        cli_cmd = f'claude mcp add codelore -- "{command}" ' + " ".join(f'"{a}"' for a in cmd_args)
         print("Claude Code (CLI one-liner):")
-        print(f"  {cli_cmd}")
+        print(f"  {res['claude_cli']}")
         print("\nOr workspace .mcp.json:")
-        print(json.dumps(snippet, indent=2))
-        target_file = Path(ws) / ".mcp.json"
+        print(res["snippet"])
+    elif client == "vscode":
+        print("VS Code Copilot (.vscode/mcp.json):")
+        print(res["snippet"])
     elif client == "cursor":
         print("Cursor (.cursor/mcp.json):")
-        print(json.dumps(snippet, indent=2))
-        target_file = Path(ws) / ".cursor" / "mcp.json"
+        print(res["snippet"])
+    elif client == "gemini":
+        print("Gemini CLI (.gemini/settings.json):")
+        print(res["snippet"])
     elif client == "codex":
         print("Codex (~/.codex/config.toml):")
-        args_toml = ", ".join(json.dumps(a) for a in cmd_args)
-        print("[mcp_servers.codelore]")
-        print(f"command = {json.dumps(command)}")
-        print(f"args = [{args_toml}]")
-        target_file = None
+        print(res["snippet"], end="")
     else:
-        print(f"{client.capitalize()} MCP config (mcp.json):")
-        print(json.dumps(snippet, indent=2))
-        target_file = Path(ws) / ".mcp.json"
+        print(f"{client.capitalize()} MCP config:")
+        print(res["snippet"])
 
-    if args.write:
-        if target_file is None:
-            print("[setup] --write is only supported for JSON MCP files (.mcp.json / .cursor/mcp.json).", file=sys.stderr)
-            return 1
-        existing: dict[str, object] = {}
-        if target_file.is_file():
-            try:
-                loaded = json.loads(target_file.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    existing = loaded
-            except (OSError, json.JSONDecodeError):
-                existing = {}
-        servers = existing.get("mcpServers")
-        if not isinstance(servers, dict):
-            servers = {}
-            existing["mcpServers"] = servers
-        servers["codelore"] = entry
-        target_file.parent.mkdir(parents=True, exist_ok=True)
-        target_file.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
-        print(f"\n[setup] wrote MCP server entry to {target_file}")
+    if res["written_path"]:
+        print(f"\n[setup] wrote MCP server entry to {res['written_path']}")
     return 0
+
+
+def _cmd_pr_report(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .integrations import generate_pr_report
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    rep = generate_pr_report(
+        ws,
+        base_ref=args.base or "",
+        fail_on_secrets=args.fail_on_secrets,
+        fail_on_cycles=args.fail_on_cycles,
+        min_health=args.min_health,
+    )
+    out_text = json.dumps(rep, indent=2, ensure_ascii=False) if args.json else str(rep["markdown"])
+    if args.output:
+        Path(args.output).write_text(out_text, encoding="utf-8")
+        print(f"[pr-report] wrote {args.output} (health={rep['health_score']}/100, ok={rep['ok']})")
+    else:
+        print(out_text)
+    return 0 if rep["ok"] else 1
+
+
+def _cmd_wrap(args: argparse.Namespace) -> int:
+    """Pipe AST-ranked, secret-redacted codebase context into any external CLI via stdin."""
+    import subprocess
+
+    from .pack import pack_workspace
+
+    cmd = list(args.command or [])
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        print("ERROR: provide a target command after -- (e.g. codelore wrap -q 'auth' -- claude)", file=sys.stderr)
+        return 2
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    pack = pack_workspace(
+        ws,
+        query=args.query or "",
+        budget_tokens=args.budget,
+        max_files=args.top,
+        fmt=args.format,
+        redact=not args.no_redact,
+    )
+    prompt_prefix = f"Question/Task: {args.query}\n\n" if args.query else ""
+    payload = prompt_prefix + pack.content
+    proc = subprocess.run(cmd, input=payload, text=True)
+    return int(proc.returncode)
 
 
 def _add_config_flag(sp: argparse.ArgumentParser) -> None:
@@ -638,13 +677,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
     sp.set_defaults(fn=_cmd_coupling)
 
-    sp = sub.add_parser("setup", help="Generate or write MCP config for Claude Code, Cursor, Codex, etc.")
+    sp = sub.add_parser("setup", help="Detect or write MCP config for VS Code, Claude, Cursor, Codex, Gemini, Zed, etc.")
     sp.add_argument(
         "client",
         nargs="?",
-        default="claude",
-        choices=("claude", "cursor", "codex", "windsurf", "antigravity"),
-        help="Target AI coding client (default: claude)",
+        default="detect",
+        choices=(
+            "detect",
+            "vscode",
+            "claude",
+            "cursor",
+            "codex",
+            "gemini",
+            "windsurf",
+            "zed",
+            "cline",
+            "opencode",
+            "antigravity",
+        ),
+        help="Target AI coding client or 'detect' to scan installed tools (default: detect)",
     )
     sp.add_argument("--workspace", default=".", help="Workspace directory (default: cwd)")
     sp.add_argument(
@@ -655,9 +706,29 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument(
         "--write",
         action="store_true",
-        help="Write/merge into workspace .mcp.json or .cursor/mcp.json",
+        help="Write/merge into workspace MCP config (.vscode/mcp.json, .mcp.json, .cursor/mcp.json, etc.)",
     )
     sp.set_defaults(fn=_cmd_setup)
+
+    sp = sub.add_parser("pr-report", help="Generate CI/PR blast-radius, health & secret gate Markdown/JSON report")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("--base", default="", help="Git base ref to diff against (e.g. origin/main)")
+    sp.add_argument("--fail-on-secrets", action="store_true", help="Exit 1 if hardcoded secrets are detected")
+    sp.add_argument("--fail-on-cycles", action="store_true", help="Exit 1 if circular dependencies exist")
+    sp.add_argument("--min-health", type=int, default=0, help="Exit 1 if architecture health score is below N")
+    sp.add_argument("-o", "--output", default=None, help="Write report to file instead of stdout")
+    sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    sp.set_defaults(fn=_cmd_pr_report)
+
+    sp = sub.add_parser("wrap", help="Pipe AST-ranked, secret-redacted codebase context into any external CLI")
+    sp.add_argument("-w", "--workspace", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("-q", "--query", default="", help="Focus query for AST ranking")
+    sp.add_argument("--budget", type=int, default=8000, help="Target token budget (default: 8000)")
+    sp.add_argument("--top", type=int, default=8, help="Max source files to include")
+    sp.add_argument("--format", choices=("xml", "md", "json"), default="xml", help="Context format")
+    sp.add_argument("--no-redact", action="store_true", help="Disable automatic secret redaction")
+    sp.add_argument("command", nargs=argparse.REMAINDER, help="External CLI command after --")
+    sp.set_defaults(fn=_cmd_wrap)
 
     sp = sub.add_parser("ui", help="Launch zero-dep local Observatory web UI (graph, search, impact, MCP)")
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
