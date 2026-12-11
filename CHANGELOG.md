@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-12
+
+### Added
+
+- **Universal 10-Client Auto-Detection & Native MCP Setup (`codelore/integrations.py`, `codelore setup`)** —
+  `codelore setup detect` automatically discovers installed local editors & AI CLIs on `PATH` and existing workspace configs, and `codelore setup <client> [--write]` generates or safely merges native MCP configs for all **10 clients**: **VS Code** (`.vscode/mcp.json` using `"servers"` + `"type": "stdio"`), **Claude Code** (`.mcp.json`), **Cursor** (`.cursor/mcp.json`), **Codex CLI** (`config.toml`), **Gemini CLI** (`.gemini/settings.json`), **Windsurf**, **Zed** (`context_servers`), **Cline**, **OpenCode** (`opencode.json`), and **Antigravity**.
+- **Universal Pipe Wrapper (`codelore wrap -- <any-cli...>`)** —
+  pipes query-ranked, token-budgeted, secret-redacted workspace context into any downstream CLI tool (`aider`, `ollama`, `llm`, custom scripts) via stdin.
+- **GitHub Actions PR Blast-Radius, Health & Secret Gate (`codelore pr-report` + MCP #15 `codelore_pr_report`)** —
+  computes multi-hop blast radius, minimal `pytest` verification command, 0–100 architecture health score, circular dependencies, and secret findings against any git base ref, emitting a clean GitHub PR Markdown comment and enforcing `--fail-on-secrets`, `--fail-on-cycles`, and `--min-health N` CI exit codes.
+- **Obsidian JSON Canvas 1.0 Spatial Architecture Whiteboard (`Canvas` tab + `/api/canvas`)** —
+  auto-generates a compact multi-column architectural board with smooth Bezier directional edges, draggable file cards (double-click to open), editable sticky notes, `.codelore_cache/canvas.json` persistence, and 1-click **Export `.canvas`** (standard JSON Canvas 1.0 readable natively by Obsidian).
+- **Live File Watcher Sync (`/api/poll`) & Open-in-IDE Deep Links** —
+  the Minimal-Obsidian Vault auto-syncs workspace edits every 2.5s without hanging sockets, and adds 1-click **Open in IDE** (`vscode://`, `cursor://`, `windsurf://`, `zed://`) in the document header and per-symbol AST Outline line jumps.
+- **Thin Official VS Code Extension (`vscode-extension/`)** —
+  zero-npm-dependency VS Code companion embedding `codelore ui` inside a side-by-side Webview panel, displaying a live **Blast-Radius status bar item** for the active editor file, running PR reports, and wiring `.vscode/mcp.json` in one command.
+
 ## [2.3.0] - 2026-12-12
 
 ### Added

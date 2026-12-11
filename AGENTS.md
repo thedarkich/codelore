@@ -8,7 +8,7 @@
 
 **codelore** is a Windows-native, local, Python 3.10+ framework for AI-assisted code analysis & generation. It routes user queries through **two deterministic sidecars** (AST structure + encoder semantic summaries) before handing a structured prompt to a local Ollama **decoder** (default `qwen3:8b`). No vector DBs, no Docker, no cloud APIs.
 
-**Current version:** `2.3.0` (MIT licensed).
+**Current version:** `2.4.0` (MIT licensed).
 
 Ranking is a three-signal blend: **BM25F** (field-weighted over path, defined
 symbols, docstrings/signatures, semantic summaries, and imports/calls, with
@@ -48,12 +48,14 @@ project2/
 │  ├─ router.py                 # BM25F + RRF + PageRank + cAST chunking + stream
 │  ├─ pack.py                   # query-focused, token-budgeted context packer + secret redaction
 │  ├─ diagnostics.py            # Tarjan cycles, layers, temporal coupling, DeepWiki, secret guard, flow trace
-│  ├─ mcp_server.py             # zero-dep JSON-RPC 2.0 MCP stdio server (14 tools)
-│  ├─ web_ui.py                 # zero-dep localhost HTTP API for `codelore ui`
-│  ├─ web_ui_html.py            # self-contained Obsidian-for-Codebases v2.3 Vault SPA
+│  ├─ integrations.py           # 10-client MCP setup/detect, GitHub PR gate, JSON Canvas 1.0 builder
+│  ├─ mcp_server.py             # zero-dep JSON-RPC 2.0 MCP stdio server (15 tools)
+│  ├─ web_ui.py                 # zero-dep localhost HTTP API for `codelore ui` (poll, canvas, clients, vault)
+│  ├─ web_ui_html.py            # self-contained Minimal-Obsidian v2.4 Vault + Canvas SPA
 │  ├─ repl.py                   # interactive REPL, slash commands
 │  ├─ llm_client.py             # Ollama / OpenAI / Anthropic REST wrappers
-│  └─ __main__.py               # argparse CLI (`mcp`, `pack`, `find`, `callers`, `chat`, ...)
+│  └─ __main__.py               # argparse CLI (`mcp`, `setup`, `pr-report`, `wrap`, `ui`, `pack`, ...)
+├─ vscode-extension/            # thin zero-npm-dep VS Code companion extension
 ├─ tests/                       # pytest, mostly mocked
 ├─ benchmarks/                  # benchmark harness (eval, stress, demo tasks)
 ├─ pyproject.toml               # build + tool config (ruff, mypy)

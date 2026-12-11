@@ -1,82 +1,71 @@
 <p align="center">
-  <img src="assets/hero.png" width="100%" alt="codelore v2.3.0 — Obsidian for Codebases & 14-Tool Zero-Dependency MCP Server: Local Graph, Backlinks, Lore Notes, Living DeepWiki, CodeScene Hotspot Treemap & 1.9ms BM25F + PageRank">
+  <img src="assets/hero.png" width="100%" alt="codelore v2.4.0 — Obsidian for Codebases & 15-Tool Universal MCP Server: VS Code Extension, 10 CLIs & Editors, JSON Canvas 1.0 Whiteboard, GitHub PR Gate, Local Graph, Living DeepWiki & 1.9ms BM25F + PageRank">
 </p>
 
 <p align="center">
   <a href="#quickstart-30-seconds"><strong>Quickstart</strong></a>
   &nbsp;·&nbsp;
-  <a href="#observatory-ui">Obsidian Vault UI</a>
+  <a href="#observatory-ui">Obsidian Vault &amp; Canvas</a>
   &nbsp;·&nbsp;
-  <a href="#add-to-your-ai-setup-mcp">14 MCP Tools</a>
+  <a href="#add-to-your-ai-setup-mcp">10 Clients &amp; 15 MCP Tools</a>
+  &nbsp;·&nbsp;
+  <a href="#github-actions-pr-blast-radius-gate">CI PR Gate</a>
   &nbsp;·&nbsp;
   <a href="#the-numbers">Benchmarks</a>
   &nbsp;·&nbsp;
   <a href="#why-codelore">vs Competitors</a>
   &nbsp;·&nbsp;
-  <a href="#usage">CLI &amp; Pack</a>
-  &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v2.3.0 Changelog</a>
+  <a href="CHANGELOG.md">v2.4.0 Changelog</a>
 </p>
 
 ---
 
-**codelore v2.3 is Obsidian for Codebases — built for both humans and AI agents.**
+**codelore v2.4 is Obsidian for Codebases — connected to every AI CLI, every editor, and your GitHub PRs.**
 
-Every codebase has a story: what each file does, how modules call each other, which files secretly change together in Git, and where an edit will break things. **codelore** combines the local-first knowledge-vault UX of **Obsidian** (Multi-Tab Workspace, Live **Local Graph**, **Backlinks & Outgoing Links**, **Hover Page Preview**, **★ Bookmarks**, **#Tags**, **Markdown Lore Notes with `[[wikilinks]]`**, **Physics Sliders & Time-Lapse**) with the best features of **DeepWiki**, **CodeScene**, **GitNexus**, **Repomix**, and **Serena MCP** — in a single **pure Python 3.10+** package (**zero Docker, zero vector DB, zero LSP daemons, zero npm, 100% offline air-gap safe**).
+Every codebase has a story: what each file does, how modules call each other, which files secretly change together in Git, and where an edit will break things. **codelore** combines the minimal local-first vault UX of **Obsidian** (Resizable Splits, Split-Right Dual Pane, **JSON Canvas 1.0 Spatial Whiteboard**, Live **Local Graph**, **Backlinks & Outgoing Links**, **Hover Page Preview**, **Live File Sync**, **Open-in-IDE URI links**, **Markdown Lore Notes with `[[wikilinks]]`**) with a **15-tool MCP server** for **10 AI editors & CLIs**, a thin **VS Code extension**, and a **GitHub Actions PR Blast-Radius Gate** — in a single **pure Python 3.10+** package (**zero Docker, zero vector DB, zero LSP daemons, zero npm, 100% offline air-gap safe**).
 
 ### Quickstart (30 Seconds)
 
 ```bash
 pip install codelore
-codelore ui .                   # launch the offline Obsidian-style Code Vault (Graph, Local Graph, Lore Notes, Wiki, Pack)
-codelore setup claude --write   # or `cursor` / `codex` — wires all 14 MCP tools in one command
+codelore ui .                   # launch the Minimal-Obsidian Code Vault & JSON Canvas 1.0 whiteboard
+codelore setup detect           # auto-detect installed CLIs/editors (VS Code, Claude, Cursor, Codex, Gemini, Zed, OpenCode...)
+codelore setup vscode --write   # or `claude` / `cursor` / `gemini` / `opencode` — wires all 15 MCP tools in one command
+codelore pr-report .            # generate GitHub PR Blast-Radius, Health & minimal pytest gate report
 ```
 
-- **Obsidian-Style 4-Pane Code Vault (`codelore ui .`)** — Browser-style multi-tab workspace, left Vault sidebar (`Files` / `★ Pins` / `# Tags`), right **Live Local Graph (depth 1–3) + Backlinks + Outgoing Links + AST Outline**, persistent Markdown **Lore Notes with clickable `[[file.py]]` wikilinks** (saved in `.codelore_cache/vault.json`), **Hover Page Preview** on every link, **Display & Physics Sliders + Layer Time-Lapse**, `Ctrl+O`/`Ctrl+K` Quick Switcher, and Dark/Light themes.
-
-- **Living DeepWiki & Guided Onboarding (`codelore wiki` / `Wiki` tab)** — Zero-LLM multi-page documentation generated from your AST + PageRank graph: guided **"Start Reading Here"** path, interactive clickable SVG architecture map, top public API cheat sheet, and instant grounded **Ask Codebase** answers.
-- **CodeScene-Style Behavioral Analysis (`codelore coupling` / `Health` tab)** — Single-pass `git log` analysis revealing **Hidden Temporal Coupling** (files that change together in commits with no static import), **Bus-Factor Knowledge Silos**, **Churn × Coupling Hotspots**, Tarjan circular dependencies, orphan modules, and a zero-dep **Secret Leak Guard** with automatic redaction in `codelore pack`.
-- **Breakthrough Zero-Hairball Observatory UI (`codelore ui .`)** — Pure stdlib + offline HTML5 Canvas studio featuring a collapsible **File Explorer sidebar (`B`)**, **4 layouts** (**Constellation + Cluster Hulls**, **Layered Architectural Tiers**, **Radial Blast-Radius Rings**, **CodeScene Hotspot Treemap**), **5 semantic overlays** (`Language`, `Hotspots`, `Cycles`, `Coupling`, `Orphans`), interactive minimap, 1-click HiDPI PNG & Mermaid export, Execution Flow Tracer, and Repomix-style interactive file picker.
-- **Drop-in 14-Tool MCP Server (`codelore mcp` + `codelore setup`)** — JSON-RPC 2.0 stdio server for **Claude Code, Cursor, Codex, Windsurf, Cline, and Antigravity** (`map`, `search`, `symbol`, `callers`, `read_chunks`, `deps`, `impact`, `diff_context`, `health`, `trace`, `wiki`, `coupling`, `pack`, `patch`) with millisecond cold start.
-- **Inverted BM25F + Polyglot PageRank + cAST Chunking** — Splits `camelCase`/`snake_case`, scores 5 AST fields via inverted posting lists + bigram proximity + single-symbol co-occurrence + personalized PageRank across **Python, TypeScript/JS, Go, Rust, Java/Kotlin, and C/C++** (`1.9 ms p50`, `9.2 ms p50 @ 500 files`, **95% cAST token savings**), plus atomic fuzzy `SEARCH/REPLACE` patching.
+- **Minimal-Obsidian Code Vault & JSON Canvas 1.0 (`codelore ui .`)** — Draggable resize handles, Split-Right Dual Pane (`Ctrl+\`), borderless code documents with YAML `Properties`, **Spatial Canvas** whiteboard with `.canvas` export (opens natively in Obsidian!), **Live File Sync** every 2.5s, 1-click **Open in VS Code / Cursor / Windsurf / Zed** (`vscode://file/...:line`), Live Local Graph (depth 1–3), Backlinks, Lore Notes with `[[file.py]]` links, and `Ctrl+O` / `Ctrl+P` switchers.
+- **Universal 10-Client MCP Server (`codelore mcp` + `codelore setup`) + `codelore wrap`** — 15 JSON-RPC 2.0 stdio tools for **VS Code, Claude Code, Cursor, Codex CLI, Gemini CLI, Windsurf, Zed, Cline, OpenCode, and Antigravity**, plus `codelore wrap -q "..." -- <any-cli>` to feed AST-ranked context into any CLI (`aider`, `ollama`, custom scripts).
+- **Thin Official VS Code Extension (`vscode-extension/`)** — Zero-npm-dependency companion embedding the Vault beside your code, showing a live **Blast-Radius status bar** for your active file, and writing `.vscode/mcp.json` in one click.
+- **GitHub Actions PR Blast-Radius & Secret Gate (`codelore pr-report`)** — Posts blast-radius tables, minimal `pytest` commands, 0–100 architecture health grade, circular dependency checks, and leaked secret gates on every PR (`--fail-on-secrets`, `--fail-on-cycles`, `--min-health 80`).
+- **Living DeepWiki, CodeScene Behavioral Git & Inverted BM25F + PageRank** — Zero-LLM multi-page Wiki, Hidden Temporal Coupling & Bus-Factor Silos, Hotspot Treemap, **97.5% Recall@1 / 100% Recall@3** (`1.9 ms p50`, `9.2 ms @ 500 files`, **95% cAST token savings**), and atomic fuzzy `SEARCH/REPLACE` patching.
 
 ---
 
 ## Add to Your AI Setup (MCP)
 
-Install once, plug into any MCP-compatible agent in 10 seconds:
+Install once, plug into **any of 10 editors & AI CLIs** in 10 seconds:
 
 ```bash
 pip install codelore
+codelore setup detect              # scan PATH & workspace for installed editors/CLIs
 ```
 
-### Claude Code (one-liner or auto-write `.mcp.json`)
-```bash
-claude mcp add codelore -- codelore mcp .
-# or auto-generate / write workspace .mcp.json (supports --use-python for GUI PATH safety):
-codelore setup claude --write
-```
+| Client / Editor | 1-Command Setup | Native Config Written |
+| --- | --- | --- |
+| **VS Code** (Copilot Agent) | `codelore setup vscode --write` | `.vscode/mcp.json` (`servers` + `stdio`) |
+| **Claude Code** | `codelore setup claude --write` | `.mcp.json` (`mcpServers`) |
+| **Cursor** | `codelore setup cursor --write` | `.cursor/mcp.json` (`mcpServers`) |
+| **Codex CLI** | `codelore setup codex` | `~/.codex/config.toml` (`[mcp_servers.codelore]`) |
+| **Gemini CLI** | `codelore setup gemini --write` | `.gemini/settings.json` (`mcpServers`) |
+| **OpenCode** | `codelore setup opencode --write` | `opencode.json` (`mcp` local array) |
+| **Zed** | `codelore setup zed` | `settings.json` (`context_servers`) |
+| **Windsurf / Cline / Antigravity** | `codelore setup windsurf --write` | `.mcp.json` (`mcpServers`) |
+| **Any other CLI** (`aider`, `ollama`, scripts) | `codelore wrap -q "auth" -- ollama run qwen3:8b` | Pipes AST-packed, redacted context via `stdin` |
 
-### Cursor / Windsurf / Cline / Codex / Antigravity
-```bash
-codelore setup cursor --write      # writes .cursor/mcp.json
-codelore setup codex               # prints ~/.codex/config.toml block
-```
+> **VS Code Extension:** Open [`vscode-extension/`](vscode-extension/) to get the embedded Obsidian Vault panel, live **Blast-Radius status bar** for your active file, and 1-click `.vscode/mcp.json` wiring — zero npm dependencies.
 
-Or paste manually into your MCP config (`mcp.json` / `.cursor/mcp.json` / `claude_desktop_config.json`):
-
-```json
-{
-  "mcpServers": {
-    "codelore": {
-      "command": "codelore",
-      "args": ["mcp", "."]
-    }
-  }
-}
-```
-
-### 14 Surgical MCP Tools Exposed
+### 15 Surgical MCP Tools Exposed
 
 | Tool | What it gives your agent |
 | --- | --- |
@@ -94,6 +83,34 @@ Or paste manually into your MCP config (`mcp.json` / `.cursor/mcp.json` / `claud
 | `codelore_coupling` | CodeScene-style behavioral git analysis: hidden temporal coupling (files co-changing without static imports) & bus-factor knowledge silos |
 | `codelore_pack` | Generate a query-focused, token-budgeted XML / Markdown / JSON context pack with automatic secret redaction |
 | `codelore_patch` | Atomically validate (`dry_run`) and apply `SEARCH/REPLACE` hunks with span-exact fuzzy alignment and auto-rescan |
+| `codelore_pr_report` | Generate a CI-ready PR Blast-Radius, Health & Secret Gate report + Markdown comment against any git base ref |
+
+---
+
+## GitHub Actions PR Blast-Radius Gate
+
+Drop this 12-line workflow into `.github/workflows/codelore-pr.yml` to enforce secret safety, cycle checks, health thresholds, and blast-radius reports on every pull request — zero API keys required:
+
+```yaml
+name: codelore PR Intelligence
+on: [pull_request]
+jobs:
+  codelore-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install codelore
+      - run: |
+          codelore pr-report . \
+            --base origin/${{ github.base_ref }} \
+            --fail-on-secrets \
+            --min-health 75 \
+            -o pr-report.md
+          cat pr-report.md >> $GITHUB_STEP_SUMMARY
+```
 
 ---
 
@@ -112,8 +129,8 @@ codelore ui .
 <table>
   <tr>
     <td width="50%">
-      <img src="assets/observatory-graph-forces.png" width="100%" alt="codelore ui — Global Graph with Obsidian Display & Physics Sliders (Repel Force, Link Distance, Text Fade, Time-Lapse Animate)">
-      <p align="center"><sub><strong>Global Graph + Physics &amp; Time-Lapse</strong> — Live Repel/Link/Fade sliders, Cluster Hulls, Local Graph &amp; Backlinks</sub></p>
+      <img src="assets/observatory-canvas.png" width="100%" alt="codelore ui — Obsidian JSON Canvas 1.0 Spatial Architecture Whiteboard with Bezier edges, draggable file cards, sticky notes & Export .canvas">
+      <p align="center"><sub><strong>Spatial Canvas (JSON Canvas 1.0)</strong> — Auto-laid architecture board, draggable cards, sticky notes &amp; native Obsidian <code>.canvas</code> export</sub></p>
     </td>
     <td width="50%">
       <img src="assets/observatory-treemap.png" width="100%" alt="codelore ui — True Split-Right Dual Pane (Ctrl+\): Global Graph + Borderless Code Document side-by-side with resizable panes">
@@ -123,11 +140,11 @@ codelore ui .
   <tr>
     <td width="50%">
       <img src="assets/observatory-light.png" width="100%" alt="codelore ui — Obsidian Minimal Light Vault Theme with Lore Notes, Backlinks & Local Graph">
-      <p align="center"><sub><strong>Obsidian Minimal Light Theme</strong> — Properties frontmatter, <code>[[wikilinks]]</code>, Backlinks &amp; Affected Tests</sub></p>
+      <p align="center"><sub><strong>Obsidian Minimal Light Theme</strong> — Properties frontmatter, <code>[[wikilinks]]</code>, Backlinks &amp; Open-in-IDE links</sub></p>
     </td>
     <td width="50%">
-      <img src="assets/observatory-pack.png" width="100%" alt="codelore ui — Interactive Context Packer with Recipes, File Picker Checkboxes & Secret Shield">
-      <p align="center"><sub><strong>Interactive Context Packer</strong> — 1-click Recipes (incl. ★ Bookmarks), File Picker &amp; Secret Shield</sub></p>
+      <img src="assets/observatory-graph-forces.png" width="100%" alt="codelore ui — Global Graph with Obsidian Display & Physics Sliders (Repel Force, Link Distance, Text Fade, Time-Lapse Animate)">
+      <p align="center"><sub><strong>Global Graph + Physics &amp; Time-Lapse</strong> — Live Repel/Link/Fade sliders, Live File Sync, Local Graph &amp; Backlinks</sub></p>
     </td>
   </tr>
 </table>
@@ -189,19 +206,19 @@ Reproducible with zero LLM required (`python benchmarks/retrieval_benchmark.py`)
 
 ## Why codelore
 
-| Capability | **codelore v2.3** | DeepWiki | CodeScene | GitNexus | Serena MCP | Repomix |
+| Capability | **codelore v2.4** | DeepWiki | CodeScene | GitNexus | Serena MCP | Repomix |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | 100% local, zero Docker / zero npm / free | **Yes** | Cloud | Paid | No (Node) | Yes | No (Node) |
 | Zero per-language LSP daemon setup | **Yes** | Yes | Yes | Yes | No (LSP) | Yes |
+| Obsidian Vault + JSON Canvas 1.0 + Open-in-IDE | **Yes (offline)** | Static | Web SaaS | Graph only | No | No |
 | Living Wiki + Start Here + SVG Map | **Yes (0 LLM)** | Yes (LLM) | No | Partial | No | No |
-| Treemap + Layered + Constellation + Radial UI | **Yes (offline)** | Static | Web SaaS | Graph only | No | No |
 | Hidden Temporal Coupling & Bus-Factor Silos | **Yes** | No | Yes | No | No | No |
 | Hybrid BM25F + Polyglot PageRank (`~2 ms`) | **Yes** | Cloud | No | Graph/BM25 | No | No |
 | Cross-file symbol, caller & flow tracer | **Yes** | No | No | Yes | Yes (LSP) | No |
 | Interactive `pack` + Auto Secret Redaction | **Yes** | No | No | No | No | Static + Secretlint |
-| Multi-hop blast-radius + git diff impact | **Yes** | No | PR Gate | Yes | No | No |
-| Atomic fuzzy `SEARCH/REPLACE` patch | **Yes** | No | No | No | Yes | No |
-| 14-tool MCP server + air-gap offline mode | **Yes** | No | No | MCP | MCP | MCP |
+| GitHub PR Blast-Radius & Health CI Gate | **Yes (free)** | No | Paid | No | No | No |
+| VS Code Extension + 10-Client Auto Setup | **Yes** | No | IDE Plugin | No | Manual | No |
+| 15-tool MCP server + `wrap` for any CLI | **Yes** | No | No | MCP | MCP | MCP |
 
 ---
 
