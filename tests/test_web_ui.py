@@ -69,19 +69,27 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
             assert "Codebase Observatory" in html
             assert "graphCanvas" in html
 
-        # 2. /api/overview returns graph nodes, edges, stats, health summary, and 12 MCP tools
+        # 2. /api/overview returns graph nodes, edges, stats, health summary, and 14 MCP tools
         ov = _get_json(f"{base}/api/overview")
         assert ov["stats"]["files"] == 3
         assert ov["stats"]["edges"] >= 2
         assert ov["stats"]["health_score"] == 100
-        assert len(ov["mcp_tools"]) == 12
+        assert len(ov["mcp_tools"]) == 14
         node_ids = {n["id"] for n in ov["nodes"]}
         assert {"core.py", "gateway.py", "tests/test_gateway.py"} == node_ids
 
-        # 2b. /api/health & /api/trace endpoints
+        # 2b. /api/health, /api/wiki, /api/ask & /api/trace endpoints
         hl = _get_json(f"{base}/api/health")
         assert hl["score"] == 100
         assert "flowchart LR" in hl["architecture"]["mermaid"]
+
+        wk = _get_json(f"{base}/api/wiki")
+        assert wk["reading_path"]
+        assert wk["pages"]
+
+        ak = _get_json(f"{base}/api/ask?q=verify+jwt+signature")
+        assert ak["summary_bullets"]
+        assert ak["results"][0]["path"] == "core.py"
 
         tr = _get_json(f"{base}/api/trace?source=tests/test_gateway.py&target=core.py")
         assert tr["found"] is True
@@ -114,10 +122,13 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         assert imp["target_kind"] == "symbol"
         assert "gateway.py" in imp["direct_dependents"]
 
-        # 7. /api/pack generates XML context bundle
+        # 7. /api/pack generates XML context bundle (query-focused + custom files)
         pk = _get_json(f"{base}/api/pack?q=jwt&budget=4000&format=xml")
         assert "<codelore_pack" in pk["content"]
         assert pk["files_included"][0] == "core.py"
+
+        pk_custom = _get_json(f"{base}/api/pack?files=gateway.py&budget=4000&format=xml")
+        assert pk_custom["files_included"] == ["gateway.py"]
 
         # 8. POST /api/mcp/call invokes MCP tools live
         mcp_res = _post_json(
