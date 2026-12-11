@@ -333,17 +333,27 @@ class ObservatoryState:
             q = query.strip()
             if q:
                 defs = idx.find_symbol(q, exact=False, kind=kind or None, limit=limit)
+                out: list[dict[str, Any]] = []
+                for d in defs:
+                    row = d.to_dict()
+                    row["caller_count"] = len(idx.find_callers(d.name, limit=50))
+                    out.append(row)
             else:
-                defs = [
+                candidates = [
                     d
                     for d in idx.definitions
-                    if (not kind or d.kind == kind) and d.kind not in ("variable", "key", "field")
-                ][:limit]
-            out: list[dict[str, Any]] = []
-            for d in defs:
-                row = d.to_dict()
-                row["caller_count"] = len(idx.find_callers(d.name, limit=50))
-                out.append(row)
+                    if (not kind or d.kind == kind)
+                    and d.kind in ("class", "function", "async_function", "method", "async_method")
+                    and not d.name.startswith("_")
+                ]
+                ranked_rows: list[tuple[tuple[int, int, str], dict[str, Any]]] = []
+                for d in candidates:
+                    cc = len(idx.find_callers(d.name, limit=50))
+                    row = d.to_dict()
+                    row["caller_count"] = cc
+                    ranked_rows.append(((1 if _is_test_path(d.path) else 0, -cc, d.qualname.lower()), row))
+                ranked_rows.sort(key=lambda item: item[0])
+                out = [row for _, row in ranked_rows[:limit]]
             return {"query": q, "count": len(out), "total_definitions": len(idx.definitions), "symbols": out}
 
     def impact(self, target: str, depth: int = 3) -> dict[str, Any]:

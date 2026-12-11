@@ -623,6 +623,7 @@ pre.code {
           <input class="input" id="searchInput" style="flex:1" placeholder="Ask a question or enter symbol/identifier (e.g. 'apply fuzzy patch' or 'verify jwt')..." />
           <button class="btn btn-primary" id="btnRunSearch">Search</button>
         </div>
+        <div class="chip-list" id="searchSuggestions"></div>
         <div id="searchResults" style="display:flex;flex-direction:column;gap:14px"></div>
       </div>
     </section>
@@ -972,6 +973,7 @@ pre.code {
     if (name === 'graph') { resizeCanvas(); drawGraph(); }
     if (name === 'symbols' && !$('symTbody').children.length) loadSymbols();
     if (name === 'health') loadHealth();
+    if (name === 'pack' && !S.lastPack) runPack();
     if (name === 'mcp') { loadMcpSetup(); loadDiff(); }
   }
   document.querySelectorAll('.rail-btn').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
@@ -1066,9 +1068,13 @@ pre.code {
       [0, 1, 2, 3].forEach(r => {
         const arr = rings[r];
         arr.forEach((n, i) => {
-          const ang = (i / Math.max(1, arr.length)) * Math.PI * 2 - Math.PI / 2;
-          n.tx = Math.cos(ang) * radii[r];
-          n.ty = Math.sin(ang) * radii[r];
+          if (r === 0) {
+            n.tx = 0; n.ty = 0;
+          } else {
+            const ang = (i / Math.max(1, arr.length)) * Math.PI * 2 - Math.PI / 2;
+            n.tx = Math.cos(ang) * radii[r];
+            n.ty = Math.sin(ang) * radii[r];
+          }
           if (!Number.isFinite(n.x)) { n.x = n.tx; n.y = n.ty; }
         });
       });
@@ -2093,6 +2099,23 @@ pre.code {
     $('mcpToolSelect').innerHTML = ov.mcp_tools.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join('');
     $('fileDatalist').innerHTML = ov.nodes.map(n => `<option value="${esc(n.id)}"></option>`).join('');
 
+    // Populate Search quick-query chips from top PageRank production hubs
+    const topHubs = ov.nodes
+      .filter(n => !n.is_test)
+      .slice()
+      .sort((a, b) => (b.pagerank - a.pagerank) || (b.in_degree - a.in_degree))
+      .slice(0, 6)
+      .map(n => n.label.replace(/\.[^.]+$/, '').replace(/_/g, ' '));
+    const sugEl = $('searchSuggestions');
+    if (sugEl) {
+      sugEl.innerHTML = '<span style="font-size:11px;color:var(--text-dim);align-self:center;margin-right:4px">Try:</span>' +
+        topHubs.map(q => `<span class="chip" data-sq="${esc(q)}">${esc(q)}</span>`).join('');
+      sugEl.querySelectorAll('[data-sq]').forEach(c => c.addEventListener('click', () => {
+        $('searchInput').value = c.dataset.sq;
+        runSearch();
+      }));
+    }
+
     S.nodes = ov.nodes.map(n => ({
       ...n,
       r: Math.max(9, Math.min(24, 9 + Math.sqrt(n.in_degree + 1) * 4.2 + (n.pagerank || 0) * 26)),
@@ -2106,8 +2129,15 @@ pre.code {
     updateLegend();
     fitView();
 
-    // Support bookmarkable query params: ?view=health&layout=layered&overlay=hotspots&select=path&src=...&dst=...
+    // Support bookmarkable query params: ?view=health&layout=layered&overlay=hotspots&select=path&src=...&dst=...&theme=light
     const qp = new URLSearchParams(window.location.search);
+    if (qp.get('theme') === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+    }
+    const reqSelect = qp.get('select');
+    if (reqSelect && S.nodeMap.has(reqSelect)) {
+      await selectFile(reqSelect);
+    }
     const reqLayout = qp.get('layout');
     if (reqLayout && ['constellation', 'layered', 'radial'].includes(reqLayout)) {
       S.layout = reqLayout;
@@ -2115,6 +2145,8 @@ pre.code {
       computeTargetPositions();
       S.nodes.forEach(n => { if (Number.isFinite(n.tx)) { n.x = n.tx; n.y = n.ty; } });
       S.simTicks = 0;
+      fitView();
+    } else if (reqSelect) {
       fitView();
     }
     const reqOverlay = qp.get('overlay');
@@ -2124,14 +2156,13 @@ pre.code {
       updateLegend();
       drawGraph();
     }
-    const reqSelect = qp.get('select');
-    if (reqSelect && S.nodeMap.has(reqSelect)) {
-      await selectFile(reqSelect);
-      fitView();
-    }
     const reqView = qp.get('view');
     if (reqView && ['graph', 'search', 'symbols', 'trace', 'health', 'pack', 'mcp'].includes(reqView)) {
       switchView(reqView);
+      if (reqView === 'search' && qp.get('q')) {
+        $('searchInput').value = qp.get('q');
+        await runSearch();
+      }
       if (reqView === 'trace' && qp.get('src')) {
         $('traceSrc').value = qp.get('src');
         $('traceDst').value = qp.get('dst') || '';
