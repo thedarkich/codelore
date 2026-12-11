@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-12
+
+### Added
+
+- **Living DeepWiki & Guided Onboarding (`codelore wiki` + MCP #13 `codelore_wiki` + Observatory `Wiki` tab)** —
+  zero-LLM, always-up-to-date multi-page codebase wiki with a guided
+  "Start Reading Here" onboarding path, interactive clickable SVG cluster
+  architecture map, per-module pages, top public API cheat sheet, and inline
+  "Ask Repo" Q&A.
+- **CodeScene-Style Behavioral Git Analysis (`codelore coupling` + MCP #14 `codelore_coupling`)** —
+  single-pass `git log` analysis (`git_history_analysis`) detecting **Hidden
+  Temporal Coupling** (files that historically co-change in commits without
+  static imports) and **Bus-Factor Knowledge Silos** (single-author ownership
+  risk), rendered both in `Health` tables and as dashed violet arcs on the
+  Graph `Coupling` overlay.
+- **CodeScene Hotspot Treemap & Collapsible File Explorer (`codelore ui .`)** —
+  added a 4th zero-hairball graph layout (`Treemap`: nested folder heatmap sized
+  by code complexity and colored by Language or Hotspot Risk), a collapsible
+  left File Explorer sidebar (`B` key) with 1-click guided actions, instant
+  zero-LLM grounded answers (`/api/ask`), interactive file-picker checkboxes &
+  preset recipes in `Pack`, auto-filled example arguments for all 14 MCP tools,
+  and a `? Guide` shortcut cheatsheet.
+
 ## [2.1.0] - 2026-12-12
 
 ### Added

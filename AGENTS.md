@@ -8,7 +8,7 @@
 
 **codelore** is a Windows-native, local, Python 3.10+ framework for AI-assisted code analysis & generation. It routes user queries through **two deterministic sidecars** (AST structure + encoder semantic summaries) before handing a structured prompt to a local Ollama **decoder** (default `qwen3:8b`). No vector DBs, no Docker, no cloud APIs.
 
-**Current version:** `2.1.0` (MIT licensed).
+**Current version:** `2.2.0` (MIT licensed).
 
 Ranking is a three-signal blend: **BM25F** (field-weighted over path, defined
 symbols, docstrings/signatures, semantic summaries, and imports/calls, with
@@ -47,10 +47,10 @@ project2/
 │  ├─ patch.py                  # SEARCH/REPLACE patch parsing + atomic apply
 │  ├─ router.py                 # BM25F + RRF + PageRank + cAST chunking + stream
 │  ├─ pack.py                   # query-focused, token-budgeted context packer + secret redaction
-│  ├─ diagnostics.py            # Tarjan cycles, layers, git hotspots, secret guard, auto-wiki, flow trace
-│  ├─ mcp_server.py             # zero-dep JSON-RPC 2.0 MCP stdio server (12 tools)
+│  ├─ diagnostics.py            # Tarjan cycles, layers, temporal coupling, DeepWiki, secret guard, flow trace
+│  ├─ mcp_server.py             # zero-dep JSON-RPC 2.0 MCP stdio server (14 tools)
 │  ├─ web_ui.py                 # zero-dep localhost HTTP API for `codelore ui`
-│  ├─ web_ui_html.py            # self-contained offline Observatory v2.1 SPA
+│  ├─ web_ui_html.py            # self-contained offline Observatory v2.2 SPA
 │  ├─ repl.py                   # interactive REPL, slash commands
 │  ├─ llm_client.py             # Ollama / OpenAI / Anthropic REST wrappers
 │  └─ __main__.py               # argparse CLI (`mcp`, `pack`, `find`, `callers`, `chat`, ...)
