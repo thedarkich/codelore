@@ -1,33 +1,86 @@
 <p align="center">
-  <img src="assets/hero.png" width="100%" alt="codelore v1.3.0 — Grounded Code Intelligence on consumer hardware: 96% vs 16% unseen code accuracy, 3.7 ms PageRank at 255 files, 9.2 GB peak VRAM, 14+ languages, zero cloud/Docker/vector DB">
+  <img src="assets/hero.png" width="100%" alt="codelore v2.0.0 — Grounded Code Intelligence & Zero-Dependency MCP Server: 97.5% Recall@1, 100.0% Recall@3, 0.9834 MRR, 1.9-3.9ms inverted BM25F + Polyglot PageRank + cAST Chunking + 10 MCP Tools">
 </p>
 
 <p align="center">
-  <a href="#getting-started"><strong>Quickstart</strong></a>
+  <a href="#add-to-your-ai-setup-mcp"><strong>Add via MCP</strong></a>
   &nbsp;·&nbsp;
   <a href="#the-numbers">Benchmarks</a>
   &nbsp;·&nbsp;
+  <a href="#why-codelore">vs Competitors</a>
+  &nbsp;·&nbsp;
   <a href="#how-it-works">Architecture</a>
   &nbsp;·&nbsp;
-  <a href="#0-desktop-app-no-terminal-needed">Desktop GUI</a>
+  <a href="#usage">CLI &amp; Pack</a>
   &nbsp;·&nbsp;
   <a href="#configuration">BYO Models</a>
   &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v1.3.0 Changelog</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/TheDarkich/codelore/releases">Releases</a>
+  <a href="CHANGELOG.md">v2.0.0 Changelog</a>
 </p>
 
 ---
 
-Every codebase has a story: what each file does, how modules depend on each other, and where a change will break things. **codelore** reads that story — **AST skeletons, 120-word semantic summaries, and import-graph PageRank** — and routes only the relevant chapters to the decoder, so even a small 8B local model answers like it wrote the code itself.
+Every codebase has a story: what each file does, how modules call each other, and where a change will break things. **codelore v2.0** turns your repository into a fast, deterministic **AST + BM25F + Polyglot PageRank + Symbol Graph** sidecar — usable both as a **zero-dependency MCP server** inside **Claude Code, Cursor, Codex, Windsurf, Cline, and Antigravity** and as a standalone **local AI coding assistant & context packer**.
 
-Works fully offline through [Ollama](https://ollama.com), or split across any local/cloud OpenAI-compatible or Anthropic endpoint (`codelore.toml`). Pure Python 3.10+, stdlib-first (one `requests` dependency), zero telemetry, zero Docker, zero vector DB.
+Pure Python 3.10+, stdlib-first (one `requests` dependency), **zero Docker, zero vector DB, zero LSP daemons, zero telemetry**, and air-gap safe (`CODELORE_OFFLINE=1`).
 
-- **Fully local & air-gap ready** — Only one file (`llm_client.py`) touches the network (`localhost:11434` by default); `CODELORE_OFFLINE=1` hard-fails any non-localhost endpoint at startup.
-- **14+ language AST sidecars** — True Python `ast` skeletons plus zero-dependency outline extractors for TS/JS, Java, Kotlin, Go, Rust, C/C++/C#, Swift, Lua, Ruby, PHP, shell, SQL, and JSON cached with SHA-256 invalidation (`~2 ms/file` warm).
-- **Atomic `SEARCH/REPLACE` + `/fix` loop** — Exact → whitespace → 85% fuzzy matching with all-or-nothing apply (workspace-jailed against `../` escape) and iterative test verification until green.
-- **Refuses to hallucinate** — Tested on invented symbols with zero training prior (`96%` vs `16%` naive paste); explicitly declines questions about nonexistent modules.
+- **Drop-in MCP server (`codelore mcp` + `codelore setup`)** — 10 surgical tools (`map`, `search`, `symbol`, `callers`, `read_chunks`, `deps`, `impact`, `diff_context`, `pack`, `patch`) over standard JSON-RPC 2.0 stdio. One-command config writer (`codelore setup claude --write` / `codelore setup cursor --write`) that cold-starts in milliseconds with zero network calls.
+- **Inverted BM25F + Bigram Proximity + Weighted RRF + Polyglot PageRank** — Splits `camelCase`/`snake_case` identifiers, scores 5 AST fields via inverted posting lists with IDF + length normalization + query-coverage coordination + single-symbol co-occurrence + adjacent phrase bigrams, and runs array-indexed personalized PageRank across **Python (incl. relative imports), TypeScript/JS, Go, Rust, Java/Kotlin, and C/C++** import + call graphs (`1.9–3.9 ms p50`, `9.2 ms p50` at 500 files).
+- **Multi-hop blast-radius & git-diff intelligence** — `codelore impact` / `codelore_impact` traverses reverse imports + callers up to N hops to surface every dependent file, risk level, and the exact test files to run before editing; `codelore_diff_context` maps uncommitted git changes to affected callers and tests.
+- **cAST-style AST-boundary chunking** — Extracts syntactically complete functions/classes (`ast.parse`-verified for Python, brace-matched for TS/JS/Go/Rust/Java/C++) plus compact module imports instead of naive fixed-line slices — cutting file-read tokens by up to **95%** without bisecting code.
+- **Query-focused context packing (`codelore pack`)** — Repomix-style XML/Markdown/JSON output, automatically ranked to your query and fitted into an exact token budget.
+- **Atomic `SEARCH/REPLACE` + `/fix` loop** — Exact → whitespace → span-exact 85% fuzzy matching, CRLF preservation, workspace-jailed against `../` escapes, and iterative test verification until green.
+
+---
+
+## Add to Your AI Setup (MCP)
+
+Install once, plug into any MCP-compatible agent in 10 seconds:
+
+```bash
+pip install codelore
+```
+
+### Claude Code (one-liner or auto-write `.mcp.json`)
+```bash
+claude mcp add codelore -- codelore mcp .
+# or auto-generate / write workspace .mcp.json (supports --use-python for GUI PATH safety):
+codelore setup claude --write
+```
+
+### Cursor / Windsurf / Cline / Codex / Antigravity
+```bash
+codelore setup cursor --write      # writes .cursor/mcp.json
+codelore setup codex               # prints ~/.codex/config.toml block
+```
+
+Or paste manually into your MCP config (`mcp.json` / `.cursor/mcp.json` / `claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "codelore": {
+      "command": "codelore",
+      "args": ["mcp", "."]
+    }
+  }
+}
+```
+
+### 10 Surgical MCP Tools Exposed
+
+| Tool | What it gives your agent |
+| --- | --- |
+| `codelore_map` | PageRank-prioritized repo symbol map (classes, functions, variables) at ~1% the tokens of reading files |
+| `codelore_search` | Inverted BM25F + Import/Call PageRank (+ optional RRF embeddings) ranking with match reasons |
+| `codelore_symbol` | Locate class, function, method, or variable definitions across 14+ languages with exact line ranges & signatures |
+| `codelore_callers` | Find every caller, subclass, import, and cross-file reference to a symbol (zero LSP setup) |
+| `codelore_read_chunks` | Read AST-boundary-complete source chunks targeted to a query or symbol within a strict char budget |
+| `codelore_deps` | Inspect outgoing imports and incoming `imported_by` edges for any file |
+| `codelore_impact` | Multi-hop blast-radius analysis for a file or symbol: direct callers, transitive dependents, risk rating, and affected tests |
+| `codelore_diff_context` | Map current `git diff` changes to modified symbols, reverse dependents, and recommended tests |
+| `codelore_pack` | Generate a query-focused, token-budgeted XML / Markdown / JSON context pack |
+| `codelore_patch` | Atomically validate (`dry_run`) and apply `SEARCH/REPLACE` hunks with span-exact fuzzy alignment and auto-rescan |
 
 ---
 
@@ -37,26 +90,62 @@ Works fully offline through [Ollama](https://ollama.com), or split across any lo
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/benchmark-light.svg">
-    <img src="assets/benchmark-dark.svg" width="100%" alt="codelore benchmarks: 96% vs 16% gold-answer accuracy on unseen 68-file code, 0.846 vs 0.666 OSS grounding, 3.7 ms PageRank at 255 files, 9.2 GB peak VRAM">
+    <img src="assets/benchmark-dark.svg" width="100%" alt="codelore v2.0 benchmarks: 97.5% Recall@1 and 100.0% Recall@3 across 40 queries (+42.5pp vs v1.3), 0.9834 MRR, 1.9-3.9ms p50 latency, 9.2ms at 500 files, 96% unseen code accuracy">
   </picture>
 </p>
 
-**On code the decoder has never seen** (synthetic 68-file repo, invented symbols, zero training prior) — the honest test for a private codebase:
+### 1. Deterministic Retrieval, Chunking & 500-File Scale Benchmark (`v2.0` vs `v1.3`)
+
+Reproducible with zero LLM required (`python benchmarks/retrieval_benchmark.py`) across **40 queries** spanning a 60-file polyglot microservice repo (Python + TypeScript + Go + Rust), `codelore`'s own repository, and the 68-file unseen `astrolabe` repo — plus a **500-file polyglot monorepo scale test**:
+
+| Suite | Metric | `v1.3.0` | `v2.0.0` | Gain |
+| --- | --- | ---: | ---: | ---: |
+| **Polyglot** (Py + TS + Go + Rust, 60 files) | Recall@1 / Recall@3 | 55.6% / 55.6% | **94.4% / 100.0%** | **+38.8 pp / +44.4 pp** |
+| **Polyglot** | Rank p50 / Graph edges | 11.31 ms / 2 | **1.92 ms / 8** | **5.9× faster · 4.0× edges** |
+| **codelore self-bench** (36 real files) | Recall@1 / MRR | 58.3% / 0.719 | **100.0% / 1.000** | **+41.7 pp (12/12)** |
+| **codelore self-bench** | Rank p50 latency | 25.87 ms | **3.87 ms** | **6.7× faster** |
+| **Unseen `astrolabe`** (68 files) | Recall@1 / MRR | 50.0% / 0.576 | **100.0% / 1.000** | **+50.0 pp (10/10)** |
+| **Unseen `astrolabe`** | Rank p50 latency | 12.94 ms | **2.69 ms** | **4.8× faster** |
+| **OVERALL (40 queries)** | **Recall@1 / Recall@3** | **55.0% / 67.5%** | **97.5% / 100.0%** | **+42.5 pp / +32.5 pp** |
+| **OVERALL (40 queries)** | **MRR / NDCG@3** | **0.6146 / 0.6191** | **0.9834 / 0.9875** | **+60%** |
+| **500-file monorepo scale** (Py/TS/Go/Rust) | R@1 / R@3 / p50 | — | **94.4% / 100.0% / 9.2 ms** | **Sub-10ms @ 500 files** |
+| **cAST Chunking** (500-line Py & TS) | Valid Python syntax / Edit late-fn | False / False | **True / True** | **95.0% token savings** |
+
+### 2. End-to-End Local LLM Benchmarks (Ollama, RTX 4070 SUPER 12 GB)
+
+**On code the decoder has never seen** (synthetic 68-file `astrolabe` repo, invented symbols, zero training prior):
 
 | | Gold answers (`qwen3:8b`) | Grounding |
 | --- | --- | --- |
 | **codelore** | **24–25 / 25 (96%)** | **0.85–0.95** |
 | Baseline (paste top files) | 3–4 / 25 (12–16%) | 0.87 |
 
-**On 6 famous OSS repos** (`click`, `requests`, `flask`, `fastapi`, `rich`, `sqlalchemy`), the model already knows the code from pretraining, yet codelore still wins the blended score (**0.784 vs. 0.727**) and context grounding (**0.846 vs. 0.666** — the decoder reads *relevant chunks* of top-3 files rather than truncated file heads).
+**On 6 famous OSS repos** (`click`, `requests`, `flask`, `fastapi`, `rich`, `sqlalchemy`), codelore wins both blended score (**0.784 vs. 0.727**) and context grounding (**0.846 vs. 0.666**).
 
-| Stage | Latency (RTX 4070 SUPER, 12 GB) |
+| Stage | Latency |
 | --- | --- |
-| AST re-scan (13 files) | `~3 ms` cached · `~30 ms` cold |
+| Rank query (`n=100`, 68-file repo) | `4.6 ms` p50 · `6.5 ms` p95 |
+| Patch throughput (`apply_patch`) | `6,151 hunks/s` (atomic, CRLF-safe) |
 | Import-graph PageRank | `3.7 ms` @ 255 files |
-| Semantic compression (`qwen3:0.6b`) | `0.5–0.9 s/file` |
-| Embeddings (`nomic-embed-text`) | `50 ms/file` |
+| Semantic compression (`qwen3:0.6b`, optional) | `0.5–0.9 s/file` |
 | Decoder answer (`qwen3:8b`, ~9.2 GB co-resident) | `4–13 s` streaming |
+
+---
+
+## Why codelore
+
+| Capability | **codelore v2.0** | Serena MCP | Repomix | Local RAG MCPs |
+| --- | :---: | :---: | :---: | :---: |
+| Zero Docker / zero vector DB | **Yes** | Yes | Yes | Usually No |
+| Zero per-language LSP daemon setup | **Yes** | No (LSP per lang) | Yes | Yes |
+| Hybrid BM25F + Polyglot PageRank | **Yes** | No | No | Vector-only |
+| Cross-file symbol & caller lookup | **Yes** | Yes (via LSP) | No | No |
+| Multi-hop blast-radius + git diff impact | **Yes** | No | No | No |
+| cAST AST-boundary chunk reader | **Yes** | Symbol-level | Full file | Fixed windows |
+| Query-focused token-budgeted `pack` | **Yes** | No | Static dump | No |
+| Atomic fuzzy `SEARCH/REPLACE` patch | **Yes** | Yes | No | No |
+| Standalone local chat + `/fix` + GUI | **Yes** | No | No | No |
+| Hard offline air-gap (`CODELORE_OFFLINE=1`) | **Yes** | Local | Local | Varies |
 
 ---
 
@@ -66,116 +155,51 @@ Works fully offline through [Ollama](https://ollama.com), or split across any lo
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg">
-    <img src="assets/architecture-dark.svg" width="100%" alt="codelore three-signal hybrid retrieval and atomic patch pipeline: local AST/semantic/embedding JSON sidecar feeding lexical, cosine, and PageRank ranking into structured grounded prompts and atomic SEARCH/REPLACE patch application">
+    <img src="assets/architecture-dark.svg" width="100%" alt="codelore v2.0 architecture: AST + polyglot import/call sidecar feeding BM25F, RRF embeddings, Personalized PageRank, SymbolIndex, cAST chunker, MCP server, context packer, and atomic patch engine">
   </picture>
 </p>
 
-Three complementary retrieval signals blended adaptively per query:
+Three complementary retrieval signals fused per query:
 
 | Signal | Mechanism | Cost |
 | --- | --- | --- |
-| **Lexical** | Weighs path (`×3`), symbol (`×2`), and summary (`×1`) at word boundaries | `~free` |
-| **Embedding** *(optional)* | Cosine similarity over encoder summaries; rescues paraphrase queries | `50 ms/file` |
-| **Import-graph PageRank** | Personalized PageRank (damping `0.85`, 30 iters) over module imports, degree-capped against ranking-sink hijacking | `3.7 ms @ 255 files` |
-
-The blend hands the decoder a structured prompt — `<project_map>` (every file's symbols, zero LLM cost), `<ast_structure>` skeletons, `<semantic_logic>` summaries, `<history>`, and raw source chunks of top files (top-1 on edit intent, top-3 on explain/defect queries).
+| **BM25F + Co-Occurrence** | 5 weighted fields (path, symbols, docs/signatures, summaries, refs) with camel/snake splitting, IDF, length norm, and single-symbol co-occurrence | `~1 ms` |
+| **Embedding + RRF** *(optional)* | Cosine similarity over encoder summaries fused with BM25F via Weighted Reciprocal Rank Fusion (`k=40`) | `50 ms/file` |
+| **Polyglot PageRank** | Personalized PageRank (`d=0.85`, early-exit convergence) over Python/TS/JS/Go/Rust/Java/C++ imports + cross-file call graph, hub-sink degree-capped | `~3 ms` |
 
 ---
 
-## Getting Started
-
-```bash
-pip install codelore
-
-# Pull local Ollama models (once) — or bring your own server in codelore.toml
-ollama pull qwen3:8b           # decoder (8B chat reasoner)
-ollama pull qwen3:0.6b         # encoder (semantic compressor)
-ollama pull nomic-embed-text   # optional, for paraphrase ranking
-```
-
 ## Usage
 
-### 0. Desktop app (no terminal needed)
-
+### 1. Context packing (`codelore pack`) — Repomix, but query-ranked
 ```bash
-codelore gui
+# Pack the most relevant AST-chunked code for a task into an 8k-token XML bundle
+codelore pack . -q "how does authentication verify JWT tokens?" --budget 8000 --format xml
+
+# Structural PageRank overview in Markdown, written to a file
+codelore pack . --budget 12000 --format md -o context.md
 ```
 
-A minimal, terminal-styled desktop front-end (stdlib `tkinter`, zero extra dependencies) — one flat window, monospace, where chat is the app: pick any local folder, toggle collapsed backend/model config (`codelore.toml`, kept in sync with the CLI), one-click index with live progress, and stream grounded answers (`/plan <question>`, `/clear`, persistent sessions).
-
-### 1. Index your codebase
-
+### 2. Instant symbol, caller & blast-radius navigation (zero LSP, zero LLM)
 ```bash
-cd /to/your/project
-codelore init .
+codelore find . CodeloreRouter          # definitions with line ranges & signatures
+codelore callers . apply_patch          # every caller, import, and subclass across files
+codelore impact . codelore/patch.py     # multi-hop dependents, risk level & affected tests
 ```
 
-```text
-[ast]      parsed=13 cached=0 errors=0 total=13
-[semantic] 13 generated, 0 cached, 0 errors
-[embed]    hybrid ranking active (nomic-embed-text)
-[init] done. Run: codelore chat
-```
-
-### 2. Ask grounded questions
-
+### 3. Standalone local AI chat, `/fix` loop & Desktop GUI
 ```bash
-codelore chat .
+# Optional local Ollama models (or configure any OpenAI/Anthropic endpoint in codelore.toml)
+ollama pull qwen3:8b           # decoder
+ollama pull qwen3:0.6b         # encoder (120-word file summaries)
+ollama pull nomic-embed-text   # optional embeddings
+
+codelore init .                # one-shot warmup (AST + semantic + embeddings)
+codelore chat .                # interactive REPL (/files, /find, /callers, /plan, /apply, /fix)
+codelore gui                   # stdlib tkinter desktop app (zero extra deps)
 ```
 
-```text
-[codelore] workspace -> C:\to\your\project
-
-codelore> how does the cache invalidation work?
-
-codelore> /files cache invalidation          # inspect what the decoder will see
-  12.3  codelore/ast_engine.py [cache, invalidate, sha256, mtime]
-   4.1  codelore/llm_client.py [cache, request]
-   0.7  tests/test_phase1.py [cache, invalidate]
-
-codelore> /show codelore/ast_engine.py       # inspect the AST skeleton
-{
-  "path": "codelore/ast_engine.py",
-  "imports": ["ast", "hashlib", "json", "pathlib"],
-  "classes": ["ASTEngine"],
-  "functions": ["_cache_key", "scan", "get_skeleton"]
-}
-```
-
-### 3. Edit files with atomic patches & `/fix`
-
-```bash
-codelore> add type hints to the public class APIs
-[codelore] ranking=hybrid  decoder=qwen3:8b [edit->raw]
-
-codelore> /apply
-[preview] the following changes will be written:
-  - codelore/router.py (1 hunk)
-Apply? [y/N] y
-[applied] codelore/router.py
-```
-
-Patch format (aider-inspired `SEARCH/REPLACE` — every hunk must match via exact → whitespace → 85% fuzzy or the entire patch set rejects atomically, paths are workspace-jailed, and `/fix QUERY --verify "pytest -q"` iterates until green):
-
-```text
-codelore/router.py
-<<<<<<< SEARCH
-def rank(self, query: str) -> list[RankedFile]:
-=======
-def rank(self, query: str) -> list[RankedFile]:
-    """Blend lexical, embedding, and graph scores for the query."""
->>>>>>> REPLACE
-```
-
-### 4. Non-interactive CLI
-
-```bash
-codelore status                # Ollama health + models
-codelore scan .                # AST only
-codelore semantic .            # semantic pass on the cache
-codelore show . src/main.py    # AST skeleton of one file (JSON)
-codelore semantic-show . src/main.py
-```
+In chat, edit-intent queries emit atomic `SEARCH/REPLACE` patches and `/fix QUERY --verify "pytest -q"` iterates edit → verify → re-index until green. Use `@path/to/file.ts` (any supported language) to pin files into the top context slot.
 
 ---
 
@@ -187,11 +211,11 @@ codelore semantic-show . src/main.py
 ### Config file (bring your own models)
 
 Precedence: **built-in defaults < config file < environment variables < CLI flags.**
-codelore looks for `codelore.toml` (or `codelore.json`) in the workspace, or anywhere via `$CODELORE_CONFIG` / `--config PATH`. With no config file, behavior matches v1.0 (local Ollama + env vars).
+codelore looks for `codelore.toml` (or `codelore.json`) in the workspace, or anywhere via `$CODELORE_CONFIG` / `--config PATH`.
 
 ```toml
 [server]
-backend  = "openai"            # "ollama" (default) | "openai"
+backend  = "openai"            # "ollama" (default) | "openai" | "openai-response" | "anthropic"
 base_url = "http://localhost:8000/v1"   # vLLM / llama.cpp / LM Studio
 api_key  = "sk-..."            # omit for local servers
 offline  = false               # true = hard-fail non-localhost URLs
@@ -210,9 +234,8 @@ top_p   = 0.9
 
 ```toml
 [server]                       # decoder (answer generation)
-backend  = "openai"
-base_url = "https://api.moonshot.ai/v1"
-api_key  = "sk-kimi-..."
+backend  = "anthropic"
+api_key  = "sk-ant-..."
 
 [encoder_server]               # local small model for file summaries
 backend  = "ollama"
@@ -220,27 +243,9 @@ base_url = "http://localhost:11434"
 
 [model]
 encoder = "qwen3:0.6b"         # summaries written locally, for free
-decoder = "kimi-k3"            # only your queries hit the cloud
+decoder = "claude-sonnet-4-6"  # only your queries hit the cloud
 embed   = "nomic-embed-text"   # falls back to encoder_server
 ```
-
-| Server | `base_url` | Notes |
-| --- | --- | --- |
-| [vLLM](https://docs.vllm.ai) | `http://localhost:8000/v1` | `--served-model-name` optional |
-| [llama.cpp server](https://github.com/ggml-org/llama.cpp) | `http://localhost:8080/v1` | |
-| [LM Studio](https://lmstudio.ai) | `http://localhost:1234/v1` | |
-| [Ollama](https://ollama.com) | `http://localhost:11434` | `backend = "ollama"` (native API) |
-| [Anthropic Claude](https://docs.anthropic.com/en/api/openai-sdk) | `https://api.anthropic.com/v1` | Official OpenAI-compat layer |
-| [Kimi / Moonshot](https://platform.kimi.ai) | `https://api.moonshot.ai/v1` | `kimi-k3`, `kimi-k2.7-code`, … |
-| [Gemini](https://ai.google.dev/gemini-api/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai` | Official OpenAI-compat endpoint |
-| [DeepSeek](https://platform.deepseek.com) | `https://api.deepseek.com` | needs `api_key` |
-| [OpenAI](https://platform.openai.com) | `https://api.openai.com/v1` | needs `api_key` |
-| [OpenRouter](https://openrouter.ai) | `https://openrouter.ai/api/v1` | routes to Claude/Kimi/Gemini |
-
-**Provider caveats:**
-- **Embeddings:** Anthropic, Moonshot (Kimi), and DeepSeek have no embeddings API; codelore automatically falls back to lexical + graph ranking.
-- **Reasoning models:** Keep large reasoners on `decoder` and use a small/local model as `encoder`; `reasoning_content` is surfaced but excluded from summaries.
-- **Anthropic compat layer:** Always receives `max_tokens`; prompt caching and extended thinking are native-API-only.
 
 ### Environment variables
 
@@ -265,6 +270,8 @@ embed   = "nomic-embed-text"   # falls back to encoder_server
 | `/files [query]` | List ranked files with relevance matches |
 | `/show RELPATH` | Dump cached AST skeleton |
 | `/sem RELPATH` | Dump semantic summary |
+| `/find SYMBOL` | Locate symbol definitions across the workspace |
+| `/callers SYMBOL` | Find callers, subclasses, and imports of a symbol |
 | `/models` | Show encoder/decoder + backend status |
 | `/prompt QUERY` | Print grounded prompt without calling decoder |
 | `/plan QUERY` | Plan only — steps + files, no code written |
@@ -292,21 +299,25 @@ embed   = "nomic-embed-text"   # falls back to encoder_server
 
 ```bash
 pip install -e .[dev]
-pytest                          # unit + mocked integration
-pytest -m integration           # requires live Ollama
+pytest                                   # 172 mocked unit & protocol tests
+pytest -m integration                    # requires live Ollama
+python benchmarks/retrieval_benchmark.py # deterministic 40-query retrieval & chunking bench
 ```
 
 ```text
 codelore/
-├─ ast_engine.py     # multi-language outline extraction + SHA-256 sidecar cache (schema v2)
+├─ ast_engine.py     # Python AST + 14+ lang outlines, polyglot imports, .gitignore, schema v3
+├─ symbol_index.py   # cross-file symbol table, caller lookup & call/inheritance reference graph
+├─ router.py         # BM25F + RRF + Polyglot PageRank + cAST chunking + streaming + /fix loop
+├─ mcp_server.py     # zero-dependency JSON-RPC 2.0 MCP stdio server (8 tools)
+├─ pack.py           # query-focused, token-budgeted context packer (XML / MD / JSON)
+├─ patch.py          # SEARCH/REPLACE parser + atomic span-exact fuzzy apply (CRLF-safe)
 ├─ semantic.py       # 120-word prose summaries via encoder
 ├─ embed.py          # cosine ranking (optional)
-├─ router.py         # hybrid score blend, project map, chunk retrieval, prompt assembly
-├─ repl.py           # interactive chat, slash commands, /plan, /fix loop
-├─ patch.py          # SEARCH/REPLACE patch parsing + atomic apply (CRLF-safe)
+├─ repl.py           # interactive chat, slash commands, /find, /callers, /plan, /fix
 ├─ gui.py            # minimal terminal-styled desktop app (stdlib tkinter)
 ├─ llm_client.py     # Ollama / OpenAI / Anthropic / Responses clients
-└─ __main__.py       # CLI entry: init/scan/semantic/show/chat/status/gui
+└─ __main__.py       # CLI: mcp / pack / find / callers / init / scan / chat / status / gui
 ```
 
 ---

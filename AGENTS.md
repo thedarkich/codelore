@@ -8,11 +8,14 @@
 
 **codelore** is a Windows-native, local, Python 3.10+ framework for AI-assisted code analysis & generation. It routes user queries through **two deterministic sidecars** (AST structure + encoder semantic summaries) before handing a structured prompt to a local Ollama **decoder** (default `qwen3:8b`). No vector DBs, no Docker, no cloud APIs.
 
-**Current version:** `1.0.0` (MIT licensed).
+**Current version:** `2.0.0` (MIT licensed).
 
-Ranking is a three-signal blend (since 2026-08-11): lexical (fast, always) +
-embedding cosine (when `nomic-embed-text` or similar detected) + **personalized
-PageRank over the import graph** (pure Python, no deps — `router._graph_scores`).
+Ranking is a three-signal blend: **BM25F** (field-weighted over path, defined
+symbols, docstrings/signatures, semantic summaries, and imports/calls, with
+camelCase/snake_case splitting and single-symbol co-occurrence) + **embedding
+cosine fused via Weighted RRF** (when `nomic-embed-text` or similar detected) +
+**personalized PageRank over the polyglot import + symbol-reference graph**
+(pure Python, no deps — `router._graph_scores`).
 Graph weight is `GRAPH_BLEND_WEIGHT = 0.20` in `router.py`; typing-style hub
 sinks (out-degree 0, in-degree > n/2) are degree-capped so structure can't
 hijack.
@@ -37,14 +40,17 @@ codelore chat .                 # REPL against current dir
 ```
 project2/
 ├─ codelore/                    # the package
-│  ├─ ast_engine.py             # AST walk + JSON sidecar cache
+│  ├─ ast_engine.py             # AST + polyglot outline walk + JSON sidecar cache (v3)
+│  ├─ symbol_index.py           # cross-file symbol definitions, callers & ref graph
 │  ├─ semantic.py               # 120-word prose summaries (encoder)
 │  ├─ embed.py                  # optional cosine-similarity re-rank
-│  ├─ patch.py                  # SEARCH/REPLACE patch parsing + apply
-│  ├─ router.py                 # hybrid rank + prompt + stream
+│  ├─ patch.py                  # SEARCH/REPLACE patch parsing + atomic apply
+│  ├─ router.py                 # BM25F + RRF + PageRank + cAST chunking + stream
+│  ├─ pack.py                   # query-focused, token-budgeted context packer
+│  ├─ mcp_server.py             # zero-dep JSON-RPC 2.0 MCP stdio server (8 tools)
 │  ├─ repl.py                   # interactive REPL, slash commands
-│  ├─ llm_client.py             # Ollama REST wrapper
-│  └─ __main__.py               # argparse CLI
+│  ├─ llm_client.py             # Ollama / OpenAI / Anthropic REST wrappers
+│  └─ __main__.py               # argparse CLI (`mcp`, `pack`, `find`, `callers`, `chat`, ...)
 ├─ tests/                       # pytest, mostly mocked
 ├─ benchmarks/                  # benchmark harness (eval, stress, demo tasks)
 ├─ pyproject.toml               # build + tool config (ruff, mypy)

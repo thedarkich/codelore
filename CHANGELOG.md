@@ -1,4 +1,4 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to this project will be documented here.
 
@@ -6,6 +6,78 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [2.0.0] - 2026-12-11
+
+### Added
+
+- **Zero-dependency MCP stdio server (`codelore mcp [workspace]` + `codelore setup`)** —
+  drop-in JSON-RPC 2.0 MCP server for Claude Code, Cursor, Codex, Windsurf,
+  Cline, and Antigravity with zero extra dependencies (`codelore/mcp_server.py`).
+  Exposes 10 surgical tools: `codelore_map`, `codelore_search`,
+  `codelore_symbol`, `codelore_callers`, `codelore_read_chunks`,
+  `codelore_deps`, `codelore_impact`, `codelore_diff_context`, `codelore_pack`,
+  and `codelore_patch`. New `codelore setup [claude|cursor|codex|windsurf|antigravity] [--write]`
+  generates or merges MCP config with optional `--use-python` for GUI PATH safety.
+- **Inverted BM25F + Identifier Splitting + Bigram Proximity + Coord + RRF** —
+  replaced unweighted lexical presence counts in `CodeloreRouter` with an
+  inverted-posting-list, field-weighted BM25F index across 5 fields (path,
+  defined symbols, docstrings/signatures, semantic summaries, imports/calls),
+  camelCase/PascalCase/snake_case splitting, Porter-lite stemming, Zoekt-style
+  multi-token symbol co-occurrence, adjacent bigram phrase bonus, Lucene
+  IDF-weighted query coordination, production-over-test de-boost, Weighted RRF
+  with dense embeddings, and array-indexed PageRank.
+- **Cross-file Symbol Graph & Blast-Radius Impact (`codelore/symbol_index.py`)** —
+  deterministic `SymbolIndex` built from the AST sidecar providing
+  `find_symbol()`, `find_callers()`, `file_dependencies()`,
+  `impact_analysis()` (multi-hop reverse import/caller BFS, affected test
+  files, risk rating), and `reference_graph()`. Exposed via CLI
+  (`codelore find`, `codelore callers`, `codelore impact`), REPL (`/find`,
+  `/callers`, `/impact`), and MCP.
+- **cAST-style AST-boundary chunking** — `_relevant_chunks()` now extracts
+  complete AST/brace-bounded functions and classes plus a compact module
+  header/imports instead of fixed 40-line slices, keeping extracted Python
+  chunks syntactically valid (`ast.parse`-verified) and ensuring edit mode
+  surfaces late-file functions instead of truncating at `text[:9000]`.
+- **Polyglot import extraction & graph resolution** — extracts and resolves
+  imports for TypeScript/JavaScript (`import`/`export from`/`require`), Go
+  (single & grouped `import`), Rust (`use crate::`/`super::`/`self::`/`mod`),
+  Java/Kotlin, and C/C++ (`#include "..."`), plus fixes Python relative
+  imports (`from . import mod`, `from ..pkg import x`). Cache schema bumped
+  to `codelore.ast.v3` (auto-rebuilds while preserving valid semantic
+  summaries).
+- **Query-focused context packer (`codelore pack`)** — token-budgeted XML,
+  Markdown, or JSON codebase packs ranked by BM25F + PageRank + cAST chunking
+  (`codelore/pack.py`).
+- **`.gitignore` awareness & modern ignore defaults** — `ASTEngine` respects
+  workspace `.gitignore` patterns and skips `target`, `.next`, `.nuxt`,
+  `.turbo`, `coverage`, `htmlcov`, `vendor`, `out`, `*.egg-info`.
+- **Deterministic retrieval, chunking & 500-file scale benchmark suite**
+  (`benchmarks/retrieval_benchmark.py`) — zero-LLM reproducible 40-query suite
+  across Polyglot (Py+TS+Go+Rust), `codelore` self-bench, and unseen
+  `astrolabe` repos plus a 500-file monorepo scale test. Verified v2.0 vs v1.3
+  gains: Recall@1 **55.0% -> 97.5%** (+42.5 pp), Recall@3 **67.5% -> 100.0%**,
+  MRR **0.6146 -> 0.9834**, p50 latency **1.9–3.9 ms** (4.8×–6.7× faster),
+  and **9.2 ms p50 at 500 files**.
+
+### Fixed
+
+- **Fuzzy patch window slice bug (`codelore/patch.py`)** — `_apply_hunk` now
+  slices using the exact matched sliding window length (`_find_fuzzy_span`)
+  instead of `len(search_lines)`, preventing silent line duplication or loss
+  when an off-by-1/2 fuzzy window wins. Preserves `_find_fuzzy` return
+  signature for backwards compatibility.
+- **Polyglot root filenames in patches & `@mentions`** — `parse_patch()` and
+  `MENTION_RE` now recognize all supported extensions in
+  `LANGUAGE_EXTENSIONS` (`.ts`, `.tsx`, `.js`, `.go`, `.rs`, `.java`, etc.),
+  and `<raw_source>` code fences dynamically emit the file's actual language.
+- **PageRank-prioritized `<project_map>`** — orders files by query relevance /
+  PageRank centrality instead of A-to-Z alphabetical truncation so late-alphabet
+  modules (`router.py`, `sessions.py`, `types.py`) are no longer dropped.
+- **In-memory cache snapshot & instant offline cold start** — `ASTEngine`
+  caches `ast_cache.json` keyed by `(mtime_ns, size)`, PageRank exits early on
+  L1 convergence (`< 1e-5`), and `MCPServer`/`pack_workspace` skip blocking
+  embedding probes when no `embeddings.json` cache exists.
 
 ## [1.3.0] - 2026-08-16
 

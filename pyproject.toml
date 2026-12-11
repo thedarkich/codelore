@@ -4,16 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codelore"
-version = "1.3.0"
-description = "Local AI code analysis & generation via AST sidecars + semantic compression (Ollama or any OpenAI-compatible backend). No cloud, no Docker, no vector DB."
+version = "2.0.0"
+description = "Local AI code intelligence & zero-dep MCP server: AST sidecars, BM25F + PageRank search, cross-file symbol graph, cAST chunking, and atomic patches. No cloud, no Docker, no vector DB."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [
     { name = "Nauan Darkhan", email = "oakhinit@gmail.com" },
 ]
 keywords = [
-    "ollama", "llm", "code-analysis", "ast", "local-ai",
-    "code-generation", "embeddings", "python",
+    "mcp", "model-context-protocol", "ollama", "llm", "code-analysis",
+    "ast", "bm25", "pagerank", "local-ai", "code-generation",
+    "embeddings", "python", "claude-code", "cursor",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
