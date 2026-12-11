@@ -17,7 +17,7 @@
   &nbsp;·&nbsp;
   <a href="#configuration">BYO Models</a>
   &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v2.0.0 Changelog</a>
+  <a href="CHANGELOG.md">v2.1.0 Changelog</a>
 </p>
 
 ---
@@ -26,7 +26,9 @@ Every codebase has a story: what each file does, how modules call each other, an
 
 Pure Python 3.10+, stdlib-first (one `requests` dependency), **zero Docker, zero vector DB, zero LSP daemons, zero telemetry**, and air-gap safe (`CODELORE_OFFLINE=1`).
 
-- **Drop-in MCP server (`codelore mcp` + `codelore setup`)** — 10 surgical tools (`map`, `search`, `symbol`, `callers`, `read_chunks`, `deps`, `impact`, `diff_context`, `pack`, `patch`) over standard JSON-RPC 2.0 stdio. One-command config writer (`codelore setup claude --write` / `codelore setup cursor --write`) that cold-starts in milliseconds with zero network calls.
+- **Drop-in MCP server (`codelore mcp` + `codelore setup`)** — **12 surgical tools** (`map`, `search`, `symbol`, `callers`, `read_chunks`, `deps`, `impact`, `diff_context`, `health`, `trace`, `pack`, `patch`) over standard JSON-RPC 2.0 stdio. One-command config writer (`codelore setup claude --write` / `codelore setup cursor --write`) that cold-starts in milliseconds with zero network calls.
+- **Breakthrough Observatory UI (`codelore ui .`)** — Pure Python stdlib + offline HTML5 Canvas workbench (zero Node, zero npm, zero CDN) with **3 morphing graph layouts** (**Constellation + Package Cluster Hulls**, **Hierarchical Layered Tiers**, **Radial Blast-Radius Rings**), **4 semantic overlays** (`Language`, `Git Churn × Coupling Hotspots`, `Circular Dependencies`, `Orphans`), interactive minimap, 1-click PNG & Mermaid export, Execution Flow Tracer, Architecture Health & Auto-Wiki, Smart Context Packer, and live 12-tool MCP Playground.
+- **Architecture Health, Hotspots, Secret Guard & Flow Tracing (`codelore health`, `codelore trace`)** — Iterative Tarjan SCC circular-dependency detection, git churn × coupling risk matrix, unreferenced orphan detection, zero-dep credential leak scanner + **automatic secret redaction** inside `codelore pack`, deterministic Mermaid architecture wiki, and shortest-path call/import tracing.
 - **Inverted BM25F + Bigram Proximity + Weighted RRF + Polyglot PageRank** — Splits `camelCase`/`snake_case` identifiers, scores 5 AST fields via inverted posting lists with IDF + length normalization + query-coverage coordination + single-symbol co-occurrence + adjacent phrase bigrams, and runs array-indexed personalized PageRank across **Python (incl. relative imports), TypeScript/JS, Go, Rust, Java/Kotlin, and C/C++** import + call graphs (`1.9–3.9 ms p50`, `9.2 ms p50` at 500 files).
 - **Multi-hop blast-radius & git-diff intelligence** — `codelore impact` / `codelore_impact` traverses reverse imports + callers up to N hops to surface every dependent file, risk level, and the exact test files to run before editing; `codelore_diff_context` maps uncommitted git changes to affected callers and tests.
 - **cAST-style AST-boundary chunking** — Extracts syntactically complete functions/classes (`ast.parse`-verified for Python, brace-matched for TS/JS/Go/Rust/Java/C++) plus compact module imports instead of naive fixed-line slices — cutting file-read tokens by up to **95%** without bisecting code.
@@ -69,7 +71,7 @@ Or paste manually into your MCP config (`mcp.json` / `.cursor/mcp.json` / `claud
 }
 ```
 
-### 10 Surgical MCP Tools Exposed
+### 12 Surgical MCP Tools Exposed
 
 | Tool | What it gives your agent |
 | --- | --- |
@@ -81,7 +83,9 @@ Or paste manually into your MCP config (`mcp.json` / `.cursor/mcp.json` / `claud
 | `codelore_deps` | Inspect outgoing imports and incoming `imported_by` edges for any file |
 | `codelore_impact` | Multi-hop blast-radius analysis for a file or symbol: direct callers, transitive dependents, risk rating, and affected tests |
 | `codelore_diff_context` | Map current `git diff` changes to modified symbols, reverse dependents, and recommended tests |
-| `codelore_pack` | Generate a query-focused, token-budgeted XML / Markdown / JSON context pack |
+| `codelore_health` | Zero-LLM architecture audit: 0–100 score & grade, Tarjan circular dependencies, git churn × coupling hotspots, orphans, secret scan, and Mermaid architecture diagram |
+| `codelore_trace` | Trace shortest call/import execution paths between two files/symbols (`source -> target`) or downstream call trees with subgraph & Mermaid output |
+| `codelore_pack` | Generate a query-focused, token-budgeted XML / Markdown / JSON context pack with automatic secret redaction |
 | `codelore_patch` | Atomically validate (`dry_run`) and apply `SEARCH/REPLACE` hunks with span-exact fuzzy alignment and auto-rescan |
 
 ---
@@ -95,14 +99,29 @@ codelore ui .
 ```
 
 <p align="center">
-  <img src="assets/observatory-ui.png" width="100%" alt="codelore ui — Interactive Codebase Observatory showing force-directed polyglot dependency graph, multi-hop blast-radius x-ray on codelore/patch.py, floating AST/impact inspector, and Ctrl+K command palette">
+  <img src="assets/observatory-ui.png" width="100%" alt="codelore ui v2.1 — Codebase Observatory Constellation view with directory cluster hulls, blast-radius x-ray, interactive minimap, and floating AST inspector">
 </p>
 
-- **Interactive Dependency & Blast-Radius Graph** — Force-directed topology sized by PageRank. Click any file to dim unrelated noise and illuminate **hop-1 direct dependents (sapphire)**, **hop 2–3 transitive blast radius (amber)**, and **affected tests to run (emerald)**.
-- **Live BM25F + cAST Search Workbench** — Query your repo in real time (`~2 ms`), inspect match tags (`sym_cooc`, `phrase`, `exact_sym`), and preview syntax-highlighted AST-boundary chunks with exact token savings.
-- **Cross-File Symbol Explorer & Context Pack Studio** — Browse symbols and callers across 14+ languages, or drag a token-budget slider (`2k–32k`) to generate and copy query-ranked XML/Markdown/JSON packs.
-- **1-Click MCP Connect & Live 10-Tool Playground** — Generate or write `.mcp.json` / `.cursor/mcp.json` safely with `--use-python` PATH protection and test any of the 10 MCP tools live.
-- **Global `Ctrl+K` / `⌘K` Command Palette** + Dark/Light themes — Strictly bound to `127.0.0.1` (air-gap safe).
+<table>
+  <tr>
+    <td width="50%">
+      <img src="assets/observatory-layered.png" width="100%" alt="codelore ui — Hierarchical Layered Architectural Tiers with Git Churn x Coupling Hotspot Heatmap overlay">
+      <p align="center"><sub><strong>Zero-Hairball Layered Architecture + Hotspot Heatmap</strong> — SCC-condensed topological tiers (L0 Entrypoints → Core Primitives)</sub></p>
+    </td>
+    <td width="50%">
+      <img src="assets/observatory-health.png" width="100%" alt="codelore ui — Architecture Health Score, Circular Dependencies, Secret Guard, and Churn x Coupling Hotspot Matrix">
+      <p align="center"><sub><strong>Architecture Health &amp; Hotspots Studio</strong> — 0–100 score gauge, Tarjan cycles, orphans, secret guard &amp; auto-wiki</sub></p>
+    </td>
+  </tr>
+</table>
+
+- **3 Morphing Graph Layouts (Zero Hairball)** — Switch instantaneously between **Constellation** (force-directed with translucent directory/package cluster hulls), **Layered Architecture** (SCC-condensed topological tiers from `L0 Entrypoints` to `Core Primitives`), and **Radial Blast-Radius Rings** centered on any target file.
+- **4 Semantic Overlays + Minimap + 1-Click Export** — Toggle **Language**, **Hotspots (Git Churn × Coupling)**, **Cycles (Tarjan SCC)**, and **Orphans** right on the live canvas, navigate via the bottom-left interactive minimap & instant hover tooltips, and export crisp 2× HiDPI PNGs or Mermaid diagrams.
+- **Execution Flow & Dependency Tracer (`Trace` tab)** — Pick any `Source -> Target` file or symbol to trace shortest call/import chains, **Isolate on Graph**, or copy the Mermaid flowchart.
+- **Architecture Health, Secret Guard & Auto-Wiki (`Health` tab)** — Live 0–100 score gauge, circular dependency finder, Churn × Coupling hotspot risk matrix, orphan detector, credential leak scanner, and one-click Markdown Architecture Wiki export.
+- **Smart Context Packer with Secret Shield (`Pack` tab)** — Query-ranked XML/Markdown/JSON bundles with automatic redaction of AWS keys, GitHub PATs, API keys, and private key blocks before pasting into any LLM.
+- **1-Click MCP Connect, Live 12-Tool Playground & Git PR Diff Impact (`MCP` tab)** — Write `.mcp.json` / `.cursor/mcp.json`, inspect uncommitted `git diff` blast radius with a copyable minimal `pytest` command, and test all 12 MCP tools live.
+- **Global `Ctrl+K` / `⌘K` Command Palette** + Dark/Light themes — Strictly bound to `127.0.0.1` (100% air-gap offline safe).
 
 ---
 
@@ -156,18 +175,19 @@ Reproducible with zero LLM required (`python benchmarks/retrieval_benchmark.py`)
 
 ## Why codelore
 
-| Capability | **codelore v2.0** | Serena MCP | Repomix | Local RAG MCPs |
-| --- | :---: | :---: | :---: | :---: |
-| Zero Docker / zero vector DB | **Yes** | Yes | Yes | Usually No |
-| Zero per-language LSP daemon setup | **Yes** | No (LSP per lang) | Yes | Yes |
-| Hybrid BM25F + Polyglot PageRank | **Yes** | No | No | Vector-only |
-| Cross-file symbol & caller lookup | **Yes** | Yes (via LSP) | No | No |
-| Multi-hop blast-radius + git diff impact | **Yes** | No | No | No |
-| cAST AST-boundary chunk reader | **Yes** | Symbol-level | Full file | Fixed windows |
-| Query-focused token-budgeted `pack` | **Yes** | No | Static dump | No |
-| Atomic fuzzy `SEARCH/REPLACE` patch | **Yes** | Yes | No | No |
-| Standalone local chat + `/fix` + GUI | **Yes** | No | No | No |
-| Hard offline air-gap (`CODELORE_OFFLINE=1`) | **Yes** | Local | Local | Varies |
+| Capability | **codelore v2.1** | GitNexus | Serena MCP | Repomix | Dependency-Cruiser |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| Zero Docker / zero vector DB / zero npm | **Yes** | No (Node/DB) | Yes | No (Node) | No (Node) |
+| Zero per-language LSP daemon setup | **Yes** | Yes | No (LSP) | Yes | JS/TS only |
+| Hybrid BM25F + Polyglot PageRank (`~2 ms`) | **Yes** | Graph/BM25 | No | No | No |
+| Cross-file symbol, caller & flow tracer | **Yes** | Yes | Yes (LSP) | No | No |
+| Layered / Constellation / Radial Graph UI | **Yes (offline)** | Web UI | No | No | Static SVG |
+| Circular deps + Churn × Coupling Hotspots | **Yes** | Partial | No | No | Cycles only |
+| Auto-Wiki + Mermaid architecture export | **Yes (0 LLM)** | Yes (LLM) | No | No | Partial |
+| Query-ranked `pack` + Secret Redaction | **Yes** | No | No | Static + Secretlint | No |
+| Multi-hop blast-radius + git diff impact | **Yes** | Yes | No | No | No |
+| Atomic fuzzy `SEARCH/REPLACE` patch | **Yes** | No | Yes | No | No |
+| Hard offline air-gap (`CODELORE_OFFLINE=1`) | **Yes** | Local | Local | Local | Local |
 
 ---
 
@@ -202,11 +222,14 @@ codelore pack . -q "how does authentication verify JWT tokens?" --budget 8000 --
 codelore pack . --budget 12000 --format md -o context.md
 ```
 
-### 2. Instant symbol, caller & blast-radius navigation (zero LSP, zero LLM)
+### 2. Instant symbol, caller, blast-radius, health & flow tracing (zero LSP, zero LLM)
 ```bash
-codelore find . CodeloreRouter          # definitions with line ranges & signatures
-codelore callers . apply_patch          # every caller, import, and subclass across files
-codelore impact . codelore/patch.py     # multi-hop dependents, risk level & affected tests
+codelore find . CodeloreRouter                      # definitions with line ranges & signatures
+codelore callers . apply_patch                      # every caller, import, and subclass across files
+codelore impact . codelore/patch.py                 # multi-hop dependents, risk level & affected tests
+codelore health .                                   # 0-100 score, circular deps, hotspots, orphans, secrets
+codelore health . --mermaid                         # print Mermaid architecture diagram
+codelore trace . codelore/__main__.py ast_engine.py # shortest call/import path (or omit target for tree)
 ```
 
 ### 3. Standalone local AI chat, `/fix` loop & Desktop GUI

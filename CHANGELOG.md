@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-12
+
+### Added
+
+- **Architecture Diagnostics, Hotspots, Secret Guard, Auto-Wiki & Flow Tracer (`codelore/diagnostics.py`)** —
+  pure-stdlib static analysis engine adding:
+  - Iterative **Tarjan SCC** circular dependency detection (`find_cycles`) and
+    SCC-condensed topological architectural layer assignment (`compute_layers`).
+  - Fast single-pass **`git log` Churn × Coupling × Complexity Hotspot Matrix**
+    (`git_churn`, `compute_hotspots`) that degrades gracefully outside git repos.
+  - High-precision **Orphan Module Detection** (`find_orphans`) and zero-dep
+    **Credential / Secret Leak Guard** (`scan_secrets_text`, `redact_secrets`).
+  - Zero-LLM **Architecture Brief & Mermaid Diagram Generator**
+    (`build_architecture_brief`) and **0–100 Architecture Health Audit**
+    (`architecture_health`).
+  - **Execution Flow & Dependency Path Tracer** (`trace_flow`) supporting both
+    shortest `source -> target` call/import chains and bounded downstream trees.
+- **Automatic Secret Redaction in `codelore pack`** — `pack_workspace()` now
+  redacts high-confidence API keys, GitHub PATs, AWS keys, and private key
+  blocks by default (`--no-redact` to disable) and reports `secrets_redacted`.
+- **2 New MCP Tools (10 → 12 total)** — added `codelore_health` and
+  `codelore_trace` to `codelore/mcp_server.py`, plus `codelore health` and
+  `codelore trace` CLI subcommands (`--json`, `--mermaid`).
+- **Next-Gen Observatory UI v2.1 (`codelore ui .`)** — upgraded with 3 smooth
+  morphing graph layouts (**Constellation + Directory Cluster Hulls**,
+  **Hierarchical Layered Tiers**, **Radial Blast-Radius Rings**), 4 semantic
+  overlays (`Language`, `Hotspots`, `Cycles`, `Orphans`), interactive minimap,
+  hover tooltip HUD, 1-click HiDPI PNG & Mermaid export, **Execution Flow
+  Tracer** tab with graph isolation, **Architecture Health & Auto-Wiki** tab,
+  Secret Redaction Shield in `Pack`, and live **Git Diff PR Impact** review
+  with copyable minimal `pytest` command.
+
 ## [2.0.0] - 2026-12-11
 
 ### Added
