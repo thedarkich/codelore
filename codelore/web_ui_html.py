@@ -1,8 +1,10 @@
-"""Self-contained Obsidian-for-Codebases SPA for ``codelore ui`` (v2.3.0).
+"""Self-contained Minimal-Obsidian Code Vault SPA for ``codelore ui`` (v2.3).
 
-Zero external CDN dependencies -- 100% air-gap offline capable, pure vanilla
-HTML5 Canvas + inline SVG + modern CSS + ES2020 served directly by Python's
-stdlib HTTP server.
+Reverse-engineered from Obsidian's native workspace architecture (ribbon,
+resizable splits, multi-tab leaves, split-right dual pane, borderless reading
+canvas, YAML properties, quiet backlinks, Local Graph, hover page preview,
+Ctrl+O Quick Switcher, Ctrl+P Command Palette) in codelore's original
+graphite + ice-sapphire palette. Zero CDN dependencies, 100% air-gap offline.
 """
 from __future__ import annotations
 
@@ -13,836 +15,831 @@ OBSERVATORY_HTML = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>codelore — Obsidian for Codebases</title>
 <style>
+/* Obsidian Minimal-inspired token architecture in codelore's graphite + ice-sapphire palette */
 :root {
-  --bg: #111216;
-  --bg-sidebar: #16171d;
-  --bg-elev: #1b1d25;
-  --bg-card: #1e2029;
-  --bg-glass: rgba(22, 23, 29, 0.90);
-  --bg-hover: #262936;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text: #e8eaf0;
-  --text-muted: #989eb0;
-  --text-dim: #666c80;
-  --accent: #9d74ff;
-  --accent-hi: #b89aff;
-  --accent-soft: rgba(157, 116, 255, 0.15);
-  --accent-glow: rgba(157, 116, 255, 0.34);
-  --blue: #5899ff;
-  --emerald: #34d399;
-  --emerald-soft: rgba(52, 211, 153, 0.14);
-  --amber: #fbbf24;
-  --amber-soft: rgba(251, 191, 36, 0.15);
-  --rose: #fb7185;
-  --rose-soft: rgba(251, 113, 133, 0.15);
-  --cyan: #38bdf8;
-  --grid-dot: rgba(157, 116, 255, 0.11);
-  --shadow: 0 20px 52px rgba(0, 0, 0, 0.56);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, Menlo, monospace;
+  --bg-primary: #14161a;
+  --bg-secondary: #101216;
+  --bg-surface: #191c22;
+  --bg-modifier-hover: rgba(255, 255, 255, 0.055);
+  --bg-modifier-active: rgba(56, 189, 248, 0.12);
+  --divider: rgba(255, 255, 255, 0.075);
+  --divider-strong: rgba(255, 255, 255, 0.14);
+  --text-normal: #dcdfe6;
+  --text-muted: #8b92a1;
+  --text-faint: #5b6270;
+  --accent: #38bdf8;
+  --accent-strong: #0ea5e9;
+  --accent-text: #7dd3fc;
+  --ok: #4ade80;
+  --warn: #eab308;
+  --err: #f87171;
+  --code-bg: #0f1115;
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.52);
+  --font-ui: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+  --left-w: 244px;
+  --right-w: 296px;
 }
 
 [data-theme="light"] {
-  --bg: #f6f6fa;
-  --bg-sidebar: #efeff5;
-  --bg-elev: #ffffff;
-  --bg-card: #ffffff;
-  --bg-glass: rgba(255, 255, 255, 0.92);
-  --bg-hover: #e7e6f2;
-  --border: rgba(17, 18, 22, 0.09);
-  --border-strong: rgba(17, 18, 22, 0.18);
-  --text: #18181f;
-  --text-muted: #52556a;
-  --text-dim: #797d94;
-  --accent: #7c3aed;
-  --accent-hi: #6d28d9;
-  --accent-soft: rgba(124, 58, 237, 0.11);
-  --accent-glow: rgba(124, 58, 237, 0.24);
-  --blue: #2563eb;
-  --emerald: #059669;
-  --emerald-soft: rgba(5, 150, 105, 0.12);
-  --amber: #d97706;
-  --amber-soft: rgba(217, 119, 6, 0.13);
-  --rose: #e11d48;
-  --rose-soft: rgba(225, 29, 72, 0.12);
-  --cyan: #0284c7;
-  --grid-dot: rgba(124, 58, 237, 0.10);
-  --shadow: 0 14px 38px rgba(17, 18, 22, 0.14);
+  --bg-primary: #ffffff;
+  --bg-secondary: #f5f6f8;
+  --bg-surface: #f8f9fb;
+  --bg-modifier-hover: rgba(15, 23, 42, 0.05);
+  --bg-modifier-active: rgba(2, 132, 199, 0.10);
+  --divider: rgba(15, 23, 42, 0.085);
+  --divider-strong: rgba(15, 23, 42, 0.16);
+  --text-normal: #1a1d24;
+  --text-muted: #5a6270;
+  --text-faint: #8c93a3;
+  --accent: #0284c7;
+  --accent-strong: #0369a1;
+  --accent-text: #0369a1;
+  --ok: #16a34a;
+  --warn: #ca8a04;
+  --err: #dc2626;
+  --code-bg: #f6f8fa;
+  --shadow-pop: 0 10px 28px rgba(15, 23, 42, 0.12);
 }
 
 * { box-sizing: border-box; }
 html, body {
   margin: 0; padding: 0; height: 100%; overflow: hidden;
-  background: var(--bg); color: var(--text);
-  font-family: var(--font-sans); font-size: 13px; line-height: 1.5;
+  background: var(--bg-primary); color: var(--text-normal);
+  font-family: var(--font-ui); font-size: 13px; line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(152, 158, 176, 0.24); border-radius: 99px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(157, 116, 255, 0.45); }
+::-webkit-scrollbar-thumb { background: rgba(139, 146, 161, 0.22); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(139, 146, 161, 0.42); }
 
-/* 4-Pane Obsidian Vault Shell */
-.vault-shell {
+/* Master Obsidian Workspace Frame */
+.workspace {
   display: grid;
-  grid-template-columns: 44px auto 1fr auto;
-  grid-template-rows: 42px 1fr 24px;
+  grid-template-rows: 38px 1fr 22px;
+  grid-template-columns: 42px 1fr;
   height: 100vh; width: 100vw;
 }
 
-/* Top Tab Chrome (spans after ribbon) */
-.ribbon-top {
+/* Top Window Title / Tab Strip */
+.titlebar-corner {
   grid-column: 1; grid-row: 1;
-  background: var(--bg-sidebar); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--divider);
+  border-bottom: 1px solid var(--divider);
   display: grid; place-items: center;
 }
-.brand-gem {
-  width: 24px; height: 24px; border-radius: 7px;
-  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%);
-  display: grid; place-items: center;
-  box-shadow: 0 0 14px rgba(157, 116, 255, 0.36);
-}
-.tabbar {
-  grid-column: 2 / 5; grid-row: 1;
-  background: var(--bg-sidebar); border-bottom: 1px solid var(--border);
+.titlebar {
+  grid-column: 2; grid-row: 1;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--divider);
   display: flex; align-items: stretch; justify-content: space-between;
-  padding: 0 10px 0 0; overflow: hidden; gap: 10px;
+  padding-right: 10px; min-width: 0;
 }
-.tabs-scroll {
-  display: flex; align-items: flex-end; gap: 2px; padding: 5px 8px 0;
-  overflow-x: auto; flex: 1; min-width: 0;
+.tab-container {
+  display: flex; align-items: flex-end; gap: 1px;
+  padding: 5px 8px 0; overflow-x: auto; flex: 1; min-width: 0;
 }
-.tab {
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 6px 11px; border-radius: 8px 8px 0 0;
-  background: transparent; color: var(--text-muted);
-  border: 1px solid transparent; border-bottom: none;
-  font-size: 12px; font-weight: 500; cursor: pointer;
-  max-width: 210px; white-space: nowrap; transition: background 0.12s, color 0.12s;
-  user-select: none;
-}
-.tab:hover { background: var(--bg-hover); color: var(--text); }
-.tab.active {
-  background: var(--bg); color: var(--text); font-weight: 600;
-  border-color: var(--border); position: relative;
-}
-.tab.active::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--bg);
-}
-.tab-label { overflow: hidden; text-overflow: ellipsis; }
-.tab-close {
-  font-size: 11px; color: var(--text-dim); border-radius: 4px; padding: 0 3px;
-  line-height: 1.2; opacity: 0.65;
-}
-.tab-close:hover { background: rgba(251, 113, 133, 0.2); color: var(--rose); opacity: 1; }
-.tabbar-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
-
-/* Slim Obsidian Left Ribbon */
-.ribbon {
-  grid-column: 1; grid-row: 2;
-  background: var(--bg-sidebar); border-right: 1px solid var(--border);
-  display: flex; flex-direction: column; align-items: center;
-  padding: 8px 0; gap: 3px; z-index: 30;
-}
-.rib-btn {
-  width: 34px; height: 34px; border-radius: 8px;
-  border: 1px solid transparent; background: transparent; color: var(--text-muted);
-  display: grid; place-items: center; cursor: pointer; position: relative;
-  transition: all 0.13s;
-}
-.rib-btn svg { width: 17px; height: 17px; stroke-width: 1.8; }
-.rib-btn:hover { background: var(--bg-hover); color: var(--text); }
-.rib-btn.active { background: var(--accent-soft); color: var(--accent-hi); border-color: rgba(157, 116, 255, 0.30); }
-.rib-badge {
-  position: absolute; top: 2px; right: 2px; min-width: 13px; height: 13px; padding: 0 3px;
-  border-radius: 99px; font-size: 8.5px; font-weight: 700; display: grid; place-items: center;
-  background: var(--rose); color: #fff;
-}
-.rib-sep { width: 22px; height: 1px; background: var(--border); margin: 4px 0; }
-.rib-spacer { flex: 1; }
-
-/* Left Vault Sidebar (Files | Bookmarks | Tags) */
-.left-pane {
-  grid-column: 2; grid-row: 2;
-  width: 252px; background: var(--bg-sidebar); border-right: 1px solid var(--border);
-  display: flex; flex-direction: column; overflow: hidden;
-  transition: width 0.18s ease, opacity 0.15s ease;
-}
-.left-pane.collapsed { width: 0; border-right: none; opacity: 0; pointer-events: none; }
-.pane-tabs {
-  display: grid; grid-template-columns: repeat(3, 1fr);
-  padding: 6px 8px; gap: 4px; border-bottom: 1px solid var(--border);
-}
-.pane-tab {
-  padding: 5px 4px; border-radius: 6px; border: none; background: transparent;
-  color: var(--text-muted); font-size: 11px; font-weight: 600; cursor: pointer;
-  transition: all 0.12s;
-}
-.pane-tab:hover { color: var(--text); background: var(--bg-hover); }
-.pane-tab.active { background: var(--accent-soft); color: var(--accent-hi); }
-.pane-search { padding: 8px 9px; border-bottom: 1px solid var(--border); }
-.pane-body { flex: 1; overflow-y: auto; padding: 6px 7px 14px; }
-
-.tree-dir {
-  font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--text-dim);
-  padding: 8px 6px 3px; display: flex; align-items: center; justify-content: space-between;
-  cursor: pointer; user-select: none;
-}
-.tree-dir:hover { color: var(--text-muted); }
-.tree-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  padding: 4.5px 7px; border-radius: 6px; cursor: pointer;
-  font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted);
+.ws-tab {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 33px; padding: 0 11px; border-radius: 6px 6px 0 0;
+  color: var(--text-muted); font-size: 12px; font-weight: 500;
+  cursor: pointer; border: 1px solid transparent; border-bottom: none;
+  max-width: 200px; white-space: nowrap; user-select: none;
   transition: background 0.1s, color 0.1s;
 }
-.tree-row:hover { background: var(--bg-hover); color: var(--text); }
-.tree-row.active { background: var(--accent-soft); color: var(--accent-hi); font-weight: 600; }
-.tree-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tree-star {
-  opacity: 0; font-size: 11px; color: var(--text-dim); padding: 0 3px; border: none; background: none; cursor: pointer;
+.ws-tab:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.ws-tab.is-active {
+  background: var(--bg-primary); color: var(--text-normal);
+  border-color: var(--divider); position: relative;
 }
-.tree-row:hover .tree-star, .tree-star.starred { opacity: 1; }
-.tree-star.starred { color: var(--amber); }
-
-/* Center Workspace Stage */
-.center-pane {
-  grid-column: 3; grid-row: 2;
-  position: relative; overflow: hidden; background: var(--bg);
+.ws-tab.is-active::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--bg-primary);
 }
-.view { display: none; position: absolute; inset: 0; overflow: auto; }
-.view.active { display: block; }
-#view-graph.active { overflow: hidden; }
+.ws-tab-name { overflow: hidden; text-overflow: ellipsis; }
+.ws-tab-x {
+  width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center;
+  font-size: 11px; color: var(--text-faint); opacity: 0;
+}
+.ws-tab:hover .ws-tab-x, .ws-tab.is-active .ws-tab-x { opacity: 0.75; }
+.ws-tab-x:hover { background: var(--bg-modifier-hover); color: var(--text-normal); opacity: 1; }
+.titlebar-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 
-/* Right Obsidian Inspector Sidebar (Local Graph | Links | Outline) */
-.right-pane {
-  grid-column: 4; grid-row: 2;
-  width: 316px; background: var(--bg-sidebar); border-left: 1px solid var(--border);
+/* Slim Native Ribbon */
+.workspace-ribbon {
+  grid-column: 1; grid-row: 2;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--divider);
+  display: flex; flex-direction: column; align-items: center;
+  padding: 6px 0; gap: 2px; user-select: none;
+}
+.rib-icon {
+  width: 32px; height: 32px; border-radius: 6px; border: none; background: transparent;
+  color: var(--text-muted); display: grid; place-items: center; cursor: pointer;
+  position: relative; transition: background 0.1s, color 0.1s;
+}
+.rib-icon svg { width: 16px; height: 16px; stroke-width: 1.7; }
+.rib-icon:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.rib-icon.is-active { color: var(--accent-text); background: var(--bg-modifier-active); }
+.rib-sep { width: 20px; height: 1px; background: var(--divider); margin: 5px 0; }
+.rib-flex { flex: 1; }
+
+/* Main Horizontal Workspace Split (Left Dock | Handle | Root Split | Handle | Right Dock) */
+.workspace-body {
+  grid-column: 2; grid-row: 2;
+  display: flex; min-width: 0; min-height: 0; overflow: hidden;
+}
+
+.mod-left-split {
+  width: var(--left-w); flex-shrink: 0;
+  background: var(--bg-secondary);
   display: flex; flex-direction: column; overflow: hidden;
-  transition: width 0.18s ease, opacity 0.15s ease;
 }
-.right-pane.collapsed { width: 0; border-left: none; opacity: 0; pointer-events: none; }
-.local-graph-box {
-  position: relative; margin: 10px; border-radius: 10px; overflow: hidden;
-  background: var(--bg); border: 1px solid var(--border); height: 224px;
-}
-#localGraphCanvas { width: 100%; height: 100%; display: block; cursor: pointer; }
-.lg-hud {
-  position: absolute; top: 7px; left: 8px; right: 8px;
-  display: flex; align-items: center; justify-content: space-between; pointer-events: none;
-}
-.lg-pill {
-  pointer-events: auto; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 99px;
-  background: var(--bg-glass); border: 1px solid var(--border); color: var(--text-muted);
-}
-.insp-sec { padding: 10px 12px; border-bottom: 1px solid var(--border); }
-.insp-sec-title {
-  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em;
-  color: var(--text-dim); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;
-}
-.link-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 5px 8px; border-radius: 6px; cursor: pointer;
-  font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
-  transition: background 0.11s, color 0.11s;
-}
-.link-row:hover { background: var(--bg-hover); color: var(--text); }
+.mod-left-split.is-collapsed { width: 0 !important; display: none; }
 
-/* Bottom Obsidian Status Bar */
-.statusbar {
-  grid-column: 1 / 5; grid-row: 3;
-  background: var(--bg-sidebar); border-top: 1px solid var(--border);
+.mod-right-split {
+  width: var(--right-w); flex-shrink: 0;
+  background: var(--bg-secondary);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.mod-right-split.is-collapsed { width: 0 !important; display: none; }
+
+/* Real Draggable Obsidian Resize Handles */
+.resize-handle {
+  width: 1px; flex-shrink: 0; background: var(--divider);
+  cursor: col-resize; position: relative; z-index: 15;
+  transition: background 0.12s;
+}
+.resize-handle::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -3px; right: -3px;
+}
+.resize-handle:hover, .resize-handle.dragging { background: var(--accent); width: 2px; }
+.resize-handle.hidden { display: none; }
+
+/* Dock Headers */
+.dock-header {
+  height: 36px; flex-shrink: 0; padding: 0 8px;
+  border-bottom: 1px solid var(--divider);
+  display: flex; align-items: center; gap: 2px;
+}
+.dock-tab {
+  height: 26px; padding: 0 9px; border-radius: 5px; border: none; background: transparent;
+  color: var(--text-muted); font-family: inherit; font-size: 11.5px; font-weight: 500;
+  cursor: pointer; transition: background 0.1s, color 0.1s;
+}
+.dock-tab:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.dock-tab.is-active { background: var(--bg-modifier-hover); color: var(--text-normal); font-weight: 600; }
+
+.dock-search { padding: 7px 8px; border-bottom: 1px solid var(--divider); }
+.dock-body { flex: 1; overflow-y: auto; padding: 6px 6px 16px; }
+
+/* Clean Native File Explorer Tree (Obsidian Minimal style) */
+.nav-folder-title {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 12px; font-size: 11px; color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
+  padding: 4px 6px; margin-top: 4px; border-radius: 4px;
+  font-size: 11.5px; font-weight: 600; color: var(--text-muted);
+  cursor: pointer; user-select: none;
 }
-.status-group { display: flex; align-items: center; gap: 14px; }
-
-/* Pills, Buttons, Inputs */
-.pill {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 2.5px 8px; border-radius: 99px; font-size: 11px; font-weight: 600;
-  border: 1px solid var(--border); background: var(--bg-card); color: var(--text-muted);
-  font-variant-numeric: tabular-nums; white-space: nowrap;
+.nav-folder-title:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.nav-file {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 3.5px 8px 3.5px 18px; border-radius: 4px; cursor: pointer;
+  font-size: 12px; color: var(--text-muted);
+  transition: background 0.08s, color 0.08s;
 }
-.pill-accent { color: var(--accent-hi); border-color: rgba(157,116,255,0.34); background: var(--accent-soft); }
-.pill-good { color: var(--emerald); border-color: rgba(52,211,153,0.32); background: var(--emerald-soft); }
-.pill-warn { color: var(--amber); border-color: rgba(251,191,36,0.32); background: var(--amber-soft); }
-.pill-bad { color: var(--rose); border-color: rgba(251,113,133,0.35); background: var(--rose-soft); }
-.pill-btn { cursor: pointer; transition: all 0.13s; }
-.pill-btn:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+.nav-file:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.nav-file.is-active { background: var(--bg-modifier-active); color: var(--accent-text); font-weight: 500; }
+.nav-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-file-meta { display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 10.5px; color: var(--text-faint); }
+.nav-star { border: none; background: none; color: var(--text-faint); cursor: pointer; padding: 0 2px; font-size: 11px; opacity: 0; }
+.nav-file:hover .nav-star, .nav-star.on { opacity: 1; }
+.nav-star.on { color: var(--warn); }
 
-.btn {
-  display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; border-radius: 7px;
-  border: 1px solid var(--border); background: var(--bg-card); color: var(--text);
+/* Root Workspace Split (Supports Real Split-Right Dual Leaf!) */
+.mod-root {
+  flex: 1; min-width: 0; display: flex; background: var(--bg-primary); overflow: hidden;
+}
+.workspace-leaf {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; position: relative;
+}
+.workspace-leaf.secondary-leaf {
+  border-left: 1px solid var(--divider);
+  display: none;
+}
+.workspace-leaf.secondary-leaf.open { display: flex; }
+
+/* Quiet Obsidian Leaf View Header (Back/Forward + Breadcrumbs + Action Icons) */
+.view-header {
+  height: 36px; flex-shrink: 0; padding: 0 12px;
+  border-bottom: 1px solid var(--divider);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--bg-primary);
+}
+.vh-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vh-crumb {
+  font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.vh-crumb strong { color: var(--text-normal); font-weight: 600; }
+.vh-right { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
+
+.icon-btn {
+  height: 26px; padding: 0 7px; border-radius: 5px; border: none; background: transparent;
+  color: var(--text-muted); font-family: inherit; font-size: 11.5px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  transition: background 0.1s, color 0.1s; white-space: nowrap;
+}
+.icon-btn:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.icon-btn.is-active { background: var(--bg-modifier-active); color: var(--accent-text); }
+.icon-btn svg { width: 14px; height: 14px; stroke-width: 1.75; }
+
+.leaf-stage { flex: 1; position: relative; overflow: hidden; }
+.leaf-view { display: none; position: absolute; inset: 0; overflow: auto; }
+.leaf-view.is-active { display: block; }
+#lv-graph.is-active { overflow: hidden; }
+
+/* Flat Native Controls (ZERO neon glows, ZERO SaaS pill-spam) */
+.flat-input, .flat-select {
+  background: var(--bg-primary); border: 1px solid var(--divider-strong); border-radius: 5px;
+  color: var(--text-normal); padding: 5px 8px; font-family: inherit; font-size: 12px; outline: none;
+}
+.flat-input:focus, .flat-select:focus { border-color: var(--accent); }
+.flat-btn {
+  height: 28px; padding: 0 11px; border-radius: 5px;
+  border: 1px solid var(--divider-strong); background: var(--bg-surface); color: var(--text-normal);
   font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
-  transition: all 0.13s; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
 }
-.btn:hover { border-color: var(--border-strong); background: var(--bg-hover); }
-.btn-primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; box-shadow: 0 4px 14px var(--accent-glow); }
-.btn-primary:hover { filter: brightness(1.09); background: var(--accent); }
-.btn-sm { padding: 3.5px 8px; font-size: 11px; border-radius: 6px; }
-.btn-ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
-.btn-ghost:hover { background: var(--bg-hover); color: var(--text); }
+.flat-btn:hover { background: var(--bg-modifier-hover); border-color: var(--text-faint); }
+.flat-btn.primary { background: var(--accent-strong); border-color: transparent; color: #fff; font-weight: 600; }
+.flat-btn.primary:hover { filter: brightness(1.08); }
+.flat-btn.sm { height: 24px; padding: 0 8px; font-size: 11px; }
 .kbd {
-  font-family: var(--font-mono); font-size: 10px; padding: 1px 5px; border-radius: 4px;
-  border: 1px solid var(--border-strong); color: var(--text-dim); background: var(--bg);
+  font-family: var(--font-mono); font-size: 10px; padding: 1px 4px; border-radius: 3px;
+  border: 1px solid var(--divider-strong); color: var(--text-faint);
 }
-.input, .select {
-  background: var(--bg); border: 1px solid var(--border-strong); border-radius: 7px;
-  color: var(--text); padding: 7px 10px; font-family: inherit; font-size: 12.5px; outline: none;
-}
-.input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.input-mono { font-family: var(--font-mono); font-size: 12px; }
-.dot { width: 7px; height: 7px; border-radius: 99px; display: inline-block; flex-shrink: 0; }
 
-/* Graph Stage & Obsidian Physics Gear Panel */
-.graph-wrap {
-  position: relative; width: 100%; height: 100%;
-  background:
-    radial-gradient(circle at 25% 20%, rgba(157, 116, 255, 0.08), transparent 46%),
-    radial-gradient(circle at 78% 82%, rgba(88, 153, 255, 0.06), transparent 44%),
-    radial-gradient(var(--grid-dot) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 24px 24px;
-}
+/* Minimal Obsidian Graph Canvas (Flat matte, zero neon background noise) */
+.graph-stage { position: relative; width: 100%; height: 100%; background: var(--bg-primary); }
 #graphCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
 #graphCanvas:active { cursor: grabbing; }
 
-.hud {
-  position: absolute; z-index: 20; background: var(--bg-glass);
-  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow);
+.graph-float-tl {
+  position: absolute; top: 10px; left: 10px; z-index: 10;
+  display: flex; align-items: center; gap: 4px;
+  background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 6px; padding: 3px;
 }
-.hud-top-left { top: 12px; left: 12px; display: flex; align-items: center; gap: 7px; padding: 5px 7px; flex-wrap: wrap; max-width: calc(100% - 76px); }
-.hud-top-right { top: 12px; right: 12px; padding: 4px; }
-.seg { display: inline-flex; padding: 2px; border-radius: 7px; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border); }
-[data-theme="light"] .seg { background: rgba(17, 18, 22, 0.05); }
-.seg-btn {
-  padding: 4px 9px; border-radius: 5px; border: none; background: transparent;
-  color: var(--text-muted); font-family: inherit; font-size: 11px; font-weight: 600;
-  cursor: pointer; transition: all 0.13s; white-space: nowrap;
+.gseg {
+  height: 24px; padding: 0 8px; border-radius: 4px; border: none; background: transparent;
+  color: var(--text-muted); font-family: inherit; font-size: 11px; font-weight: 500; cursor: pointer;
 }
-.seg-btn:hover { color: var(--text); }
-.seg-btn.active { background: var(--accent); color: #fff; box-shadow: 0 2px 8px var(--accent-glow); }
-.hud-sep { width: 1px; height: 18px; background: var(--border); }
+.gseg:hover { color: var(--text-normal); background: var(--bg-modifier-hover); }
+.gseg.is-active { background: var(--bg-modifier-active); color: var(--accent-text); font-weight: 600; }
 
-/* Obsidian Physics & Display Settings Floating Panel */
-.physics-panel {
-  position: absolute; top: 54px; right: 12px; width: 256px; z-index: 26;
-  padding: 12px 14px; display: none; flex-direction: column; gap: 10px;
+.graph-float-tr { position: absolute; top: 10px; right: 10px; z-index: 12; }
+.graph-settings {
+  position: absolute; top: 44px; right: 10px; width: 248px; z-index: 14;
+  background: var(--bg-secondary); border: 1px solid var(--divider-strong);
+  border-radius: 7px; box-shadow: var(--shadow-pop);
+  display: none; flex-direction: column; max-height: calc(100% - 60px); overflow-y: auto;
 }
-.physics-panel.open { display: flex; }
-.slider-row { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--text-muted); }
-.slider-head { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
-.slider-row input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+.graph-settings.open { display: flex; }
+.gs-sec { padding: 10px 12px; border-bottom: 1px solid var(--divider); display: flex; flex-direction: column; gap: 8px; }
+.gs-sec:last-child { border-bottom: none; }
+.gs-title { font-size: 11px; font-weight: 600; color: var(--text-normal); display: flex; justify-content: space-between; align-items: center; }
+.gs-row { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--text-muted); }
+.gs-row input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+.gs-check { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); cursor: pointer; }
 
-.hud-bottom-left { bottom: 12px; left: 12px; padding: 7px; display: flex; flex-direction: column; gap: 6px; }
-#minimap { width: 158px; height: 96px; border-radius: 6px; background: rgba(0,0,0,0.32); border: 1px solid var(--border); display: block; }
-[data-theme="light"] #minimap { background: rgba(17,18,22,0.04); }
-.legend-row { display: flex; flex-wrap: wrap; gap: 6px; max-width: 160px; font-size: 10px; color: var(--text-muted); }
-.legend-item { display: inline-flex; align-items: center; gap: 4px; }
-.hud-bottom-right { bottom: 12px; right: 12px; display: flex; align-items: center; gap: 5px; padding: 5px 7px; }
-
-.trace-banner {
-  position: absolute; top: 62px; left: 12px; z-index: 21;
-  display: none; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 9px;
-  background: var(--accent-soft); border: 1px solid rgba(157,116,255,0.45); color: var(--text);
-  backdrop-filter: blur(12px); font-size: 12px;
+.graph-float-br {
+  position: absolute; bottom: 10px; right: 10px; z-index: 10;
+  display: flex; align-items: center; gap: 2px;
+  background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 6px; padding: 2px 4px;
 }
-.trace-banner.show { display: flex; }
 
-/* Obsidian File Note & Code Document View */
-.doc-page { max-width: 960px; margin: 0 auto; padding: 24px 30px 56px; display: flex; flex-direction: column; gap: 16px; }
-.doc-crumb { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-dim); }
-.doc-h1 { font-family: var(--font-mono); font-size: 24px; font-weight: 800; letter-spacing: -0.025em; margin: 2px 0 0; word-break: break-all; }
-.frontmatter {
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px;
-  padding: 11px 14px; border-radius: 10px; background: var(--bg-card); border: 1px solid var(--border);
+.trace-strip {
+  position: absolute; top: 46px; left: 10px; z-index: 11;
+  display: none; align-items: center; gap: 8px; padding: 5px 10px;
+  background: var(--bg-secondary); border: 1px solid var(--accent); border-radius: 6px; font-size: 11.5px;
 }
-@media (max-width: 900px) { .frontmatter { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.fm-cell { font-size: 10.5px; color: var(--text-dim); }
-.fm-cell b { display: block; font-size: 13px; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.trace-strip.show { display: flex; }
 
-.lore-card {
-  border-radius: 10px; border: 1px solid rgba(157, 116, 255, 0.30);
-  background: linear-gradient(180deg, rgba(157, 116, 255, 0.08), var(--bg-card));
-  padding: 13px 15px; display: flex; flex-direction: column; gap: 8px;
+/* BORDERLESS OBSIDIAN READING / CODE DOCUMENT (Zero-Box Metaphor!) */
+.doc-canvas {
+  max-width: 780px; margin: 0 auto; padding: 30px 36px 72px;
 }
-.lore-textarea {
-  width: 100%; min-height: 76px; resize: vertical;
-  background: rgba(0, 0, 0, 0.22); border: 1px solid var(--border); border-radius: 7px;
-  color: var(--text); font-family: var(--font-sans); font-size: 12.5px; line-height: 1.55;
-  padding: 9px 11px; outline: none;
+.doc-title {
+  font-size: 28px; font-weight: 700; letter-spacing: -0.025em; margin: 0 0 8px;
+  color: var(--text-normal); line-height: 1.2;
 }
-[data-theme="light"] .lore-textarea { background: rgba(255, 255, 255, 0.85); }
-.lore-textarea:focus { border-color: var(--accent); }
+.doc-lead { font-size: 13.5px; color: var(--text-muted); margin: 0 0 22px; line-height: 1.6; }
 
-/* Sub-View Common Shell */
-.page { max-width: 1180px; margin: 0 auto; padding: 22px 26px 46px; display: flex; flex-direction: column; gap: 16px; }
-.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-.page-title { font-size: 20px; font-weight: 700; letter-spacing: -0.025em; margin: 0; }
-.page-sub { color: var(--text-muted); font-size: 12.5px; margin-top: 3px; }
-.card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 11px; padding: 15px; }
-.card-title {
-  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
-  color: var(--text-dim); margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+/* Authentic Obsidian YAML Properties Table */
+.props-block {
+  margin-bottom: 24px; border-top: 1px solid var(--divider); border-bottom: 1px solid var(--divider);
+  padding: 10px 0;
 }
-.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 960px) { .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; } }
+.props-heading {
+  font-size: 11px; font-weight: 600; color: var(--text-faint); text-transform: uppercase;
+  letter-spacing: 0.06em; margin-bottom: 6px;
+}
+.props-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.props-table td { padding: 4px 0; vertical-align: middle; }
+.props-table td.pk { width: 148px; color: var(--text-muted); font-family: var(--font-mono); font-size: 11.5px; }
+.props-table td.pv { color: var(--text-normal); font-variant-numeric: tabular-nums; }
 
+/* Seamless Inline Obsidian Lore Note (Zero loud card box!) */
+.lore-inline {
+  margin-bottom: 26px; padding-left: 14px; border-left: 2px solid var(--divider-strong);
+}
+.lore-inline:focus-within { border-left-color: var(--accent); }
+.lore-hdr {
+  display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;
+  font-size: 11px; color: var(--text-faint);
+}
+.lore-editor {
+  width: 100%; min-height: 54px; resize: vertical; border: none; background: transparent;
+  color: var(--text-normal); font-family: var(--font-ui); font-size: 13.5px; line-height: 1.65;
+  padding: 0; outline: none;
+}
+.lore-editor::placeholder { color: var(--text-faint); }
+.wikilink {
+  color: var(--accent-text); text-decoration: none; cursor: pointer;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.35); font-family: var(--font-mono); font-size: 12px;
+  margin-right: 10px;
+}
+.wikilink:hover { border-bottom-color: var(--accent); color: var(--accent); }
+
+/* Clean Section Dividers & Quiet Code Block */
+.doc-sec-title {
+  font-size: 12px; font-weight: 600; color: var(--text-muted);
+  margin: 26px 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--divider);
+  display: flex; justify-content: space-between; align-items: center;
+}
 pre.code {
-  margin: 0; padding: 12px 14px; border-radius: 9px;
-  background: #0d0e13; border: 1px solid var(--border);
-  font-family: var(--font-mono); font-size: 11.8px; line-height: 1.56;
-  overflow: auto; max-height: 440px; color: #dde2f0; white-space: pre;
+  margin: 0; padding: 14px 16px; border-radius: 6px;
+  background: var(--code-bg); border: 1px solid var(--divider);
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.58;
+  overflow: auto; max-height: 520px; color: var(--text-normal); white-space: pre;
 }
-[data-theme="light"] pre.code { background: #f8f8fc; color: #1e2030; }
-.tok-kw { color: #c4b5fd; font-weight: 600; }
+.tok-kw { color: #7dd3fc; font-weight: 600; }
 .tok-str { color: #86efac; }
-.tok-com { color: #676d85; font-style: italic; }
-.tok-num { color: #fbbf24; }
-.tok-fn { color: #7dd3fc; }
-[data-theme="light"] .tok-kw { color: #6d28d9; }
+.tok-com { color: #636a7a; font-style: italic; }
+.tok-num { color: #fcd34d; }
+.tok-fn { color: #93c5fd; }
+[data-theme="light"] .tok-kw { color: #0369a1; }
 [data-theme="light"] .tok-str { color: #15803d; }
 [data-theme="light"] .tok-com { color: #64748b; }
 [data-theme="light"] .tok-num { color: #b45309; }
-[data-theme="light"] .tok-fn { color: #0369a1; }
+[data-theme="light"] .tok-fn { color: #1d4ed8; }
 
-.chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip {
-  display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px;
-  background: var(--bg); border: 1px solid var(--border);
-  font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
-  cursor: pointer; transition: all 0.12s;
+/* Quiet Inline Links List (Replaces noisy pill soup!) */
+.quiet-list { display: flex; flex-direction: column; gap: 1px; }
+.quiet-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 5px 8px; border-radius: 4px; cursor: pointer;
+  font-family: var(--font-mono); font-size: 11.8px; color: var(--text-muted);
 }
-.chip:hover { border-color: var(--accent); color: var(--text); }
-.chip-wiki { border-color: rgba(157,116,255,0.42); color: var(--accent-hi); background: var(--accent-soft); }
-.chip-hop1 { border-color: rgba(251,191,36,0.4); color: var(--amber); background: var(--amber-soft); }
-.chip-test { border-color: rgba(52,211,153,0.4); color: var(--emerald); background: var(--emerald-soft); }
-.chip-cycle { border-color: rgba(251,113,133,0.45); color: var(--rose); background: var(--rose-soft); }
+.quiet-row:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.quiet-tag { font-family: var(--font-ui); font-size: 11px; color: var(--text-faint); }
 
-.table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.table th { text-align: left; padding: 8px 10px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); border-bottom: 1px solid var(--border); }
-.table td { padding: 8.5px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; font-variant-numeric: tabular-nums; }
-.table tr.click-row { cursor: pointer; transition: background 0.1s; }
-.table tr.click-row:hover { background: var(--bg-hover); }
-
-/* Health & Pack helpers */
-.health-hero { display: grid; grid-template-columns: 200px 1fr; gap: 18px; align-items: center; }
-.gauge-box { display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
-.gauge-center { position: absolute; display: flex; flex-direction: column; align-items: center; }
-.gauge-score { font-size: 34px; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
-.bar-track { width: 112px; height: 7px; border-radius: 99px; background: rgba(152,158,176,0.18); overflow: hidden; display: inline-block; vertical-align: middle; }
-.bar-fill { display: block; height: 100%; border-radius: 99px; }
-.pack-grid { display: grid; grid-template-columns: 256px 1fr; gap: 14px; align-items: start; }
-.pack-picker { max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-.pack-file-row { display: flex; align-items: center; gap: 7px; padding: 4px 6px; border-radius: 6px; font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); cursor: pointer; }
-.pack-file-row:hover { background: var(--bg-hover); color: var(--text); }
-.flow-chain { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; }
-.flow-node { padding: 7px 11px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); font-family: var(--font-mono); font-size: 12px; font-weight: 600; cursor: pointer; }
-.flow-node.src { border-color: var(--emerald); background: var(--emerald-soft); color: var(--emerald); }
-.flow-node.dst { border-color: var(--amber); background: var(--amber-soft); color: var(--amber); }
-.flow-arrow { display: inline-flex; flex-direction: column; align-items: center; color: var(--text-dim); font-size: 10px; font-family: var(--font-mono); }
-.step-card { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; padding: 11px 13px; border-radius: 9px; background: var(--bg); border: 1px solid var(--border); cursor: pointer; }
-.step-card:hover { border-color: var(--accent); }
-.step-num { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-hi); font-weight: 800; }
-
-/* Obsidian Hover Page Preview Popover */
-.hover-preview {
-  position: fixed; z-index: 95; width: 390px; max-height: 330px; overflow: hidden;
-  display: none; flex-direction: column; gap: 8px; padding: 12px 14px;
-  border-radius: 11px; background: var(--bg-elev); border: 1px solid rgba(157,116,255,0.42);
-  box-shadow: var(--shadow); pointer-events: none;
+/* Right Dock Local Graph + Quiet Backlinks */
+.local-graph-wrap {
+  position: relative; height: 210px; flex-shrink: 0;
+  border-bottom: 1px solid var(--divider); background: var(--bg-primary);
 }
-.hover-preview.show { display: flex; }
-
-/* Quick Switcher & Guide Modals */
-.modal-bg {
-  position: fixed; inset: 0; background: rgba(7, 8, 12, 0.72);
-  backdrop-filter: blur(6px); z-index: 100;
-  display: none; align-items: flex-start; justify-content: center; padding-top: 11vh;
+#localGraphCanvas { width: 100%; height: 100%; display: block; cursor: pointer; }
+.lg-top {
+  position: absolute; top: 6px; left: 8px; right: 8px;
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 11px; color: var(--text-faint); pointer-events: none;
 }
-.modal-bg.open { display: flex; }
-.palette { width: min(620px, 92vw); background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: 13px; box-shadow: var(--shadow); overflow: hidden; }
-.palette-input { width: 100%; padding: 13px 16px; border: none; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); font-size: 14px; outline: none; font-family: inherit; }
-.palette-list { max-height: 360px; overflow-y: auto; padding: 6px; }
-.palette-item { display: flex; align-items: center; justify-content: space-between; padding: 8.5px 12px; border-radius: 7px; cursor: pointer; }
-.palette-item:hover, .palette-item.active { background: var(--accent-soft); }
+.lg-top select {
+  pointer-events: auto; background: var(--bg-secondary); border: 1px solid var(--divider);
+  border-radius: 4px; color: var(--text-normal); font-size: 10.5px; padding: 1px 4px; outline: none;
+}
+.dock-sec-hdr {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 8px 4px; font-size: 11px; font-weight: 600; color: var(--text-faint);
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+
+/* Sub-views (Wiki, Ask, Trace, Health, Pack, MCP — Flat Minimal Editorial Style) */
+.page-flat { max-width: 960px; margin: 0 auto; padding: 26px 34px 64px; }
+.pf-h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+.pf-sub { font-size: 12.5px; color: var(--text-muted); margin: 0 0 20px; }
+.pf-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pf-table th {
+  text-align: left; padding: 7px 8px; font-size: 10.5px; font-weight: 600;
+  color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--divider);
+}
+.pf-table td { padding: 8px 8px; border-bottom: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
+.pf-table tr.click { cursor: pointer; }
+.pf-table tr.click:hover { background: var(--bg-modifier-hover); }
+.meter { width: 92px; height: 5px; border-radius: 99px; background: var(--divider); display: inline-block; vertical-align: middle; overflow: hidden; }
+.meter > span { display: block; height: 100%; border-radius: 99px; }
+
+.pack-split { display: grid; grid-template-columns: 236px 1fr; gap: 16px; margin-top: 14px; }
+@media (max-width: 860px) { .pack-split { grid-template-columns: 1fr; } }
+
+/* Obsidian Native Bottom Status Bar (22px) */
+.statusbar {
+  grid-column: 1 / 3; grid-row: 3;
+  background: var(--bg-secondary); border-top: 1px solid var(--divider);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 10px; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums;
+}
+.sb-grp { display: flex; align-items: center; gap: 12px; }
+.sb-link { cursor: pointer; color: var(--text-muted); }
+.sb-link:hover { color: var(--text-normal); }
+
+/* Hover Page Preview Popover */
+.hover-pop {
+  position: fixed; z-index: 90; width: 380px; max-height: 300px; overflow: hidden;
+  display: none; flex-direction: column; gap: 7px; padding: 12px 14px;
+  background: var(--bg-secondary); border: 1px solid var(--divider-strong);
+  border-radius: 7px; box-shadow: var(--shadow-pop); pointer-events: none;
+}
+.hover-pop.show { display: flex; }
+
+/* Quick Switcher (Ctrl+O) & Command Palette (Ctrl+P / Ctrl+K) */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.52); z-index: 100;
+  display: none; align-items: flex-start; justify-content: center; padding-top: 12vh;
+}
+.modal-overlay.open { display: flex; }
+.prompt-box {
+  width: min(560px, 92vw); background: var(--bg-secondary);
+  border: 1px solid var(--divider-strong); border-radius: 8px;
+  box-shadow: var(--shadow-pop); overflow: hidden;
+}
+.prompt-input {
+  width: 100%; padding: 12px 14px; border: none; border-bottom: 1px solid var(--divider);
+  background: transparent; color: var(--text-normal); font-size: 13.5px; outline: none; font-family: inherit;
+}
+.prompt-list { max-height: 340px; overflow-y: auto; padding: 5px; }
+.prompt-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 7px 10px; border-radius: 5px; cursor: pointer; font-size: 12.5px;
+}
+.prompt-item:hover, .prompt-item.is-selected { background: var(--bg-modifier-active); color: var(--accent-text); }
 
 .toast {
-  position: fixed; bottom: 34px; left: 50%; transform: translateX(-50%) translateY(16px);
-  background: var(--bg-elev); color: var(--text); border: 1px solid rgba(157,116,255,0.4);
-  padding: 8px 15px; border-radius: 99px; font-size: 12px; font-weight: 600;
-  box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: all 0.2s; z-index: 120;
+  position: fixed; bottom: 32px; right: 16px; z-index: 120;
+  background: var(--bg-surface); border: 1px solid var(--divider-strong);
+  color: var(--text-normal); padding: 7px 12px; border-radius: 6px;
+  font-size: 12px; box-shadow: var(--shadow-pop);
+  opacity: 0; pointer-events: none; transition: opacity 0.16s;
 }
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.show { opacity: 1; }
 </style>
 </head>
 <body>
-<div class="vault-shell">
-  <!-- TOP-LEFT GEM -->
-  <div class="ribbon-top" title="codelore — Obsidian for Codebases">
-    <div class="brand-gem">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2">
-        <polygon points="12 2 20 8 17 21 7 21 4 8 12 2"/>
-      </svg>
-    </div>
+<div class="workspace">
+  <!-- TOP-LEFT BRAND MARK -->
+  <div class="titlebar-corner" title="codelore">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2">
+      <circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/>
+      <path d="M8.2 7.2L10.8 15.8M15.8 7.2L13.2 15.8M8.4 6h7.2"/>
+    </svg>
   </div>
 
-  <!-- TOP OBSIDIAN TAB BAR -->
-  <header class="tabbar">
-    <div class="tabs-scroll" id="tabBar"></div>
-    <div class="tabbar-right">
-      <button class="pill pill-good pill-btn" id="healthPill" title="Open Architecture Health & Behavioral Audit">Health --</button>
-      <button class="btn btn-sm" id="btnQuickSwitch" title="Quick Switcher (Ctrl+O / Ctrl+K)"><span>Quick Switch</span><span class="kbd">Ctrl+K</span></button>
-      <button class="btn btn-sm btn-primary" id="btnRescan">Rescan</button>
+  <!-- TOP TAB BAR (Obsidian Desktop Chrome) -->
+  <header class="titlebar">
+    <div class="tab-container" id="tabBar"></div>
+    <div class="titlebar-actions">
+      <button class="icon-btn" id="btnSplitRight" title="Split Right — Dual Pane (Ctrl+\)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>
+        <span>Split</span>
+      </button>
+      <button class="icon-btn" id="btnQuickOpen" title="Quick Switcher (Ctrl+O)">
+        <span>Open</span><span class="kbd">Ctrl+O</span>
+      </button>
+      <button class="icon-btn" id="btnCmdPalette" title="Command Palette (Ctrl+P / Ctrl+K)">
+        <span class="kbd">Ctrl+P</span>
+      </button>
+      <button class="icon-btn" id="btnRescan" title="Incremental AST Rescan">Rescan</button>
     </div>
   </header>
 
-  <!-- LEFT SLIM OBSIDIAN RIBBON -->
-  <nav class="ribbon" aria-label="Vault Ribbon">
-    <button class="rib-btn active" data-open-view="graph" title="Global Graph & Treemap (G)">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.2 7.4L10.6 15.8M16.8 7.4L13.4 15.8M7.5 6h9"/></svg>
+  <!-- LEFT RIBBON (42px Slim Native Strip) -->
+  <nav class="workspace-ribbon" aria-label="Ribbon">
+    <button class="rib-icon is-active" data-view="graph" title="Global Graph View (1–4 layouts)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="5" cy="6" r="2.4"/><circle cx="19" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M7.2 7.3L10.7 15.7M16.8 7.3L13.3 15.7M7.4 6h9.2"/></svg>
     </button>
-    <button class="rib-btn" data-open-view="wiki" title="Living DeepWiki & Start Here">
+    <button class="rib-icon" data-view="wiki" title="Living DeepWiki">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>
     </button>
-    <button class="rib-btn" data-open-view="search" title="Ask Codebase & Hybrid Search">
+    <button class="rib-icon" data-view="search" title="Ask Codebase & Search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
     </button>
-    <button class="rib-btn" data-open-view="trace" title="Execution Flow & Call-Path Tracer">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.5 11.2L16.5 6.8M7.5 12.8L16.5 17.2"/></svg>
+    <button class="rib-icon" data-view="trace" title="Execution Flow Tracer">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="5" cy="12" r="2.3"/><circle cx="19" cy="6" r="2.3"/><circle cx="19" cy="18" r="2.3"/><path d="M7.3 11.2L16.7 6.8M7.3 12.8L16.7 17.2"/></svg>
     </button>
-    <button class="rib-btn" data-open-view="health" title="Architecture Health, Hotspots & Temporal Coupling">
+    <button class="rib-icon" data-view="health" title="Architecture Health & Behavioral Risk">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l8 4v5c0 5-3.4 8.7-8 10-4.6-1.3-8-5-8-10V7l8-4z"/><path d="M8.5 12.5l2.3 2.3 4.8-5"/></svg>
-      <span class="rib-badge" id="healthBadge" style="display:none">0</span>
     </button>
-    <button class="rib-btn" data-open-view="pack" title="Interactive Context Packer + Secret Shield">
+    <button class="rib-icon" data-view="pack" title="Context Packer + Secret Shield">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 7l8-4 8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 17l8 4 8-4"/></svg>
     </button>
-    <button class="rib-btn" data-open-view="mcp" title="14-Tool MCP Connect & Git PR Diff">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>
+    <button class="rib-icon" data-view="mcp" title="14-Tool MCP & Git Diff">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>
     </button>
-
-    <div class="rib-spacer"></div>
+    <div class="rib-flex"></div>
     <div class="rib-sep"></div>
-    <button class="rib-btn" id="btnToggleLeft" title="Toggle Left Vault Sidebar (B)">
+    <button class="rib-icon" id="btnToggleLeft" title="Toggle Left Sidebar (B)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
     </button>
-    <button class="rib-btn" id="btnToggleRight" title="Toggle Right Local Graph & Backlinks (I)">
+    <button class="rib-icon" id="btnToggleRight" title="Toggle Right Sidebar (I)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
     </button>
-    <button class="rib-btn" id="btnTheme" title="Toggle Dark / Light Vault Theme">
+    <button class="rib-icon" id="btnTheme" title="Toggle Dark / Light Theme">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-    </button>
-    <button class="rib-btn" id="btnGuide" title="Obsidian Vault Shortcuts & Guide (?)">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 .8c0 1.7-2.5 2.2-2.5 3.7M12 17h.01"/></svg>
     </button>
   </nav>
 
-  <!-- LEFT VAULT SIDEBAR (Files | Bookmarks | Tags) -->
-  <aside class="left-pane" id="leftPane">
-    <div class="pane-tabs">
-      <button class="pane-tab active" data-ltab="files">Files</button>
-      <button class="pane-tab" data-ltab="bookmarks">★ Pins</button>
-      <button class="pane-tab" data-ltab="tags"># Tags</button>
-    </div>
-    <div class="pane-search">
-      <input class="input" id="vaultFilter" style="width:100%;padding:5.5px 9px;font-size:12px" placeholder="Filter vault files or #tags..." />
-    </div>
-    <div class="pane-body" id="leftPaneBody"></div>
-  </aside>
-
-  <!-- CENTER MULTI-TAB WORKSPACE -->
-  <main class="center-pane">
-    <!-- 1. GLOBAL GRAPH VIEW (Obsidian Graph + Physics Gear + Treemap + Layered + Radial) -->
-    <section id="view-graph" class="view active">
-      <div class="graph-wrap">
-        <canvas id="graphCanvas"></canvas>
-
-        <div class="hud hud-top-left">
-          <div class="seg" role="group" aria-label="Graph Layout">
-            <button class="seg-btn active" data-layout="constellation" title="Obsidian Force Constellation (1)">Constellation</button>
-            <button class="seg-btn" data-layout="layered" title="Architectural Tiers (2)">Layered</button>
-            <button class="seg-btn" data-layout="radial" title="Radial Blast Rings (3)">Radial</button>
-            <button class="seg-btn" data-layout="treemap" title="CodeScene Hotspot Treemap (4)">Treemap</button>
-          </div>
-          <div class="hud-sep"></div>
-          <div class="seg" role="group" aria-label="Semantic Overlay">
-            <button class="seg-btn active" data-overlay="language">Language</button>
-            <button class="seg-btn" data-overlay="hotspots">Hotspots</button>
-            <button class="seg-btn" data-overlay="cycles">Cycles</button>
-            <button class="seg-btn" data-overlay="coupling">Coupling</button>
-            <button class="seg-btn" data-overlay="orphans">Orphans</button>
-          </div>
-        </div>
-
-        <!-- Obsidian Display & Forces Gear Toggle -->
-        <div class="hud hud-top-right">
-          <button class="btn btn-sm btn-ghost" id="btnPhysicsGear" title="Graph Display & Physics Controls">⚙ Forces</button>
-        </div>
-
-        <div class="hud physics-panel" id="physicsPanel">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <strong style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dim)">Display &amp; Forces</strong>
-            <button class="btn btn-sm btn-ghost" id="btnClosePhysics">✕</button>
-          </div>
-          <div class="slider-row">
-            <div class="slider-head"><span>Repel Force</span><span id="valRepel">3000</span></div>
-            <input type="range" id="slRepel" min="1000" max="6500" step="250" value="3000" />
-          </div>
-          <div class="slider-row">
-            <div class="slider-head"><span>Link Distance</span><span id="valLink">150</span></div>
-            <input type="range" id="slLink" min="70" max="280" step="10" value="150" />
-          </div>
-          <div class="slider-row">
-            <div class="slider-head"><span>Text Fade Threshold</span><span id="valFade">0.46</span></div>
-            <input type="range" id="slFade" min="0.2" max="1.2" step="0.06" value="0.46" />
-          </div>
-          <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-muted)">
-            <label style="cursor:pointer"><input type="checkbox" id="toggleTests" checked /> Show Tests</label>
-            <label style="cursor:pointer"><input type="checkbox" id="toggleArrows" checked /> Arrows</label>
-          </div>
-          <button class="btn btn-sm btn-primary" id="btnTimeLapse" style="justify-content:center">▶ Time-Lapse Animate</button>
-        </div>
-
-        <div class="trace-banner" id="traceBanner">
-          <span id="traceBannerText">Isolated flow active</span>
-          <button class="btn btn-sm" id="btnClearTrace">Clear</button>
-        </div>
-
-        <div class="hud hud-bottom-left" id="minimapHud">
-          <canvas id="minimap" width="158" height="96"></canvas>
-          <div class="legend-row" id="graphLegend"></div>
-        </div>
-
-        <div class="hud hud-bottom-right">
-          <button class="btn btn-sm btn-ghost" id="btnZoomOut">-</button>
-          <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);min-width:36px;text-align:center" id="zoomLabel">100%</span>
-          <button class="btn btn-sm btn-ghost" id="btnZoomIn">+</button>
-          <button class="btn btn-sm" id="btnFit">Fit</button>
-          <div class="hud-sep"></div>
-          <button class="btn btn-sm" id="btnExportPng">PNG</button>
-          <button class="btn btn-sm" id="btnCopyMermaid">Mermaid</button>
-        </div>
+  <!-- HORIZONTAL WORKSPACE SPLIT -->
+  <div class="workspace-body">
+    <!-- LEFT DOCK (Files | Bookmarks | Tags) -->
+    <aside class="mod-left-split" id="leftDock">
+      <div class="dock-header">
+        <button class="dock-tab is-active" data-ltab="files">Files</button>
+        <button class="dock-tab" data-ltab="bookmarks">Bookmarks</button>
+        <button class="dock-tab" data-ltab="tags">Tags</button>
       </div>
-    </section>
-
-    <!-- 2. OBSIDIAN FILE NOTE & CODE DOCUMENT VIEW -->
-    <section id="view-file" class="view">
-      <div class="doc-page" id="fileDocBody"></div>
-    </section>
-
-    <!-- 3. LIVING DEEPWIKI VIEW -->
-    <section id="view-wiki" class="view">
-      <div class="page" id="wikiBody"></div>
-    </section>
-
-    <!-- 4. ASK CODEBASE & HYBRID SEARCH VIEW -->
-    <section id="view-search" class="view">
-      <div class="page">
-        <div class="page-head">
-          <div>
-            <h1 class="page-title">Ask Codebase &amp; Hybrid Search</h1>
-            <div class="page-sub">Instant zero-LLM grounded answers combining BM25F, SymbolIndex, Polyglot PageRank &amp; cAST chunks</div>
-          </div>
-          <span class="pill pill-accent" id="searchMeta">Ready</span>
-        </div>
-        <div style="display:flex;gap:10px">
-          <input class="input" id="searchInput" style="flex:1" placeholder="Ask anything or search a symbol (e.g. 'how does fuzzy patch alignment work?')..." />
-          <button class="btn btn-primary" id="btnRunSearch">Ask / Search</button>
-        </div>
-        <div class="chip-list" id="searchSuggestions"></div>
-        <div id="askSummaryBox"></div>
-        <div id="searchResults" style="display:flex;flex-direction:column;gap:12px"></div>
+      <div class="dock-search">
+        <input class="flat-input" id="vaultFilter" style="width:100%" placeholder="Filter files..." />
       </div>
-    </section>
+      <div class="dock-body" id="leftDockBody"></div>
+    </aside>
 
-    <!-- 5. EXECUTION FLOW TRACER VIEW -->
-    <section id="view-trace" class="view">
-      <div class="page">
-        <div class="page-head">
-          <div>
-            <h1 class="page-title">Execution Flow &amp; Call-Path Tracer</h1>
-            <div class="page-sub">Trace shortest call/import chains between any two files or symbols — or map a full downstream call tree</div>
-          </div>
-          <div style="display:flex;gap:8px">
-            <button class="btn" id="btnTraceIsolate" disabled>Isolate on Graph</button>
-            <button class="btn" id="btnTraceMermaid" disabled>Copy Mermaid</button>
-          </div>
-        </div>
-        <div class="card">
-          <div style="display:grid;grid-template-columns:1fr 1fr 110px auto;gap:10px;align-items:end">
-            <div><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Source</div><input class="input input-mono" id="traceSrc" list="fileDatalist" style="width:100%" placeholder="e.g. codelore/__main__.py" /></div>
-            <div><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Target (optional)</div><input class="input input-mono" id="traceDst" list="fileDatalist" style="width:100%" placeholder="e.g. codelore/ast_engine.py" /></div>
-            <div><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Max Hops</div><select class="select" id="traceDepth" style="width:100%"><option value="3">3 hops</option><option value="5" selected>5 hops</option><option value="8">8 hops</option></select></div>
-            <button class="btn btn-primary" id="btnRunTrace">Trace Flow</button>
-          </div>
-          <datalist id="fileDatalist"></datalist>
-        </div>
-        <div id="traceOutput"></div>
-      </div>
-    </section>
+    <!-- DRAGGABLE LEFT RESIZE HANDLE -->
+    <div class="resize-handle" id="resizeLeft" title="Drag to resize"></div>
 
-    <!-- 6. HEALTH & CODESCENE BEHAVIORAL RISK VIEW -->
-    <section id="view-health" class="view">
-      <div class="page" id="healthBody"></div>
-    </section>
+    <!-- CENTER ROOT SPLIT (Primary Leaf + Optional Split-Right Secondary Leaf!) -->
+    <main class="mod-root">
+      <!-- PRIMARY LEAF -->
+      <section class="workspace-leaf" id="primaryLeaf">
+        <div class="view-header">
+          <div class="vh-left">
+            <button class="icon-btn" id="btnNavBack" title="Navigate Back (Alt+Left)">←</button>
+            <button class="icon-btn" id="btnNavFwd" title="Navigate Forward (Alt+Right)">→</button>
+            <div class="vh-crumb" id="viewBreadcrumb"><strong>Global Graph</strong></div>
+          </div>
+          <div class="vh-right" id="viewHeaderActions"></div>
+        </div>
 
-    <!-- 7. INTERACTIVE SMART CONTEXT PACKER VIEW -->
-    <section id="view-pack" class="view">
-      <div class="page">
-        <div class="page-head">
-          <div>
-            <h1 class="page-title">Smart Context Packer</h1>
-            <div class="page-sub">Query-ranked or hand-picked context bundles with live token meter &amp; automatic credential redaction</div>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <span class="pill pill-good" id="packShieldPill">Secret Shield ON</span>
-            <button class="btn" id="btnCopyPack">Copy for AI</button>
-            <button class="btn btn-primary" id="btnDownloadPack">Download</button>
-          </div>
-        </div>
-        <div class="card">
-          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:10px">
-            <span style="font-size:10.5px;font-weight:700;color:var(--text-dim);text-transform:uppercase">Recipes:</span>
-            <button class="btn btn-sm" data-recipe="auto">Auto PageRank Core</button>
-            <button class="btn btn-sm" data-recipe="bookmarks">★ Bookmarked Files</button>
-            <button class="btn btn-sm" data-recipe="hotspots">Top 5 Risky Hotspots</button>
-            <button class="btn btn-sm" data-recipe="clear">Clear Picks</button>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 124px 96px 140px auto;gap:10px;align-items:end">
-            <div><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Focus Query</div><input class="input" id="packQuery" style="width:100%" placeholder="Optional query (or check files below)" /></div>
-            <div><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Token Budget</div><input class="input input-mono" id="packBudget" type="number" value="8000" step="1000" style="width:100%" /></div>
-            <div><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Max Files</div><input class="input input-mono" id="packTop" type="number" value="8" style="width:100%" /></div>
-            <div><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Format</div><select class="select" id="packFmt" style="width:100%"><option value="xml">XML (Claude)</option><option value="md">Markdown</option><option value="json">JSON</option></select></div>
-            <button class="btn btn-primary" id="btnRunPack">Generate</button>
-          </div>
-          <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-            <label style="font-size:12px;color:var(--text-muted);cursor:pointer"><input type="checkbox" id="packRedact" checked /> Auto-redact API keys, tokens &amp; private keys</label>
-            <div style="display:flex;gap:8px" id="packMetrics"></div>
-          </div>
-        </div>
-        <div class="pack-grid">
-          <div class="card" style="padding:11px"><div class="card-title"><span>Pick Files</span><span class="pill" id="packPickCount">auto</span></div><div class="pack-picker" id="packFilePicker"></div></div>
-          <pre class="code" id="packOutput" style="max-height:56vh">Generating bundle...</pre>
-        </div>
-      </div>
-    </section>
+        <div class="leaf-stage">
+          <!-- 1. GRAPH VIEW -->
+          <div class="leaf-view is-active" id="lv-graph">
+            <div class="graph-stage">
+              <canvas id="graphCanvas"></canvas>
 
-    <!-- 8. MCP CONNECT (14 TOOLS) & GIT DIFF VIEW -->
-    <section id="view-mcp" class="view">
-      <div class="page">
-        <div class="page-head">
-          <div><h1 class="page-title">MCP Connect Studio &amp; Git PR Impact</h1><div class="page-sub">Wire codelore's 14 zero-dep MCP tools into Claude Code, Cursor, Codex, Windsurf, or Antigravity</div></div>
-          <span class="pill pill-accent" id="mcpToolCount">14 MCP tools</span>
-        </div>
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-title"><span>1-Click Agent Setup</span></div>
-            <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px">
-              <select class="select" id="mcpClient"><option value="claude">Claude Code (.mcp.json)</option><option value="cursor">Cursor (.cursor/mcp.json)</option><option value="codex">Codex (config.toml)</option><option value="windsurf">Windsurf</option><option value="antigravity">Antigravity</option></select>
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-muted)"><input type="checkbox" id="mcpUsePython" /> Absolute python</label>
-              <button class="btn btn-sm" id="btnCopyMcp">Copy</button>
-              <button class="btn btn-sm btn-primary" id="btnWriteMcp">Write</button>
+              <div class="graph-float-tl">
+                <button class="gseg is-active" data-layout="constellation" title="Force Graph (1)">Graph</button>
+                <button class="gseg" data-layout="layered" title="Architectural Layers (2)">Layers</button>
+                <button class="gseg" data-layout="radial" title="Radial Blast (3)">Radial</button>
+                <button class="gseg" data-layout="treemap" title="CodeScene Treemap (4)">Treemap</button>
+              </div>
+
+              <div class="graph-float-tr">
+                <button class="flat-btn sm" id="btnGraphGear" title="Graph Settings">⚙ Settings</button>
+              </div>
+
+              <!-- Authentic Obsidian Graph Settings Accordion -->
+              <div class="graph-settings" id="graphSettings">
+                <div class="gs-sec">
+                  <div class="gs-title"><span>Filters &amp; Overlay</span><button class="icon-btn" id="btnCloseGear" style="height:20px;padding:0 4px">✕</button></div>
+                  <select class="flat-select" id="selOverlay" style="width:100%">
+                    <option value="language">Color by Language</option>
+                    <option value="hotspots">Overlay: Hotspot Heatmap</option>
+                    <option value="cycles">Overlay: Circular Dependencies</option>
+                    <option value="coupling">Overlay: Hidden Git Coupling</option>
+                    <option value="orphans">Overlay: Orphan Modules</option>
+                  </select>
+                  <label class="gs-check"><span>Show test files</span><input type="checkbox" id="toggleTests" checked /></label>
+                  <label class="gs-check"><span>Directional arrows</span><input type="checkbox" id="toggleArrows" checked /></label>
+                </div>
+                <div class="gs-sec">
+                  <div class="gs-title"><span>Display</span></div>
+                  <div class="gs-row">
+                    <div style="display:flex;justify-content:space-between"><span>Text fade threshold</span><span id="valFade">0.48</span></div>
+                    <input type="range" id="slFade" min="0.2" max="1.2" step="0.06" value="0.48" />
+                  </div>
+                  <button class="flat-btn sm" id="btnTimeLapse" style="justify-content:center">▶ Animate Layers</button>
+                </div>
+                <div class="gs-sec">
+                  <div class="gs-title"><span>Forces</span></div>
+                  <div class="gs-row">
+                    <div style="display:flex;justify-content:space-between"><span>Repel force</span><span id="valRepel">3000</span></div>
+                    <input type="range" id="slRepel" min="1000" max="6500" step="250" value="3000" />
+                  </div>
+                  <div class="gs-row">
+                    <div style="display:flex;justify-content:space-between"><span>Link distance</span><span id="valLink">150</span></div>
+                    <input type="range" id="slLink" min="70" max="280" step="10" value="150" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="trace-strip" id="traceStrip">
+                <span id="traceStripTxt">Isolated path</span>
+                <button class="flat-btn sm" id="btnClearTrace">Clear</button>
+              </div>
+
+              <div class="graph-float-br">
+                <button class="icon-btn" id="btnZoomOut">-</button>
+                <span id="zoomLabel" style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);min-width:34px;text-align:center">100%</span>
+                <button class="icon-btn" id="btnZoomIn">+</button>
+                <button class="icon-btn" id="btnFit">Fit</button>
+                <button class="icon-btn" id="btnExportPng" title="Export PNG">PNG</button>
+                <button class="icon-btn" id="btnCopyMermaid" title="Copy Mermaid">Mermaid</button>
+              </div>
             </div>
-            <pre class="code" id="mcpConfigOut" style="max-height:220px"></pre>
           </div>
-          <div class="card">
-            <div class="card-title"><span>Live Git Diff &amp; PR Blast Radius</span><button class="btn btn-sm" id="btnRefreshDiff">Refresh</button></div>
-            <div id="diffPanel" style="display:flex;flex-direction:column;gap:9px"></div>
+
+          <!-- 2. BORDERLESS FILE DOCUMENT VIEW -->
+          <div class="leaf-view" id="lv-file">
+            <article class="doc-canvas" id="fileDocBody"></article>
+          </div>
+
+          <!-- 3. LIVING DEEPWIKI VIEW -->
+          <div class="leaf-view" id="lv-wiki">
+            <div class="page-flat" id="wikiBody"></div>
+          </div>
+
+          <!-- 4. ASK & HYBRID SEARCH VIEW -->
+          <div class="leaf-view" id="lv-search">
+            <div class="page-flat">
+              <h1 class="pf-h1">Ask &amp; Search</h1>
+              <p class="pf-sub">Sub-2ms hybrid BM25F + Polyglot PageRank + cAST chunks across your entire vault.</p>
+              <div style="display:flex;gap:8px;margin-bottom:10px">
+                <input class="flat-input" id="searchInput" style="flex:1;padding:8px 11px;font-size:13px" placeholder="Ask a question or search a symbol..." />
+                <button class="flat-btn primary" id="btnRunSearch" style="height:34px;padding:0 14px">Search</button>
+              </div>
+              <div id="searchQuickRow" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;font-size:11.5px;color:var(--text-faint)"></div>
+              <div id="askSummary"></div>
+              <div id="searchResults"></div>
+            </div>
+          </div>
+
+          <!-- 5. EXECUTION FLOW TRACER VIEW -->
+          <div class="leaf-view" id="lv-trace">
+            <div class="page-flat">
+              <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+                <div><h1 class="pf-h1">Execution Flow Tracer</h1><p class="pf-sub" style="margin:0">Trace shortest call/import paths or map a full downstream dependency tree.</p></div>
+                <div style="display:flex;gap:6px">
+                  <button class="flat-btn sm" id="btnTraceIsolate" disabled>Isolate on Graph</button>
+                  <button class="flat-btn sm" id="btnTraceMermaid" disabled>Copy Mermaid</button>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 96px auto;gap:8px;margin-bottom:18px">
+                <input class="flat-input" id="traceSrc" list="fileDatalist" style="font-family:var(--font-mono)" placeholder="Source file or symbol..." />
+                <input class="flat-input" id="traceDst" list="fileDatalist" style="font-family:var(--font-mono)" placeholder="Target (optional)..." />
+                <select class="flat-select" id="traceDepth"><option value="3">3 hops</option><option value="5" selected>5 hops</option><option value="8">8 hops</option></select>
+                <button class="flat-btn primary" id="btnRunTrace">Trace</button>
+              </div>
+              <datalist id="fileDatalist"></datalist>
+              <div id="traceOutput"></div>
+            </div>
+          </div>
+
+          <!-- 6. ARCHITECTURE HEALTH & CODESCENE BEHAVIORAL VIEW -->
+          <div class="leaf-view" id="lv-health">
+            <div class="page-flat" id="healthBody"></div>
+          </div>
+
+          <!-- 7. INTERACTIVE CONTEXT PACKER VIEW -->
+          <div class="leaf-view" id="lv-pack">
+            <div class="page-flat">
+              <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+                <div><h1 class="pf-h1">Context Pack</h1><p class="pf-sub" style="margin:0">Query-ranked or hand-picked context bundles with automatic credential redaction.</p></div>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <span id="packShieldTxt" style="font-size:11.5px;color:var(--ok);margin-right:4px">Secret Shield ON</span>
+                  <button class="flat-btn sm" id="btnCopyPack">Copy</button>
+                  <button class="flat-btn sm primary" id="btnDownloadPack">Download</button>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+                <button class="flat-btn sm" data-recipe="auto">Auto PageRank</button>
+                <button class="flat-btn sm" data-recipe="bookmarks">Bookmarked</button>
+                <button class="flat-btn sm" data-recipe="hotspots">Top 5 Hotspots</button>
+                <button class="flat-btn sm" data-recipe="clear">Clear Picks</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 100px 80px 124px auto;gap:8px;margin-bottom:8px">
+                <input class="flat-input" id="packQuery" placeholder="Focus query (optional)..." />
+                <input class="flat-input" id="packBudget" type="number" value="8000" step="1000" style="font-family:var(--font-mono)" />
+                <input class="flat-input" id="packTop" type="number" value="8" style="font-family:var(--font-mono)" />
+                <select class="flat-select" id="packFmt"><option value="xml">XML (Claude)</option><option value="md">Markdown</option><option value="json">JSON</option></select>
+                <button class="flat-btn primary" id="btnRunPack">Pack</button>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--text-muted)">
+                <label style="cursor:pointer"><input type="checkbox" id="packRedact" checked /> Auto-redact secrets</label>
+                <span id="packMetrics"></span>
+              </div>
+              <div class="pack-split">
+                <div style="border:1px solid var(--divider);border-radius:6px;padding:8px;max-height:54vh;overflow-y:auto" id="packFilePicker"></div>
+                <pre class="code" id="packOutput" style="max-height:54vh">Generating context pack...</pre>
+              </div>
+            </div>
+          </div>
+
+          <!-- 8. MCP CONNECT (14 TOOLS) & GIT DIFF VIEW -->
+          <div class="leaf-view" id="lv-mcp">
+            <div class="page-flat">
+              <h1 class="pf-h1">MCP Server &amp; Git Diff</h1>
+              <p class="pf-sub">14 zero-dependency MCP tools ready for Claude Code, Cursor, Codex, Windsurf, and Antigravity.</p>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:22px">
+                <div>
+                  <div class="doc-sec-title" style="margin-top:0"><span>Agent Config</span></div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+                    <select class="flat-select" id="mcpClient"><option value="claude">Claude Code (.mcp.json)</option><option value="cursor">Cursor (.cursor/mcp.json)</option><option value="codex">Codex (config.toml)</option><option value="windsurf">Windsurf</option><option value="antigravity">Antigravity</option></select>
+                    <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--text-muted)"><input type="checkbox" id="mcpUsePython" /> Python path</label>
+                    <button class="flat-btn sm" id="btnCopyMcp">Copy</button>
+                    <button class="flat-btn sm primary" id="btnWriteMcp">Write</button>
+                  </div>
+                  <pre class="code" id="mcpConfigOut" style="max-height:200px"></pre>
+                </div>
+                <div>
+                  <div class="doc-sec-title" style="margin-top:0"><span>Git Working-Tree Impact</span><button class="icon-btn" id="btnRefreshDiff">Refresh</button></div>
+                  <div id="diffPanel"></div>
+                </div>
+              </div>
+              <div class="doc-sec-title"><span>Live 14-Tool Playground</span><span id="mcpLatTxt" style="font-family:var(--font-mono);font-size:11px">idle</span></div>
+              <div style="display:grid;grid-template-columns:220px 1fr auto;gap:8px;margin-bottom:6px">
+                <select class="flat-select" id="mcpToolSelect" style="font-family:var(--font-mono)"></select>
+                <input class="flat-input" id="mcpToolArgs" value="{}" style="font-family:var(--font-mono)" />
+                <button class="flat-btn primary" id="btnCallMcp">Run</button>
+              </div>
+              <div id="mcpToolDesc" style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px"></div>
+              <pre class="code" id="mcpCallOut" style="max-height:290px">Pick any MCP tool and click Run.</pre>
+            </div>
           </div>
         </div>
-        <div class="card">
-          <div class="card-title"><span>Live 14-Tool MCP Playground (Auto-Preset Args)</span><span class="pill" id="mcpLatPill">idle</span></div>
-          <div style="display:grid;grid-template-columns:230px 1fr auto;gap:10px;margin-bottom:8px">
-            <select class="select input-mono" id="mcpToolSelect"></select>
-            <input class="input input-mono" id="mcpToolArgs" value="{}" />
-            <button class="btn btn-primary" id="btnCallMcp">Invoke Tool</button>
-          </div>
-          <div id="mcpToolDesc" style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px"></div>
-          <pre class="code" id="mcpCallOut" style="max-height:300px">Select any tool to run live against this vault.</pre>
+      </section>
+
+      <!-- SECONDARY SPLIT-RIGHT LEAF (True Obsidian Dual-Pane Reading!) -->
+      <section class="workspace-leaf secondary-leaf" id="secondaryLeaf">
+        <div class="view-header">
+          <div class="vh-left"><div class="vh-crumb" id="secCrumb"><strong>Split Pane</strong></div></div>
+          <div class="vh-right"><button class="icon-btn" id="btnCloseSplit" title="Close Split Pane">✕</button></div>
+        </div>
+        <div class="leaf-stage" style="overflow:auto">
+          <article class="doc-canvas" id="secDocBody" style="padding:22px 26px 56px"></article>
+        </div>
+      </section>
+    </main>
+
+    <!-- DRAGGABLE RIGHT RESIZE HANDLE -->
+    <div class="resize-handle" id="resizeRight" title="Drag to resize"></div>
+
+    <!-- RIGHT DOCK (Local Graph + Backlinks + Outgoing + Outline) -->
+    <aside class="mod-right-split" id="rightDock">
+      <div class="dock-header">
+        <button class="dock-tab is-active" data-rtab="links">Backlinks</button>
+        <button class="dock-tab" data-rtab="outgoing">Outgoing</button>
+        <button class="dock-tab" data-rtab="outline">Outline</button>
+      </div>
+      <div class="local-graph-wrap">
+        <canvas id="localGraphCanvas"></canvas>
+        <div class="lg-top">
+          <span id="lgTitle">Local Graph</span>
+          <label>Depth <select id="lgDepth"><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option></select></label>
         </div>
       </div>
-    </section>
-  </main>
+      <div class="dock-body" id="rightDockBody" style="padding:2px 6px 16px"></div>
+    </aside>
+  </div>
 
-  <!-- RIGHT OBSIDIAN INSPECTOR SIDEBAR (Local Graph + Backlinks + Outgoing + Outline) -->
-  <aside class="right-pane" id="rightPane">
-    <div class="pane-tabs">
-      <button class="pane-tab active" data-rtab="links">Local Graph &amp; Links</button>
-      <button class="pane-tab" data-rtab="outline">Outline</button>
-      <button class="pane-tab" data-rtab="backlinks">Backlinks</button>
-    </div>
-
-    <!-- Live Local Graph (Obsidian's #1 daily feature!) -->
-    <div class="local-graph-box" id="localGraphBox">
-      <canvas id="localGraphCanvas"></canvas>
-      <div class="lg-hud">
-        <span class="lg-pill" id="lgTitle">Local Graph</span>
-        <span class="lg-pill">Depth <select id="lgDepth" style="background:transparent;border:none;color:var(--accent-hi);font-weight:700;outline:none;cursor:pointer"><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option></select></span>
-      </div>
-    </div>
-
-    <div class="pane-body" id="rightPaneBody" style="padding:0 0 14px"></div>
-  </aside>
-
-  <!-- BOTTOM OBSIDIAN STATUS BAR -->
+  <!-- NATIVE OBSIDIAN STATUS BAR (22px) -->
   <footer class="statusbar">
-    <div class="status-group">
-      <span id="sbVault">codelore vault</span>
-      <span id="sbStats">0 files · 0 links · 0 symbols</span>
-      <span id="sbNotes">0 lore notes · 0 ★ pins</span>
+    <div class="sb-grp">
+      <span id="sbVault">codelore</span>
+      <span id="sbCounts">0 files · 0 links · 0 symbols</span>
+      <span id="sbNotes">0 notes · 0 bookmarks</span>
     </div>
-    <div class="status-group">
-      <span id="sbActive">Global Graph</span>
+    <div class="sb-grp">
+      <span class="sb-link" id="sbHealth">Health --</span>
       <span id="sbScan">0 ms</span>
     </div>
   </footer>
 </div>
 
-<!-- OBSIDIAN HOVER PAGE PREVIEW POPOVER -->
-<div class="hover-preview" id="hoverPreview">
+<!-- HOVER PAGE PREVIEW -->
+<div class="hover-pop" id="hoverPop">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-    <strong style="font-family:var(--font-mono);font-size:12px;color:var(--accent-hi)" id="hpPath"></strong>
-    <span class="pill" id="hpMeta"></span>
+    <strong style="font-family:var(--font-mono);font-size:12px;color:var(--accent-text)" id="hpPath"></strong>
+    <span style="font-size:10.5px;color:var(--text-faint)" id="hpMeta"></span>
   </div>
   <div id="hpDoc" style="font-size:11.5px;color:var(--text-muted)"></div>
-  <div id="hpSyms" class="chip-list"></div>
-  <pre class="code" id="hpCode" style="max-height:165px;font-size:10.5px;padding:8px 10px"></pre>
+  <pre class="code" id="hpCode" style="max-height:170px;font-size:10.5px;padding:8px 10px"></pre>
 </div>
 
-<!-- QUICK SWITCHER (Ctrl+K / Ctrl+O) -->
-<div class="modal-bg" id="paletteModal">
-  <div class="palette">
-    <input class="palette-input" id="paletteInput" placeholder="Quick Switcher: open any file tab, ★ bookmark, Wiki, Treemap, or #tag..." />
-    <div class="palette-list" id="paletteList"></div>
-  </div>
-</div>
-
-<!-- SHORTCUTS & VAULT GUIDE -->
-<div class="modal-bg" id="guideModal">
-  <div class="palette" style="padding:20px 22px">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-      <strong style="font-size:16px">codelore — Obsidian for Codebases</strong>
-      <button class="btn btn-sm btn-ghost" id="btnCloseGuide">✕</button>
-    </div>
-    <div class="grid-2" style="gap:10px;margin-bottom:14px">
-      <div class="card" style="padding:11px"><strong>Multi-Tab Code Vault</strong><div style="font-size:11.5px;color:var(--text-muted);margin-top:3px">Open files as tabs, star ★ Bookmarks, attach persistent Markdown Lore Notes with [[wikilinks]], and hover any link for Page Preview.</div></div>
-      <div class="card" style="padding:11px"><strong>Local Graph &amp; Backlinks</strong><div style="font-size:11.5px;color:var(--text-muted);margin-top:3px">The right sidebar shows every file's live Local Graph (depth 1–3), incoming Backlinks, Outgoing Links, and AST Outline.</div></div>
-      <div class="card" style="padding:11px"><strong>Physics &amp; Time-Lapse</strong><div style="font-size:11.5px;color:var(--text-muted);margin-top:3px">Click ⚙ Forces on the Global Graph to tune Repel Force, Link Distance, Text Fade, or play a layer-by-layer Time-Lapse.</div></div>
-      <div class="card" style="padding:11px"><strong>AI-Native Superpowers</strong><div style="font-size:11.5px;color:var(--text-muted);margin-top:3px">Includes Living DeepWiki, CodeScene Treemap &amp; Temporal Coupling, Smart Context Pack + Secret Shield, and 14 MCP tools.</div></div>
-    </div>
-    <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--text-muted);padding-top:10px;border-top:1px solid var(--border)">
-      <span><span class="kbd">Ctrl+K</span> / <span class="kbd">Ctrl+O</span> Quick Switcher</span>
-      <span><span class="kbd">B</span> Left Vault</span>
-      <span><span class="kbd">I</span> Right Inspector</span>
-      <span><span class="kbd">1</span>–<span class="kbd">4</span> Graph Layouts</span>
-      <span><span class="kbd">Esc</span> Close</span>
-    </div>
+<!-- QUICK SWITCHER (Ctrl+O) & COMMAND PALETTE (Ctrl+P / Ctrl+K) -->
+<div class="modal-overlay" id="promptModal">
+  <div class="prompt-box">
+    <input class="prompt-input" id="promptInput" placeholder="Find or open a file..." />
+    <div class="prompt-list" id="promptList"></div>
   </div>
 </div>
 
@@ -850,16 +847,11 @@ pre.code {
 
 <script>
 (() => {
-  const LANG_COLORS = {
-    python: '#9d74ff', typescript: '#38bdf8', javascript: '#fbbf24',
-    go: '#2dd4bf', rust: '#fb923c', java: '#f87171', kotlin: '#c084fc',
-    c: '#94a3b8', cpp: '#818cf8', csharp: '#34d399', ruby: '#fb7185',
-    json: '#64748b', shell: '#4ade80', sql: '#f472b6'
+  const LANG_DOT = {
+    python: '#38bdf8', typescript: '#60a5fa', javascript: '#eab308',
+    go: '#2dd4bf', rust: '#fb923c', java: '#f87171', kotlin: '#a78bfa',
+    c: '#94a3b8', cpp: '#818cf8', csharp: '#4ade80', ruby: '#fb7185', json: '#64748b'
   };
-  const HULL_PALETTE = [
-    'rgba(157,116,255,0.09)', 'rgba(88,153,255,0.09)', 'rgba(52,211,153,0.09)',
-    'rgba(251,191,36,0.08)', 'rgba(56,189,248,0.09)', 'rgba(251,113,133,0.08)'
-  ];
 
   const S = {
     overview: null, health: null, wiki: null,
@@ -867,40 +859,33 @@ pre.code {
     nodes: [], edges: [], couplings: [], nodeMap: new Map(), treemapRects: [],
     tabs: [{ id: 'view:graph', kind: 'view', view: 'graph', title: 'Global Graph', closable: false }],
     activeTabId: 'view:graph',
+    history: [], historyIdx: -1,
+    splitOpen: false, splitFile: null,
     leftTab: 'files', rightTab: 'links',
     activeFile: null, activeFileDetail: null,
     localGraphNodes: [],
     layout: 'constellation', overlay: 'language',
     filterText: '', activeTag: '',
     showTests: true, showArrows: true,
-    repelForce: 3000, linkDist: 150, textFade: 0.46,
+    repelForce: 3000, linkDist: 150, textFade: 0.48,
     timeLapseLayer: null,
     hoveredId: null, impactSet: null, traceIsolation: null,
     cam: { x: 0, y: 0, zoom: 1 },
     draggingNode: null, panning: false, panStart: { x: 0, y: 0, cx: 0, cy: 0 },
     simTicks: 0, lastTrace: null, lastPack: null, packChecked: new Set(),
     previewCache: new Map(), previewTimer: null,
-    paletteIdx: 0, paletteItems: []
+    promptMode: 'files', promptIdx: 0, promptItems: []
   };
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  function toast(msg) {
-    const el = $('toast'); el.textContent = msg; el.classList.add('show');
-    clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2100);
-  }
-  async function api(url, opts) {
-    const res = await fetch(url, opts);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  }
+  function toast(msg) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2000); }
+  async function api(url, opts) { const r = await fetch(url, opts); const d = await r.json(); if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`); return d; }
 
   // Single-pass syntax highlighter
   const TOK_RE = /(#[^\n]*|\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(["]{3}[\s\S]*?["]{3}|[']{3}[\s\S]*?[']{3}|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(def|class|async|await|return|import|from|as|if|elif|else|for|while|try|except|finally|with|yield|raise|lambda|pass|break|continue|in|not|and|or|is|None|True|False|function|const|let|var|export|default|interface|type|struct|impl|pub|fn|func|package|match)\b|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_][A-Za-z0-9_]*)(?=\s*\()/g;
   function highlightCode(raw) {
-    let out = '', last = 0, m;
-    TOK_RE.lastIndex = 0;
+    let out = '', last = 0, m; TOK_RE.lastIndex = 0;
     while ((m = TOK_RE.exec(raw)) !== null) {
       if (m.index > last) out += esc(raw.slice(last, m.index));
       if (m[1]) out += `<span class="tok-com">${esc(m[1])}</span>`;
@@ -914,10 +899,37 @@ pre.code {
   }
 
   // -----------------------------------------------------------------------
-  // OBSIDIAN HOVER PAGE PREVIEW
+  // REAL DRAGGABLE RESIZE HANDLES (Obsidian Native Ergonomics)
   // -----------------------------------------------------------------------
-  function bindHoverPreview(rootEl) {
-    rootEl.querySelectorAll('[data-preview]').forEach(el => {
+  function bindResize(handleEl, cssVar, isRight) {
+    handleEl.addEventListener('mousedown', e => {
+      e.preventDefault();
+      handleEl.classList.add('dragging');
+      const startX = e.clientX;
+      const startW = parseInt(getComputedStyle(document.documentElement).getPropertyValue(cssVar), 10) || (isRight ? 296 : 244);
+      const onMove = ev => {
+        const dx = isRight ? (startX - ev.clientX) : (ev.clientX - startX);
+        const w = Math.max(180, Math.min(480, startW + dx));
+        document.documentElement.style.setProperty(cssVar, w + 'px');
+        resizeCanvas(); drawGraph(); drawLocalGraph();
+      };
+      const onUp = () => {
+        handleEl.classList.remove('dragging');
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+  bindResize($('resizeLeft'), '--left-w', false);
+  bindResize($('resizeRight'), '--right-w', true);
+
+  // -----------------------------------------------------------------------
+  // HOVER PAGE PREVIEW
+  // -----------------------------------------------------------------------
+  function bindHoverPreview(root) {
+    root.querySelectorAll('[data-preview]').forEach(el => {
       el.addEventListener('mouseenter', e => {
         const path = el.dataset.preview;
         if (!path || !S.nodeMap.has(path)) return;
@@ -928,27 +940,32 @@ pre.code {
             if (!p) { p = await api('/api/preview?path=' + encodeURIComponent(path)); S.previewCache.set(path, p); }
             $('hpPath').textContent = p.path;
             $('hpMeta').textContent = `${p.language} · ${p.lines}L · ${p.backlinks} backlinks`;
-            $('hpDoc').textContent = p.note ? `Lore: ${p.note}` : (p.doc || 'No docstring');
-            $('hpSyms').innerHTML = (p.symbols || []).map(s => `<span class="chip">${esc(s)}</span>`).join('');
+            $('hpDoc').textContent = p.note ? `Note: ${p.note}` : (p.doc || '');
             $('hpCode').innerHTML = highlightCode(p.snippet || '');
-            const box = $('hoverPreview');
-            box.style.left = Math.min(window.innerWidth - 410, e.clientX + 16) + 'px';
-            box.style.top = Math.min(window.innerHeight - 340, Math.max(48, e.clientY - 20)) + 'px';
-            box.classList.add('show');
+            const pop = $('hoverPop');
+            pop.style.left = Math.min(window.innerWidth - 396, e.clientX + 14) + 'px';
+            pop.style.top = Math.min(window.innerHeight - 310, Math.max(44, e.clientY - 12)) + 'px';
+            pop.classList.add('show');
           } catch (_) {}
         }, 280);
       });
-      el.addEventListener('mouseleave', () => { clearTimeout(S.previewTimer); $('hoverPreview').classList.remove('show'); });
+      el.addEventListener('mouseleave', () => { clearTimeout(S.previewTimer); $('hoverPop').classList.remove('show'); });
     });
   }
 
   // -----------------------------------------------------------------------
-  // MULTI-TAB WORKSPACE ENGINE
+  // TABS, NAVIGATION HISTORY & REAL SPLIT-RIGHT DUAL PANE
   // -----------------------------------------------------------------------
   const VIEW_TITLES = {
     graph: 'Global Graph', wiki: 'Living Wiki', search: 'Ask & Search',
-    trace: 'Flow Tracer', health: 'Health & Coupling', pack: 'Context Pack', mcp: 'MCP & Diff'
+    trace: 'Flow Tracer', health: 'Health & Risk', pack: 'Context Pack', mcp: 'MCP & Diff'
   };
+
+  function pushHistory(tabId) {
+    if (S.history[S.historyIdx] === tabId) return;
+    S.history = S.history.slice(0, S.historyIdx + 1);
+    S.history.push(tabId); S.historyIdx = S.history.length - 1;
+  }
 
   function openViewTab(viewName) {
     const id = 'view:' + viewName;
@@ -958,11 +975,20 @@ pre.code {
     activateTab(id);
   }
 
-  async function openFileTab(relpath, { focusGraphOnly = false } = {}) {
+  async function openFileTab(relpath, { focusOnly = false, inSplit = false } = {}) {
     if (!S.nodeMap.has(relpath)) return;
-    S.activeFile = relpath;
     const fd = await api('/api/file?path=' + encodeURIComponent(relpath));
-    S.activeFileDetail = fd;
+    if (inSplit) {
+      S.splitOpen = true; S.splitFile = relpath;
+      $('secondaryLeaf').classList.add('open');
+      $('btnSplitRight').classList.add('is-active');
+      $('secCrumb').innerHTML = relpath.split('/').map((s, i, a) => i === a.length - 1 ? `<strong>${esc(s)}</strong>` : esc(s)).join(' / ');
+      renderFileInto($('secDocBody'), fd);
+      setTimeout(() => { resizeCanvas(); fitView(); }, 40);
+      return;
+    }
+
+    S.activeFile = relpath; S.activeFileDetail = fd;
     const imp = fd.impact || {};
     S.impactSet = {
       seed: new Set([relpath]),
@@ -970,14 +996,10 @@ pre.code {
       hop2: new Set((imp.transitive_dependents || []).map(x => x.path)),
       tests: new Set(imp.affected_tests || [])
     };
-    renderRightInspector();
-    renderLeftPane();
-    updateLegend();
+    renderRightDock(); renderLeftDock();
 
-    if (focusGraphOnly) {
-      if (S.layout === 'radial') { computeTargetPositions(); setTimeout(fitView, 180); }
-      else drawGraph();
-      $('sbActive').textContent = relpath;
+    if (focusOnly) {
+      if (S.layout === 'radial') { computeTargetPositions(); setTimeout(fitView, 160); } else drawGraph();
       return;
     }
 
@@ -985,7 +1007,7 @@ pre.code {
     if (!S.tabs.some(t => t.id === id)) {
       S.tabs.push({ id, kind: 'file', path: relpath, title: relpath.split('/').pop(), closable: true });
     }
-    renderFileDocument(fd);
+    renderFileInto($('fileDocBody'), fd);
     activateTab(id);
   }
 
@@ -997,21 +1019,33 @@ pre.code {
     else renderTabBar();
   }
 
-  function activateTab(id) {
-    const tab = S.tabs.find(t => t.id === id);
-    if (!tab) return;
+  function activateTab(id, { recordHistory = true } = {}) {
+    const tab = S.tabs.find(t => t.id === id); if (!tab) return;
     S.activeTabId = id;
+    if (recordHistory) pushHistory(id);
     renderTabBar();
-    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-    document.querySelectorAll('.rib-btn[data-open-view]').forEach(b => b.classList.toggle('active', tab.kind === 'view' && b.dataset.openView === tab.view));
+    document.querySelectorAll('.leaf-view').forEach(v => v.classList.remove('is-active'));
+    document.querySelectorAll('.rib-icon[data-view]').forEach(b => b.classList.toggle('is-active', tab.kind === 'view' && b.dataset.view === tab.view));
 
     if (tab.kind === 'file') {
-      $('view-file').classList.add('active');
-      $('sbActive').textContent = tab.path;
+      $('lv-file').classList.add('is-active');
+      $('viewBreadcrumb').innerHTML = tab.path.split('/').map((s, i, a) => i === a.length - 1 ? `<strong>${esc(s)}</strong>` : esc(s)).join(' / ');
+      const starred = (S.vault.bookmarks || []).includes(tab.path);
+      $('viewHeaderActions').innerHTML = `
+        <button class="icon-btn ${starred ? 'is-active' : ''}" id="vhStar" title="Bookmark">${starred ? '★' : '☆'}</button>
+        <button class="icon-btn" id="vhGraph" title="Focus in Graph">Graph</button>
+        <button class="icon-btn" id="vhTrace" title="Trace Flow">Trace</button>
+        <button class="icon-btn" id="vhPack" title="Pack Focus">Pack</button>
+      `;
+      $('vhStar').addEventListener('click', () => toggleBookmark(tab.path));
+      $('vhGraph').addEventListener('click', () => { openViewTab('graph'); setLayout('radial'); });
+      $('vhTrace').addEventListener('click', () => { $('traceSrc').value = tab.path; $('traceDst').value = ''; openViewTab('trace'); runTrace(); });
+      $('vhPack').addEventListener('click', () => { $('packQuery').value = tab.path; S.packChecked.clear(); openViewTab('pack'); runPack(); });
       if (S.activeFile !== tab.path) openFileTab(tab.path);
     } else {
-      $('view-' + tab.view).classList.add('active');
-      $('sbActive').textContent = tab.title;
+      $('lv-' + tab.view).classList.add('is-active');
+      $('viewBreadcrumb').innerHTML = `<strong>${esc(tab.title)}</strong>`;
+      $('viewHeaderActions').innerHTML = '';
       if (tab.view === 'graph') { resizeCanvas(); drawGraph(); }
       if (tab.view === 'wiki') loadWiki();
       if (tab.view === 'health') loadHealth();
@@ -1021,134 +1055,39 @@ pre.code {
   }
 
   function renderTabBar() {
-    $('tabBar').innerHTML = S.tabs.map(t => {
-      const icon = t.kind === 'file'
-        ? `<i class="dot" style="background:${LANG_COLORS[(S.nodeMap.get(t.path) || {}).language] || '#9d74ff'}"></i>`
-        : `<span style="color:var(--accent-hi);font-size:11px">✦</span>`;
-      return `<div class="tab ${t.id === S.activeTabId ? 'active' : ''}" data-tid="${esc(t.id)}" title="${esc(t.path || t.title)}">
-        ${icon}<span class="tab-label">${esc(t.title)}</span>
-        ${t.closable ? `<span class="tab-close" data-tclose="${esc(t.id)}">✕</span>` : ''}
-      </div>`;
-    }).join('');
-    $('tabBar').querySelectorAll('.tab').forEach(el => el.addEventListener('click', e => {
-      if (e.target.dataset.tclose) { e.stopPropagation(); closeTab(e.target.dataset.tclose); return; }
+    $('tabBar').innerHTML = S.tabs.map(t => `<div class="ws-tab ${t.id === S.activeTabId ? 'is-active' : ''}" data-tid="${esc(t.id)}" title="${esc(t.path || t.title)}">
+      <span class="ws-tab-name">${esc(t.title)}</span>
+      ${t.closable ? `<span class="ws-tab-x" data-tx="${esc(t.id)}">✕</span>` : ''}
+    </div>`).join('');
+    $('tabBar').querySelectorAll('.ws-tab').forEach(el => el.addEventListener('click', e => {
+      if (e.target.dataset.tx) { e.stopPropagation(); closeTab(e.target.dataset.tx); return; }
       activateTab(el.dataset.tid);
     }));
   }
 
-  document.querySelectorAll('[data-open-view]').forEach(b => b.addEventListener('click', () => openViewTab(b.dataset.openView)));
-  $('healthPill').addEventListener('click', () => openViewTab('health'));
+  $('btnNavBack').addEventListener('click', () => { if (S.historyIdx > 0) { S.historyIdx--; activateTab(S.history[S.historyIdx], { recordHistory: false }); } });
+  $('btnNavFwd').addEventListener('click', () => { if (S.historyIdx < S.history.length - 1) { S.historyIdx++; activateTab(S.history[S.historyIdx], { recordHistory: false }); } });
 
-  // -----------------------------------------------------------------------
-  // LEFT VAULT SIDEBAR (Files | ★ Bookmarks | # Tags)
-  // -----------------------------------------------------------------------
-  function getTagsMap() {
-    const map = new Map();
-    const add = (tag, id) => { if (!map.has(tag)) map.set(tag, []); map.get(tag).push(id); };
-    for (const n of S.nodes) {
-      add('#' + n.language, n.id);
-      if (n.hotspot_score >= 55) add('#hotspot', n.id);
-      if (n.layer === 0 && !n.is_test) add('#entrypoint', n.id);
-      if (n.is_test) add('#tests', n.id);
-      if (n.is_orphan) add('#orphan', n.id);
-      if (n.in_cycle) add('#cycle', n.id);
-      if (S.vault.notes[n.id]) add('#has-lore-note', n.id);
-    }
-    return map;
-  }
-
-  function renderLeftPane() {
-    const body = $('leftPaneBody');
-    const q = S.filterText.trim().toLowerCase();
-
-    if (S.leftTab === 'bookmarks') {
-      const bms = (S.vault.bookmarks || []).filter(p => S.nodeMap.has(p) && (!q || p.toLowerCase().includes(q)));
-      body.innerHTML = bms.length
-        ? bms.map(p => {
-            const n = S.nodeMap.get(p);
-            return `<div class="tree-row ${p === S.activeFile ? 'active' : ''}" data-open-file="${esc(p)}" data-preview="${esc(p)}">
-              <span class="tree-left"><i class="dot" style="background:${LANG_COLORS[n.language] || '#9d74ff'}"></i><span class="tree-name">${esc(p)}</span></span>
-              <button class="tree-star starred" data-star="${esc(p)}" title="Remove bookmark">★</button>
-            </div>`;
-          }).join('')
-        : `<div style="padding:14px 10px;color:var(--text-dim);font-size:12px">No pinned files yet.<br><br>Hover any file in <b>Files</b> and click <b>★</b> to pin core modules to your Vault.</div>`;
-    } else if (S.leftTab === 'tags') {
-      const tags = getTagsMap();
-      body.innerHTML = [...tags.entries()].sort((a, b) => b[1].length - a[1].length).map(([tag, arr]) => `
-        <div class="tree-row ${S.activeTag === tag ? 'active' : ''}" data-tag="${esc(tag)}">
-          <span style="color:var(--accent-hi)">${esc(tag)}</span>
-          <span class="pill">${arr.length}</span>
-        </div>
-      `).join('');
-      body.querySelectorAll('[data-tag]').forEach(el => el.addEventListener('click', () => {
-        S.activeTag = S.activeTag === el.dataset.tag ? '' : el.dataset.tag;
-        S.leftTab = 'files';
-        document.querySelectorAll('[data-ltab]').forEach(b => b.classList.toggle('active', b.dataset.ltab === 'files'));
-        renderLeftPane(); drawGraph();
-      }));
+  function toggleSplitRight() {
+    if (S.splitOpen) {
+      S.splitOpen = false; $('secondaryLeaf').classList.remove('open'); $('btnSplitRight').classList.remove('is-active');
+      setTimeout(() => { resizeCanvas(); drawGraph(); }, 40);
       return;
-    } else {
-      const vis = visibleNodes();
-      const byDir = new Map();
-      for (const n of vis) { if (!byDir.has(n.dir)) byDir.set(n.dir, []); byDir.get(n.dir).push(n); }
-      const dirs = [...byDir.keys()].sort((a, b) => (a === '.' ? -1 : b === '.' ? 1 : a.localeCompare(b)));
-      const tagChip = S.activeTag ? `<div style="padding:4px 6px 8px;display:flex;justify-content:space-between;align-items:center"><span class="pill pill-accent">${esc(S.activeTag)}</span><button class="btn btn-sm btn-ghost" id="btnClearTag">Clear</button></div>` : '';
-      body.innerHTML = tagChip + dirs.map(d => {
-        const arr = byDir.get(d).sort((a, b) => b.pagerank - a.pagerank || a.label.localeCompare(b.label));
-        return `<div class="tree-dir"><span>▾ ${esc(d === '.' ? '(root)' : d + '/')}</span><span>${arr.length}</span></div>` +
-          arr.map(n => {
-            const starred = (S.vault.bookmarks || []).includes(n.id);
-            const hasNote = Boolean(S.vault.notes[n.id]);
-            return `<div class="tree-row ${n.id === S.activeFile ? 'active' : ''}" data-open-file="${esc(n.id)}" data-preview="${esc(n.id)}">
-              <span class="tree-left">
-                <i class="dot" style="background:${LANG_COLORS[n.language] || '#9d74ff'}"></i>
-                <span class="tree-name">${esc(n.label)}</span>
-                ${hasNote ? '<span title="Has Lore Note" style="color:var(--accent-hi);font-size:10px">✎</span>' : ''}
-              </span>
-              <span style="display:flex;align-items:center;gap:3px">
-                ${n.hotspot_score >= 70 ? '<span title="High Hotspot Risk" style="color:var(--rose);font-size:9px">●</span>' : ''}
-                <button class="tree-star ${starred ? 'starred' : ''}" data-star="${esc(n.id)}" title="Pin Bookmark">★</button>
-              </span>
-            </div>`;
-          }).join('');
-      }).join('');
-      const ct = $('btnClearTag');
-      if (ct) ct.addEventListener('click', () => { S.activeTag = ''; renderLeftPane(); drawGraph(); });
     }
-
-    body.querySelectorAll('[data-open-file]').forEach(el => {
-      el.addEventListener('mouseenter', () => { S.hoveredId = el.dataset.openFile; drawGraph(); });
-      el.addEventListener('mouseleave', () => { S.hoveredId = null; drawGraph(); });
-      el.addEventListener('click', e => {
-        if (e.target.dataset.star) { e.stopPropagation(); toggleBookmark(e.target.dataset.star); return; }
-        openFileTab(el.dataset.openFile);
-      });
-    });
-    bindHoverPreview(body);
+    const target = S.activeFile || (S.nodes.find(n => !n.is_test) || S.nodes[0] || {}).id;
+    if (target) openFileTab(target, { inSplit: true });
   }
-
-  async function toggleBookmark(path) {
-    const res = await api('/api/vault/bookmark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) });
-    S.vault.bookmarks = res.bookmarks;
-    updateStatusBar();
-    renderLeftPane();
-    if (S.activeFile === path && S.activeFileDetail) { S.activeFileDetail.bookmarked = res.bookmarked; renderFileDocument(S.activeFileDetail); }
-    toast(res.bookmarked ? `★ Bookmarked ${path}` : `Removed bookmark ${path}`);
-  }
-
-  document.querySelectorAll('[data-ltab]').forEach(b => b.addEventListener('click', () => {
-    S.leftTab = b.dataset.ltab;
-    document.querySelectorAll('[data-ltab]').forEach(x => x.classList.toggle('active', x === b));
-    renderLeftPane();
-  }));
-  $('vaultFilter').addEventListener('input', e => { S.filterText = e.target.value; renderLeftPane(); drawGraph(); });
+  $('btnSplitRight').addEventListener('click', toggleSplitRight);
+  $('btnCloseSplit').addEventListener('click', toggleSplitRight);
+  document.querySelectorAll('.rib-icon[data-view]').forEach(b => b.addEventListener('click', () => openViewTab(b.dataset.view)));
+  $('sbHealth').addEventListener('click', () => openViewTab('health'));
 
   // -----------------------------------------------------------------------
-  // OBSIDIAN FILE DOCUMENT VIEW (Properties + Persistent Lore Note + Code)
+  // BORDERLESS OBSIDIAN DOCUMENT RENDERER (Zero-Box Metaphor)
   // -----------------------------------------------------------------------
   function extractWikilinks(text) {
-    const out = [], re = /\[\[([^\]]+)\]\]/g;
-    let m; while ((m = re.exec(text || '')) !== null) {
+    const out = [], re = /\[\[([^\]]+)\]\]/g; let m;
+    while ((m = re.exec(text || '')) !== null) {
       const raw = m[1].trim();
       const hit = S.nodes.find(n => n.id === raw || n.label === raw || n.id.endsWith('/' + raw));
       if (hit && !out.includes(hit.id)) out.push(hit.id);
@@ -1156,104 +1095,150 @@ pre.code {
     return out;
   }
 
-  function renderFileDocument(fd) {
-    const node = S.nodeMap.get(fd.path) || {};
-    const imp = fd.impact || {}, deps = fd.deps || {};
+  function renderFileInto(container, fd) {
+    const node = S.nodeMap.get(fd.path) || {}, imp = fd.impact || {}, deps = fd.deps || {};
     const wikilinks = extractWikilinks(fd.note || '');
-    const crumbs = fd.path.split('/').map((seg, i, arr) => i === arr.length - 1 ? `<strong style="color:var(--text)">${esc(seg)}</strong>` : esc(seg)).join(' › ');
-    const riskCls = imp.risk_level === 'high' ? 'pill-bad' : imp.risk_level === 'medium' ? 'pill-warn' : 'pill-good';
+    const riskCol = imp.risk_level === 'high' ? 'var(--err)' : imp.risk_level === 'medium' ? 'var(--warn)' : 'var(--ok)';
 
-    $('fileDocBody').innerHTML = `
-      <div class="doc-crumb">
-        <span>${crumbs}</span>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn btn-sm" id="btnDocStar">${fd.bookmarked ? '★ Bookmarked' : '☆ Bookmark'}</button>
-          <button class="btn btn-sm" id="btnDocGraph">Focus in Graph</button>
-          <button class="btn btn-sm" id="btnDocTrace">Trace Flow</button>
-          <button class="btn btn-sm" id="btnDocPack">Pack Focus</button>
+    container.innerHTML = `
+      <h1 class="doc-title">${esc(fd.path.split('/').pop())}</h1>
+      ${fd.module_doc ? `<p class="doc-lead">${esc(fd.module_doc)}</p>` : ''}
+
+      <section class="props-block">
+        <div class="props-heading">Properties</div>
+        <table class="props-table">
+          <tr><td class="pk">path</td><td class="pv" style="font-family:var(--font-mono)">${esc(fd.path)}</td></tr>
+          <tr><td class="pk">language</td><td class="pv">${esc(fd.language)} · ${fd.lines} lines</td></tr>
+          <tr><td class="pk">layer</td><td class="pv">Layer L${node.layer ?? 0}</td></tr>
+          <tr><td class="pk">links</td><td class="pv">${(deps.imported_by || []).length} backlinks · ${(deps.imports || []).length} outgoing</td></tr>
+          <tr><td class="pk">hotspot_risk</td><td class="pv">${node.hotspot_score ?? 0} / 100 · <span style="color:${riskCol}">${esc(imp.risk_level || 'low')} blast (${imp.total_impacted_files || 0} impacted)</span></td></tr>
+        </table>
+      </section>
+
+      <section class="lore-inline">
+        <div class="lore-hdr">
+          <span>Lore note — supports [[file.py]] links</span>
+          <button class="icon-btn" data-save-lore style="height:22px">Save</button>
         </div>
+        <textarea class="lore-editor" data-lore-ta placeholder="Write engineering notes, invariants, or [[related_file.py]] links...">${esc(fd.note || '')}</textarea>
+        ${wikilinks.length ? `<div style="margin-top:6px">${wikilinks.map(w => `<a class="wikilink" data-open-file="${esc(w)}" data-preview="${esc(w)}">[[${esc(w)}]]</a>`).join('')}</div>` : ''}
+      </section>
+
+      <div class="doc-sec-title"><span>Source</span><span style="font-family:var(--font-mono);font-size:11px;font-weight:400">${fd.truncated ? 'cAST excerpt' : fd.lines + ' lines'}</span></div>
+      <pre class="code">${highlightCode(fd.excerpt || '')}</pre>
+
+      <div class="doc-sec-title"><span>Linked mentions (Backlinks)</span><span>${(imp.direct_dependents || []).length}</span></div>
+      <div class="quiet-list">
+        ${(imp.direct_dependents || []).map(p => `<div class="quiet-row" data-open-file="${esc(p)}" data-preview="${esc(p)}"><span>${esc(p)}</span><span class="quiet-tag">dependent</span></div>`).join('') || '<div style="font-size:12px;color:var(--text-faint);padding:4px 0">No incoming dependents.</div>'}
       </div>
 
-      <div>
-        <h1 class="doc-h1">${esc(fd.path.split('/').pop())}</h1>
-        ${fd.module_doc ? `<div style="color:var(--text-muted);font-size:13px;margin-top:6px">${esc(fd.module_doc)}</div>` : ''}
-      </div>
-
-      <!-- Obsidian Properties Frontmatter -->
-      <div class="frontmatter">
-        <div class="fm-cell">Language<b>${esc(fd.language)}</b></div>
-        <div class="fm-cell">Arch Tier<b>Layer L${node.layer ?? 0}</b></div>
-        <div class="fm-cell">Backlinks<b>${(deps.imported_by || []).length} incoming</b></div>
-        <div class="fm-cell">Outgoing<b>${(deps.imports || []).length} imports</b></div>
-        <div class="fm-cell">Hotspot Risk<b>${node.hotspot_score ?? 0} / 100</b></div>
-        <div class="fm-cell">Blast Radius<b><span class="pill ${riskCls}">${esc(imp.risk_level || 'low')} (${imp.total_impacted_files || 0})</span></b></div>
-      </div>
-
-      <!-- Persistent Obsidian Markdown Lore Note -->
-      <div class="lore-card">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--accent-hi)">✎ Vault Lore Note (supports [[file.py]] wikilinks)</span>
-          <span style="font-size:11px;color:var(--text-dim)" id="loreSaveStatus">Saved to .codelore_cache/vault.json</span>
-        </div>
-        <textarea class="lore-textarea" id="loreTextarea" placeholder="Attach architectural notes, invariants, TODOs, or [[linked_module.py]] references to this file...">${esc(fd.note || '')}</textarea>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <div class="chip-list" id="loreWikilinks">
-            ${wikilinks.map(w => `<span class="chip chip-wiki" data-open-file="${esc(w)}" data-preview="${esc(w)}">[[${esc(w)}]]</span>`).join('')}
-          </div>
-          <button class="btn btn-sm btn-primary" id="btnSaveLore">Save Note</button>
-        </div>
-      </div>
-
-      <!-- Linked Mentions Strip -->
-      <div class="grid-2">
-        <div class="card" style="padding:12px">
-          <div class="card-title"><span>Backlinks &amp; Blast Radius (${(imp.direct_dependents || []).length})</span></div>
-          <div class="chip-list">
-            ${(imp.direct_dependents || []).map(p => `<span class="chip chip-hop1" data-open-file="${esc(p)}" data-preview="${esc(p)}">${esc(p)}</span>`).join('') || '<span style="font-size:11.5px;color:var(--text-dim)">No direct dependents</span>'}
-          </div>
-        </div>
-        <div class="card" style="padding:12px">
-          <div class="card-title"><span>Affected Tests (${(imp.affected_tests || []).length})</span></div>
-          <div class="chip-list">
-            ${(imp.affected_tests || []).map(p => `<span class="chip chip-test" data-open-file="${esc(p)}" data-preview="${esc(p)}">${esc(p)}</span>`).join('') || '<span style="font-size:11.5px;color:var(--text-dim)">No affected test files</span>'}
-          </div>
-        </div>
-      </div>
-
-      <!-- Source Preview -->
-      <div class="card" style="padding:13px">
-        <div class="card-title"><span>Source Code (${fd.lines} lines${fd.truncated ? ' · cAST excerpt' : ''})</span></div>
-        <pre class="code">${highlightCode(fd.excerpt || '')}</pre>
-      </div>
+      ${(imp.affected_tests || []).length ? `
+        <div class="doc-sec-title"><span>Affected tests</span><span>${imp.affected_tests.length}</span></div>
+        <div class="quiet-list">${imp.affected_tests.map(p => `<div class="quiet-row" data-open-file="${esc(p)}" data-preview="${esc(p)}"><span>${esc(p)}</span><span class="quiet-tag" style="color:var(--ok)">test</span></div>`).join('')}</div>
+      ` : ''}
     `;
 
-    $('btnDocStar').addEventListener('click', () => toggleBookmark(fd.path));
-    $('btnDocGraph').addEventListener('click', () => { openViewTab('graph'); setLayout('radial'); });
-    $('btnDocTrace').addEventListener('click', () => { $('traceSrc').value = fd.path; $('traceDst').value = ''; openViewTab('trace'); runTrace(); });
-    $('btnDocPack').addEventListener('click', () => { $('packQuery').value = fd.path; S.packChecked.clear(); openViewTab('pack'); runPack(); });
-    $('btnSaveLore').addEventListener('click', async () => {
-      const note = $('loreTextarea').value;
+    const saveBtn = container.querySelector('[data-save-lore]');
+    const ta = container.querySelector('[data-lore-ta]');
+    saveBtn.addEventListener('click', async () => {
+      const note = ta.value;
       const res = await api('/api/vault/note', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: fd.path, note }) });
       if (note.trim()) S.vault.notes[fd.path] = note; else delete S.vault.notes[fd.path];
-      S.previewCache.delete(fd.path);
-      fd.note = res.note;
-      $('loreSaveStatus').textContent = 'Saved ✓';
-      updateStatusBar(); renderLeftPane();
-      toast('Lore note saved to vault');
+      S.previewCache.delete(fd.path); fd.note = res.note;
+      updateStatusBar(); renderLeftDock(); renderFileInto(container, fd);
+      toast('Saved note to .codelore_cache/vault.json');
     });
-    $('fileDocBody').querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', () => openFileTab(el.dataset.openFile)));
-    bindHoverPreview($('fileDocBody'));
+    container.querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', e => {
+      openFileTab(el.dataset.openFile, { inSplit: e.ctrlKey || e.metaKey });
+    }));
+    bindHoverPreview(container);
   }
 
   // -----------------------------------------------------------------------
-  // RIGHT OBSIDIAN INSPECTOR (Live Local Graph + Backlinks + AST Outline)
+  // LEFT DOCK (Files | Bookmarks | Tags)
   // -----------------------------------------------------------------------
-  const lgCanvas = $('localGraphCanvas');
-  const lgCtx = lgCanvas.getContext('2d');
+  function getTagsMap() {
+    const map = new Map();
+    const add = (t, id) => { if (!map.has(t)) map.set(t, []); map.get(t).push(id); };
+    for (const n of S.nodes) {
+      add('#' + n.language, n.id);
+      if (n.hotspot_score >= 55) add('#hotspot', n.id);
+      if (n.layer === 0 && !n.is_test) add('#entrypoint', n.id);
+      if (n.is_test) add('#tests', n.id);
+      if (n.is_orphan) add('#orphan', n.id);
+      if (S.vault.notes[n.id]) add('#noted', n.id);
+    }
+    return map;
+  }
+
+  function renderLeftDock() {
+    const body = $('leftDockBody'), q = S.filterText.trim().toLowerCase();
+    if (S.leftTab === 'bookmarks') {
+      const bms = (S.vault.bookmarks || []).filter(p => S.nodeMap.has(p) && (!q || p.toLowerCase().includes(q)));
+      body.innerHTML = bms.length
+        ? bms.map(p => `<div class="nav-file ${p === S.activeFile ? 'is-active' : ''}" style="padding-left:8px" data-open-file="${esc(p)}" data-preview="${esc(p)}"><span class="nav-file-name">${esc(p)}</span><button class="nav-star on" data-star="${esc(p)}">★</button></div>`).join('')
+        : `<div style="padding:12px 8px;color:var(--text-faint);font-size:12px">No bookmarks yet. Hover any file and click ☆ to pin it.</div>`;
+    } else if (S.leftTab === 'tags') {
+      body.innerHTML = [...getTagsMap().entries()].sort((a, b) => b[1].length - a[1].length).map(([tag, arr]) => `
+        <div class="nav-file ${S.activeTag === tag ? 'is-active' : ''}" style="padding-left:8px" data-tag="${esc(tag)}">
+          <span>${esc(tag)}</span><span class="nav-file-meta">${arr.length}</span>
+        </div>`).join('');
+      body.querySelectorAll('[data-tag]').forEach(el => el.addEventListener('click', () => {
+        S.activeTag = S.activeTag === el.dataset.tag ? '' : el.dataset.tag;
+        S.leftTab = 'files';
+        document.querySelectorAll('[data-ltab]').forEach(b => b.classList.toggle('is-active', b.dataset.ltab === 'files'));
+        renderLeftDock(); drawGraph();
+      }));
+      return;
+    } else {
+      const vis = visibleNodes(), byDir = new Map();
+      for (const n of vis) { if (!byDir.has(n.dir)) byDir.set(n.dir, []); byDir.get(n.dir).push(n); }
+      const dirs = [...byDir.keys()].sort((a, b) => (a === '.' ? -1 : b === '.' ? 1 : a.localeCompare(b)));
+      const tagBar = S.activeTag ? `<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 6px 6px;font-size:11.5px;color:var(--accent-text)"><span>${esc(S.activeTag)}</span><button class="icon-btn" id="btnClrTag" style="height:20px">✕</button></div>` : '';
+      body.innerHTML = tagBar + dirs.map(d => {
+        const arr = byDir.get(d).sort((a, b) => b.pagerank - a.pagerank || a.label.localeCompare(b.label));
+        return `<div class="nav-folder-title"><span>▾ ${esc(d === '.' ? '(root)' : d)}</span><span style="font-weight:400;color:var(--text-faint)">${arr.length}</span></div>` +
+          arr.map(n => {
+            const st = (S.vault.bookmarks || []).includes(n.id), noted = Boolean(S.vault.notes[n.id]);
+            return `<div class="nav-file ${n.id === S.activeFile ? 'is-active' : ''}" data-open-file="${esc(n.id)}" data-preview="${esc(n.id)}">
+              <span class="nav-file-name">${esc(n.label)}</span>
+              <span class="nav-file-meta">
+                ${noted ? '<span title="Has Lore Note" style="color:var(--accent)">•</span>' : ''}
+                ${n.hotspot_score >= 70 ? '<span title="Hotspot" style="color:var(--err)">●</span>' : ''}
+                <button class="nav-star ${st ? 'on' : ''}" data-star="${esc(n.id)}">${st ? '★' : '☆'}</button>
+              </span>
+            </div>`;
+          }).join('');
+      }).join('');
+      const ct = $('btnClrTag'); if (ct) ct.addEventListener('click', () => { S.activeTag = ''; renderLeftDock(); drawGraph(); });
+    }
+    body.querySelectorAll('[data-open-file]').forEach(el => {
+      el.addEventListener('mouseenter', () => { S.hoveredId = el.dataset.openFile; drawGraph(); });
+      el.addEventListener('mouseleave', () => { S.hoveredId = null; drawGraph(); });
+      el.addEventListener('click', e => {
+        if (e.target.dataset.star) { e.stopPropagation(); toggleBookmark(e.target.dataset.star); return; }
+        openFileTab(el.dataset.openFile, { inSplit: e.ctrlKey || e.metaKey });
+      });
+    });
+    bindHoverPreview(body);
+  }
+
+  async function toggleBookmark(path) {
+    const res = await api('/api/vault/bookmark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) });
+    S.vault.bookmarks = res.bookmarks; updateStatusBar(); renderLeftDock();
+    if (S.activeTabId === 'file:' + path) activateTab(S.activeTabId, { recordHistory: false });
+    toast(res.bookmarked ? `Bookmarked ${path}` : `Removed bookmark`);
+  }
+  document.querySelectorAll('[data-ltab]').forEach(b => b.addEventListener('click', () => { S.leftTab = b.dataset.ltab; document.querySelectorAll('[data-ltab]').forEach(x => x.classList.toggle('is-active', x === b)); renderLeftDock(); }));
+  $('vaultFilter').addEventListener('input', e => { S.filterText = e.target.value; renderLeftDock(); drawGraph(); });
+
+  // -----------------------------------------------------------------------
+  // RIGHT DOCK (Live Local Graph + Quiet Backlinks / Outgoing / Outline)
+  // -----------------------------------------------------------------------
+  const lgCanvas = $('localGraphCanvas'), lgCtx = lgCanvas.getContext('2d');
 
   function drawLocalGraph() {
-    const box = $('localGraphBox');
-    const rect = box.getBoundingClientRect();
+    const rect = lgCanvas.parentElement.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     lgCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
     lgCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
@@ -1265,167 +1250,97 @@ pre.code {
     if (!centerId || !S.nodeMap.has(centerId)) return;
     $('lgTitle').textContent = centerId.split('/').pop();
 
-    const maxDepth = Number($('lgDepth').value || 1);
-    const maxNeighbors = maxDepth === 1 ? 10 : 14;
-    const depthMap = new Map([[centerId, 0]]);
-    const roleMap = new Map([[centerId, 'center']]);
-    const localEdges = [];
-    const queue = [centerId];
-
-    // Prefer non-test production neighbors first so Local Graph stays crisp & readable
-    const orderedEdges = S.edges.slice().sort((a, b) => {
-      const aTest = ((S.nodeMap.get(a.source) || {}).is_test || (S.nodeMap.get(a.target) || {}).is_test) ? 1 : 0;
-      const bTest = ((S.nodeMap.get(b.source) || {}).is_test || (S.nodeMap.get(b.target) || {}).is_test) ? 1 : 0;
-      return aTest - bTest;
-    });
+    const maxDepth = Number($('lgDepth').value || 1), maxN = maxDepth === 1 ? 10 : 14;
+    const depthMap = new Map([[centerId, 0]]), roleMap = new Map([[centerId, 'center']]);
+    const localEdges = [], queue = [centerId];
+    const ordered = S.edges.slice().sort((a, b) => (((S.nodeMap.get(a.source)||{}).is_test || (S.nodeMap.get(a.target)||{}).is_test)?1:0) - (((S.nodeMap.get(b.source)||{}).is_test || (S.nodeMap.get(b.target)||{}).is_test)?1:0));
 
     while (queue.length) {
-      const cur = queue.shift(), d = depthMap.get(cur);
-      if (d >= maxDepth) continue;
-      for (const e of orderedEdges) {
+      const cur = queue.shift(), d = depthMap.get(cur); if (d >= maxDepth) continue;
+      for (const e of ordered) {
         if (e.source === cur && S.nodeMap.has(e.target)) {
-          if (!depthMap.has(e.target) && depthMap.size < maxNeighbors) {
-            depthMap.set(e.target, d + 1);
-            roleMap.set(e.target, S.nodeMap.get(e.target).is_test ? 'test' : 'out');
-            queue.push(e.target);
-          }
+          if (!depthMap.has(e.target) && depthMap.size < maxN) { depthMap.set(e.target, d + 1); roleMap.set(e.target, 'out'); queue.push(e.target); }
           if (depthMap.has(e.target)) localEdges.push(e);
         } else if (e.target === cur && S.nodeMap.has(e.source)) {
-          if (!depthMap.has(e.source) && depthMap.size < maxNeighbors) {
-            depthMap.set(e.source, d + 1);
-            roleMap.set(e.source, S.nodeMap.get(e.source).is_test ? 'test' : 'in');
-            queue.push(e.source);
-          }
+          if (!depthMap.has(e.source) && depthMap.size < maxN) { depthMap.set(e.source, d + 1); roleMap.set(e.source, 'in'); queue.push(e.source); }
           if (depthMap.has(e.source)) localEdges.push(e);
         }
       }
     }
 
-    const cx = w / 2, cy = h / 2 + 10;
-    const pos = new Map([[centerId, { x: cx, y: cy }]]);
-    const ring1 = [...depthMap.entries()].filter(([, d]) => d === 1).map(([id]) => id);
-    const ring2 = [...depthMap.entries()].filter(([, d]) => d >= 2).map(([id]) => id);
-    const rx1 = w * 0.36, ry1 = h * 0.34, rx2 = w * 0.43, ry2 = h * 0.41;
-    ring1.forEach((id, i) => {
-      const a = (i / Math.max(1, ring1.length)) * Math.PI * 2 - Math.PI / 2;
-      pos.set(id, { x: cx + Math.cos(a) * rx1, y: cy + Math.sin(a) * ry1 });
-    });
-    ring2.forEach((id, i) => {
-      const a = (i / Math.max(1, ring2.length)) * Math.PI * 2 - Math.PI / 4;
-      pos.set(id, { x: cx + Math.cos(a) * rx2, y: cy + Math.sin(a) * ry2 });
-    });
+    const cx = w / 2, cy = h / 2 + 10, pos = new Map([[centerId, { x: cx, y: cy }]]);
+    const r1 = [...depthMap.entries()].filter(([, d]) => d === 1).map(([id]) => id);
+    const r2 = [...depthMap.entries()].filter(([, d]) => d >= 2).map(([id]) => id);
+    r1.forEach((id, i) => { const a = (i / Math.max(1, r1.length)) * Math.PI * 2 - Math.PI / 2; pos.set(id, { x: cx + Math.cos(a) * w * 0.35, y: cy + Math.sin(a) * h * 0.33 }); });
+    r2.forEach((id, i) => { const a = (i / Math.max(1, r2.length)) * Math.PI * 2 - Math.PI / 4; pos.set(id, { x: cx + Math.cos(a) * w * 0.43, y: cy + Math.sin(a) * h * 0.41 }); });
 
-    // Draw edges (only direct center links + subtle cross links)
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
     for (const e of localEdges) {
-      const a = pos.get(e.source), b = pos.get(e.target);
-      if (!a || !b) continue;
-      const isDirect = e.source === centerId || e.target === centerId;
-      lgCtx.strokeStyle = !isDirect ? 'rgba(152,158,176,0.16)' : (e.target === centerId ? 'rgba(251,191,36,0.62)' : 'rgba(157,116,255,0.58)');
-      lgCtx.lineWidth = isDirect ? 1.4 : 0.8;
+      const a = pos.get(e.source), b = pos.get(e.target); if (!a || !b) continue;
+      const direct = e.source === centerId || e.target === centerId;
+      lgCtx.strokeStyle = direct ? (isLight ? 'rgba(2,132,199,0.45)' : 'rgba(56,189,248,0.42)') : (isLight ? 'rgba(15,23,42,0.10)' : 'rgba(255,255,255,0.08)');
+      lgCtx.lineWidth = direct ? 1.1 : 0.7;
       lgCtx.beginPath(); lgCtx.moveTo(a.x, a.y); lgCtx.lineTo(b.x, b.y); lgCtx.stroke();
     }
 
-    // Draw nodes with pill-backed crisp labels
     S.localGraphNodes = [];
-    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-    const roleColors = { center: '#9d74ff', in: '#fbbf24', out: '#5899ff', test: '#34d399' };
     for (const [id, pt] of pos.entries()) {
-      const r = id === centerId ? 8 : 5.5;
-      const col = roleColors[roleMap.get(id)] || '#9d74ff';
+      const isC = id === centerId, r = isC ? 6.5 : 4.2;
       S.localGraphNodes.push({ id, x: pt.x, y: pt.y, r });
       lgCtx.beginPath(); lgCtx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-      lgCtx.fillStyle = col; lgCtx.fill();
-      if (id === centerId) { lgCtx.strokeStyle = '#fff'; lgCtx.lineWidth = 2; lgCtx.stroke(); }
-      const lbl = id.split('/').pop().slice(0, 15);
-      lgCtx.font = `${id === centerId ? 700 : 500} 9.5px ui-monospace, monospace`;
-      const tw = lgCtx.measureText(lbl).width;
-      lgCtx.fillStyle = isLight ? 'rgba(255,255,255,0.88)' : 'rgba(17,18,22,0.84)';
-      lgCtx.beginPath(); lgCtx.roundRect(pt.x - tw / 2 - 3, pt.y + r + 2, tw + 6, 13, 3); lgCtx.fill();
-      lgCtx.fillStyle = isLight ? '#18181f' : '#e2e6f3';
-      lgCtx.textAlign = 'center';
-      lgCtx.fillText(lbl, pt.x, pt.y + r + 11.5);
+      lgCtx.fillStyle = isC ? (isLight ? '#0284c7' : '#38bdf8') : (isLight ? '#64748b' : '#8b92a1');
+      lgCtx.fill();
+      lgCtx.fillStyle = isC ? (isLight ? '#1a1d24' : '#eef1f6') : (isLight ? '#5a6270' : '#8b92a1');
+      lgCtx.font = `${isC ? 600 : 400} 9.5px ui-monospace, monospace`; lgCtx.textAlign = 'center';
+      lgCtx.fillText(id.split('/').pop().slice(0, 15), pt.x, pt.y + r + 10);
     }
   }
-
   lgCanvas.addEventListener('click', e => {
-    const rect = lgCanvas.getBoundingClientRect();
-    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const r = lgCanvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     const hit = S.localGraphNodes.find(n => Math.hypot(x - n.x, y - n.y) <= n.r + 6);
     if (hit) openFileTab(hit.id);
   });
   $('lgDepth').addEventListener('change', drawLocalGraph);
 
-  function renderRightInspector() {
+  function renderRightDock() {
     drawLocalGraph();
-    const body = $('rightPaneBody');
-    const fd = S.activeFileDetail;
-    if (!fd) {
-      body.innerHTML = `<div style="padding:14px;color:var(--text-dim);font-size:12px">Click any file in the Vault or Graph to inspect its <b>Local Graph</b>, <b>Backlinks</b>, <b>Outgoing Links</b>, and <b>AST Outline</b>.</div>`;
-      return;
-    }
+    const body = $('rightDockBody'), fd = S.activeFileDetail;
+    if (!fd) { body.innerHTML = `<div style="padding:12px 8px;color:var(--text-faint);font-size:12px">Select any file to view its Local Graph, Backlinks, Outgoing Links, and AST Outline.</div>`; return; }
     const deps = fd.deps || {}, imp = fd.impact || {};
 
     if (S.rightTab === 'outline') {
       const syms = (fd.symbols || []).filter(s => s.kind !== 'variable' && s.kind !== 'key');
-      body.innerHTML = `<div class="insp-sec">
-        <div class="insp-sec-title"><span>AST Outline</span><span>${syms.length}</span></div>
-        ${syms.map(s => `<div class="link-row" data-trace-s="${esc(s.name)}">
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.qualname)}</span>
-          <span class="pill" style="font-size:9.5px">:${s.lineno}</span>
-        </div>`).join('') || '<div style="font-size:11.5px;color:var(--text-dim)">No functions or classes</div>'}
-      </div>`;
-      body.querySelectorAll('[data-trace-s]').forEach(el => el.addEventListener('click', () => {
-        $('traceSrc').value = el.dataset.traceS; $('traceDst').value = ''; openViewTab('trace'); runTrace();
-      }));
+      body.innerHTML = `<div class="dock-sec-hdr"><span>Symbols</span><span>${syms.length}</span></div>` +
+        (syms.map(s => `<div class="quiet-row" data-trace-s="${esc(s.name)}"><span style="overflow:hidden;text-overflow:ellipsis">${esc(s.qualname)}</span><span class="quiet-tag">:${s.lineno}</span></div>`).join('') || '<div style="padding:8px;color:var(--text-faint);font-size:12px">No definitions</div>');
+      body.querySelectorAll('[data-trace-s]').forEach(el => el.addEventListener('click', () => { $('traceSrc').value = el.dataset.traceS; $('traceDst').value = ''; openViewTab('trace'); runTrace(); }));
       return;
     }
 
-    const backlinks = deps.imported_by || [];
-    const outgoing = deps.imports || [];
-    const tests = imp.affected_tests || [];
-    const relCouplings = S.couplings.filter(c => c.file_a === fd.path || c.file_b === fd.path);
-
-    body.innerHTML = `
-      <div class="insp-sec">
-        <div class="insp-sec-title"><span>Backlinks (Incoming)</span><span class="pill pill-warn">${backlinks.length}</span></div>
-        ${backlinks.map(p => `<div class="link-row" data-open-file="${esc(p)}" data-preview="${esc(p)}"><span style="color:var(--amber)">←</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(p)}</span></div>`).join('') || '<div style="font-size:11.5px;color:var(--text-dim)">No incoming backlinks</div>'}
-      </div>
-      ${S.rightTab === 'links' ? `
-      <div class="insp-sec">
-        <div class="insp-sec-title"><span>Outgoing Links (Imports)</span><span class="pill pill-accent">${outgoing.length}</span></div>
-        ${outgoing.map(p => `<div class="link-row" data-open-file="${esc(p)}" data-preview="${esc(p)}"><span style="color:var(--accent-hi)">→</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(p)}</span></div>`).join('') || '<div style="font-size:11.5px;color:var(--text-dim)">No outgoing workspace imports</div>'}
-      </div>` : ''}
-      <div class="insp-sec">
-        <div class="insp-sec-title"><span>Affected Tests</span><span class="pill pill-good">${tests.length}</span></div>
-        ${tests.map(p => `<div class="link-row" data-open-file="${esc(p)}" data-preview="${esc(p)}"><span style="color:var(--emerald)">✓</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(p)}</span></div>`).join('') || '<div style="font-size:11.5px;color:var(--text-dim)">No directly impacted tests</div>'}
-      </div>
-      ${relCouplings.length ? `<div class="insp-sec"><div class="insp-sec-title"><span>Temporal Coupling</span><span class="pill pill-accent">${relCouplings.length}</span></div>
-        ${relCouplings.map(c => { const other = c.file_a === fd.path ? c.file_b : c.file_a; return `<div class="link-row" data-open-file="${esc(other)}" data-preview="${esc(other)}"><span>${esc(other)}</span><span class="pill">${c.coupling_pct}%</span></div>`; }).join('')}
-      </div>` : ''}
-    `;
-    body.querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', () => openFileTab(el.dataset.openFile)));
+    if (S.rightTab === 'outgoing') {
+      const out = deps.imports || [];
+      body.innerHTML = `<div class="dock-sec-hdr"><span>Outgoing imports</span><span>${out.length}</span></div>` +
+        (out.map(p => `<div class="quiet-row" data-open-file="${esc(p)}" data-preview="${esc(p)}"><span>${esc(p)}</span></div>`).join('') || '<div style="padding:8px;color:var(--text-faint);font-size:12px">No outgoing workspace imports</div>');
+    } else {
+      const inc = deps.imported_by || [], tests = imp.affected_tests || [];
+      body.innerHTML = `
+        <div class="dock-sec-hdr"><span>Linked mentions</span><span>${inc.length}</span></div>
+        ${inc.map(p => `<div class="quiet-row" data-open-file="${esc(p)}" data-preview="${esc(p)}"><span>${esc(p)}</span></div>`).join('') || '<div style="padding:8px;color:var(--text-faint);font-size:12px">No incoming backlinks</div>'}
+        <div class="dock-sec-hdr" style="margin-top:8px"><span>Affected tests</span><span>${tests.length}</span></div>
+        ${tests.map(p => `<div class="quiet-row" data-open-file="${esc(p)}" data-preview="${esc(p)}"><span>${esc(p)}</span></div>`).join('') || '<div style="padding:8px;color:var(--text-faint);font-size:12px">None</div>'}
+      `;
+    }
+    body.querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', e => openFileTab(el.dataset.openFile, { inSplit: e.ctrlKey || e.metaKey })));
     bindHoverPreview(body);
   }
-
-  document.querySelectorAll('[data-rtab]').forEach(b => b.addEventListener('click', () => {
-    S.rightTab = b.dataset.rtab;
-    document.querySelectorAll('[data-rtab]').forEach(x => x.classList.toggle('active', x === b));
-    renderRightInspector();
-  }));
+  document.querySelectorAll('[data-rtab]').forEach(b => b.addEventListener('click', () => { S.rightTab = b.dataset.rtab; document.querySelectorAll('[data-rtab]').forEach(x => x.classList.toggle('is-active', x === b)); renderRightDock(); }));
 
   // -----------------------------------------------------------------------
-  // GLOBAL GRAPH + PHYSICS + TIME-LAPSE + CODESCENE TREEMAP
+  // MINIMAL OBSIDIAN GLOBAL GRAPH ENGINE (Hover Dimming, Crisp Lines, 4 Layouts)
   // -----------------------------------------------------------------------
-  const canvas = $('graphCanvas');
-  const ctx = canvas.getContext('2d');
-  const miniCanvas = $('minimap');
-  const mctx = miniCanvas.getContext('2d');
-
+  const canvas = $('graphCanvas'), ctx = canvas.getContext('2d');
   function resizeCanvas() {
-    const rect = canvas.parentElement.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    const rect = canvas.parentElement.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.floor(rect.width * dpr)); canvas.height = Math.max(1, Math.floor(rect.height * dpr));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   window.addEventListener('resize', () => { resizeCanvas(); drawGraph(); drawLocalGraph(); });
@@ -1442,175 +1357,105 @@ pre.code {
     });
   }
 
-  function heatColor(s) { return s >= 75 ? '#fb7185' : s >= 48 ? '#fb923c' : s >= 25 ? '#fbbf24' : '#4b5268'; }
-  function nodeColor(n) {
-    if (S.overlay === 'hotspots') return heatColor(n.hotspot_score || 0);
-    if (S.overlay === 'cycles') return n.in_cycle ? '#fb7185' : '#35394a';
-    if (S.overlay === 'orphans') return n.is_orphan ? '#c084fc' : '#35394a';
-    if (S.overlay === 'coupling') return S.couplings.some(c => c.file_a === n.id || c.file_b === n.id) ? '#c084fc' : '#35394a';
-    if (S.impactSet) {
-      if (S.impactSet.seed.has(n.id)) return '#9d74ff';
-      if (S.impactSet.tests.has(n.id)) return '#34d399';
-      if (S.impactSet.hop1.has(n.id)) return '#fbbf24';
-      if (S.impactSet.hop2.has(n.id)) return '#5899ff';
-    }
-    return LANG_COLORS[n.language] || '#9d74ff';
+  function heatColor(s) { return s >= 75 ? '#f87171' : s >= 48 ? '#fb923c' : s >= 25 ? '#eab308' : '#525b6e'; }
+  function getFocusNeighborhood() {
+    const focus = S.hoveredId || S.activeFile;
+    if (!focus) return null;
+    const set = new Set([focus]);
+    for (const e of S.edges) { if (e.source === focus) set.add(e.target); if (e.target === focus) set.add(e.source); }
+    return { focus, set };
   }
-  function nodeAlpha(n) {
-    if (S.traceIsolation) return S.traceIsolation.nodes.has(n.id) ? 1.0 : 0.14;
-    if (S.overlay === 'cycles') return n.in_cycle ? 1.0 : 0.18;
-    if (S.overlay === 'orphans') return n.is_orphan ? 1.0 : 0.18;
-    if (S.impactSet) {
-      const hit = S.impactSet.seed.has(n.id) || S.impactSet.hop1.has(n.id) || S.impactSet.hop2.has(n.id) || S.impactSet.tests.has(n.id);
-      return hit ? 1.0 : 0.22;
-    }
-    return 1.0;
+
+  function nodeColor(n, focusInfo, isLight) {
+    if (S.overlay === 'hotspots') return heatColor(n.hotspot_score || 0);
+    if (S.overlay === 'cycles') return n.in_cycle ? '#f87171' : (isLight ? '#cbd5e1' : '#323742');
+    if (S.overlay === 'orphans') return n.is_orphan ? '#38bdf8' : (isLight ? '#cbd5e1' : '#323742');
+    if (S.overlay === 'coupling') return S.couplings.some(c => c.file_a === n.id || c.file_b === n.id) ? '#38bdf8' : (isLight ? '#cbd5e1' : '#323742');
+    if (focusInfo && n.id === focusInfo.focus) return isLight ? '#0284c7' : '#38bdf8';
+    if (S.layout === 'treemap') return LANG_DOT[n.language] || '#38bdf8';
+    // Calm Obsidian Minimal node palette: neutral slate by default, ice-sapphire on hubs/focus
+    if (n.in_degree >= 5) return isLight ? '#0369a1' : '#7dd3fc';
+    return isLight ? '#64748b' : '#7a8294';
   }
 
   function setLayout(name) {
     S.layout = name;
-    document.querySelectorAll('[data-layout]').forEach(b => b.classList.toggle('active', b.dataset.layout === name));
-    $('minimapHud').style.display = name === 'treemap' ? 'none' : 'flex';
+    document.querySelectorAll('[data-layout]').forEach(b => b.classList.toggle('is-active', b.dataset.layout === name));
     computeTargetPositions();
-    if (name === 'treemap') drawGraph(); else setTimeout(fitView, 200);
-  }
-  function setOverlay(name) {
-    S.overlay = name;
-    document.querySelectorAll('[data-overlay]').forEach(b => b.classList.toggle('active', b.dataset.overlay === name));
-    updateLegend(); drawGraph();
+    if (name === 'treemap') drawGraph(); else setTimeout(fitView, 180);
   }
 
   function computeTargetPositions() {
-    const vis = visibleNodes();
-    if (!vis.length || S.layout === 'treemap') { S.simTicks = 0; return; }
+    const vis = visibleNodes(); if (!vis.length || S.layout === 'treemap') { S.simTicks = 0; return; }
     if (S.layout === 'layered') {
-      const byL = new Map();
-      for (const n of vis) { const l = n.layer || 0; if (!byL.has(l)) byL.set(l, []); byL.get(l).push(n); }
-      const layers = [...byL.keys()].sort((a, b) => a - b);
-      const subColGap = 152, layerGap = 135;
-      const meta = layers.map(l => {
-        const arr = byL.get(l).sort((a, b) => b.pagerank - a.pagerank || a.id.localeCompare(b.id));
-        const cols = arr.length > 8 ? 2 : 1;
-        return { l, arr, cols, rows: Math.ceil(arr.length / cols), width: cols === 2 ? subColGap + 150 : 170 };
-      });
-      const totalW = meta.reduce((s, m) => s + m.width, 0) + Math.max(0, meta.length - 1) * layerGap;
-      let cx = -totalW / 2;
+      const byL = new Map(); for (const n of vis) { const l = n.layer || 0; if (!byL.has(l)) byL.set(l, []); byL.get(l).push(n); }
+      const layers = [...byL.keys()].sort((a, b) => a - b), subGap = 148, lGap = 128;
+      const meta = layers.map(l => { const arr = byL.get(l).sort((a, b) => b.pagerank - a.pagerank || a.id.localeCompare(b.id)); const cols = arr.length > 8 ? 2 : 1; return { l, arr, cols, rows: Math.ceil(arr.length / cols), w: cols === 2 ? subGap + 144 : 164 }; });
+      let cx = -(meta.reduce((s, m) => s + m.w, 0) + Math.max(0, meta.length - 1) * lGap) / 2;
       for (const m of meta) {
-        const midX = cx + m.width / 2, rowGap = 76, totalH = Math.max(1, m.rows - 1) * rowGap;
-        m.arr.forEach((n, idx) => {
-          const c = idx % m.cols, r = Math.floor(idx / m.cols);
-          n.tx = midX + (m.cols === 2 ? (c === 0 ? -subColGap / 2 : subColGap / 2) : 0);
-          n.ty = r * rowGap - totalH / 2;
-          if (!Number.isFinite(n.x)) { n.x = n.tx; n.y = n.ty; }
-        });
-        cx += m.width + layerGap;
+        const mid = cx + m.w / 2, rg = 72, totH = Math.max(1, m.rows - 1) * rg;
+        m.arr.forEach((n, i) => { n.tx = mid + (m.cols === 2 ? ((i % 2 === 0 ? -subGap : subGap) / 2) : 0); n.ty = Math.floor(i / m.cols) * rg - totH / 2; if (!Number.isFinite(n.x)) { n.x = n.tx; n.y = n.ty; } });
+        cx += m.w + lGap;
       }
       S.simTicks = 28; return;
     }
     if (S.layout === 'radial') {
-      const centerId = S.activeFile || (vis.slice().sort((a, b) => b.pagerank - a.pagerank)[0] || vis[0]).id;
+      const cid = S.activeFile || (vis.slice().sort((a, b) => b.pagerank - a.pagerank)[0] || vis[0]).id;
       const rings = { 0: [], 1: [], 2: [], 3: [] };
-      for (const n of vis) {
-        if (n.id === centerId) rings[0].push(n);
-        else if (S.impactSet && S.impactSet.hop1.has(n.id)) rings[1].push(n);
-        else if (S.impactSet && S.impactSet.hop2.has(n.id)) rings[2].push(n);
-        else rings[3].push(n);
-      }
-      const radii = { 0: 0, 1: 185, 2: 330, 3: 470 };
-      [0, 1, 2, 3].forEach(r => rings[r].forEach((n, i) => {
-        if (r === 0) { n.tx = 0; n.ty = 0; }
-        else { const a = (i / Math.max(1, rings[r].length)) * Math.PI * 2 - Math.PI / 2; n.tx = Math.cos(a) * radii[r]; n.ty = Math.sin(a) * radii[r]; }
-        if (!Number.isFinite(n.x)) { n.x = n.tx; n.y = n.ty; }
-      }));
+      for (const n of vis) { if (n.id === cid) rings[0].push(n); else if (S.impactSet && S.impactSet.hop1.has(n.id)) rings[1].push(n); else if (S.impactSet && S.impactSet.hop2.has(n.id)) rings[2].push(n); else rings[3].push(n); }
+      [0, 1, 2, 3].forEach(r => rings[r].forEach((n, i) => { const rad = [0, 175, 315, 455][r]; if (r === 0) { n.tx = 0; n.ty = 0; } else { const a = (i / Math.max(1, rings[r].length)) * Math.PI * 2 - Math.PI / 2; n.tx = Math.cos(a) * rad; n.ty = Math.sin(a) * rad; } if (!Number.isFinite(n.x)) { n.x = n.tx; n.y = n.ty; } }));
       S.simTicks = 28; return;
     }
-    const dirs = [...new Set(vis.map(n => n.dir))].sort();
-    const dirAngles = new Map(); dirs.forEach((d, i) => dirAngles.set(d, (i / Math.max(1, dirs.length)) * Math.PI * 2));
-    const spread = Math.max(170, Math.sqrt(vis.length) * 68);
-    vis.forEach((n, idx) => {
-      if (!Number.isFinite(n.x)) {
-        const ang = dirAngles.get(n.dir) || 0, rad = dirs.length > 1 ? spread * 0.58 + ((idx % 7) - 3) * 28 : spread * 0.35;
-        const la = ang + ((idx % 11) - 5) * 0.16;
-        n.x = Math.cos(la) * rad; n.y = Math.sin(la) * rad; n.vx = 0; n.vy = 0;
-      }
-    });
-    runForceSteps(vis, 90); S.simTicks = 30;
+    const dirs = [...new Set(vis.map(n => n.dir))].sort(), da = new Map();
+    dirs.forEach((d, i) => da.set(d, (i / Math.max(1, dirs.length)) * Math.PI * 2));
+    const sp = Math.max(165, Math.sqrt(vis.length) * 66);
+    vis.forEach((n, i) => { if (!Number.isFinite(n.x)) { const a = (da.get(n.dir) || 0) + ((i % 11) - 5) * 0.16, r = dirs.length > 1 ? sp * 0.56 + ((i % 7) - 3) * 26 : sp * 0.35; n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0; } });
+    runForceSteps(vis, 95); S.simTicks = 30;
   }
 
   function runForceSteps(vis, steps) {
-    const idSet = new Set(vis.map(n => n.id));
-    const visEdges = S.edges.filter(e => idSet.has(e.source) && idSet.has(e.target));
-    const dirs = [...new Set(vis.map(n => n.dir))].sort(), dirCenter = new Map();
-    const ringR = dirs.length > 1 ? Math.max(220, Math.sqrt(vis.length) * 62) : 0;
-    dirs.forEach((d, i) => { const a = (i / Math.max(1, dirs.length)) * Math.PI * 2 - Math.PI / 2; dirCenter.set(d, { x: Math.cos(a) * ringR, y: Math.sin(a) * ringR }); });
+    const idSet = new Set(vis.map(n => n.id)), ve = S.edges.filter(e => idSet.has(e.source) && idSet.has(e.target));
+    const dirs = [...new Set(vis.map(n => n.dir))].sort(), dc = new Map(), ringR = dirs.length > 1 ? Math.max(210, Math.sqrt(vis.length) * 58) : 0;
+    dirs.forEach((d, i) => { const a = (i / Math.max(1, dirs.length)) * Math.PI * 2 - Math.PI / 2; dc.set(d, { x: Math.cos(a) * ringR, y: Math.sin(a) * ringR }); });
     for (let s = 0; s < steps; s++) {
-      for (let i = 0; i < vis.length; i++) {
-        const a = vis[i];
-        for (let j = i + 1; j < vis.length; j++) {
-          const b = vis[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.01, d = Math.sqrt(d2);
-          const minSep = a.r + b.r + 54;
-          let f = S.repelForce / d2; if (d < minSep) f += (minSep - d) * 0.22;
-          const fx = (dx / d) * f, fy = (dy / d) * f;
-          a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy;
-        }
-      }
-      for (const e of visEdges) {
-        const a = S.nodeMap.get(e.source), b = S.nodeMap.get(e.target); if (!a || !b) continue;
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-        const f = (d - (a.dir === b.dir ? S.linkDist * 0.85 : S.linkDist * 1.35)) * 0.012;
-        a.vx += (dx / d) * f; a.vy += (dy / d) * f; b.vx -= (dx / d) * f; b.vy -= (dy / d) * f;
-      }
-      for (const n of vis) {
-        const c = dirCenter.get(n.dir) || { x: 0, y: 0 };
-        n.vx = (n.vx + (c.x - n.x) * 0.014) * 0.82; n.vy = (n.vy + (c.y - n.y) * 0.014) * 0.82;
-        if (S.draggingNode !== n) { n.x += Math.max(-24, Math.min(24, n.vx)); n.y += Math.max(-24, Math.min(24, n.vy)); }
-      }
+      for (let i = 0; i < vis.length; i++) { const a = vis[i]; for (let j = i + 1; j < vis.length; j++) { const b = vis[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.01, d = Math.sqrt(d2), sep = a.r + b.r + 52; let f = S.repelForce / d2; if (d < sep) f += (sep - d) * 0.22; const fx = (dx / d) * f, fy = (dy / d) * f; a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy; } }
+      for (const e of ve) { const a = S.nodeMap.get(e.source), b = S.nodeMap.get(e.target); if (!a || !b) continue; const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, f = (d - (a.dir === b.dir ? S.linkDist * 0.85 : S.linkDist * 1.3)) * 0.012; a.vx += (dx / d) * f; a.vy += (dy / d) * f; b.vx -= (dx / d) * f; b.vy -= (dy / d) * f; }
+      for (const n of vis) { const c = dc.get(n.dir) || { x: 0, y: 0 }; n.vx = (n.vx + (c.x - n.x) * 0.014) * 0.82; n.vy = (n.vy + (c.y - n.y) * 0.014) * 0.82; if (S.draggingNode !== n) { n.x += Math.max(-24, Math.min(24, n.vx)); n.y += Math.max(-24, Math.min(24, n.vy)); } }
     }
   }
 
   function layoutRects(items, x, y, w, h, out) {
     if (!items.length || w <= 2 || h <= 2) return;
     if (items.length === 1) { out.push({ item: items[0], x, y, w, h }); return; }
-    const total = items.reduce((s, it) => s + it._w, 0) || 1;
-    let acc = 0, split = 1;
-    for (let i = 0; i < items.length - 1; i++) { acc += items[i]._w; if (acc >= total * 0.45) { split = i + 1; break; } }
-    const left = items.slice(0, split), right = items.slice(split);
-    const ratio = (left.reduce((s, it) => s + it._w, 0) || 1) / total;
-    if (w >= h) { const lw = w * ratio; layoutRects(left, x, y, lw, h, out); layoutRects(right, x + lw, y, w - lw, h, out); }
-    else { const lh = h * ratio; layoutRects(left, x, y, w, lh, out); layoutRects(right, x, y + lh, w, h - lh, out); }
+    const tot = items.reduce((s, it) => s + it._w, 0) || 1; let acc = 0, sp = 1;
+    for (let i = 0; i < items.length - 1; i++) { acc += items[i]._w; if (acc >= tot * 0.45) { sp = i + 1; break; } }
+    const l = items.slice(0, sp), r = items.slice(sp), ratio = (l.reduce((s, it) => s + it._w, 0) || 1) / tot;
+    if (w >= h) { layoutRects(l, x, y, w * ratio, h, out); layoutRects(r, x + w * ratio, y, w * (1 - ratio), h, out); }
+    else { layoutRects(l, x, y, w, h * ratio, out); layoutRects(r, x, y + h * ratio, w, h * (1 - ratio), out); }
   }
 
   function drawTreemap(vis, w, h, isLight) {
-    const padL = 16, padR = 16, padT = 62, padB = 54;
-    const groups = new Map();
-    for (const n of vis) { if (!groups.has(n.dir)) groups.set(n.dir, []); groups.get(n.dir).push(n); }
-    const dirItems = [...groups.entries()].map(([dir, arr]) => ({
-      dir, arr: arr.map(n => ({ ...n, _w: Math.max(8, n.symbols * 2 + Math.sqrt(n.size || 200)) })).sort((a, b) => b._w - a._w),
-      _w: arr.reduce((s, n) => s + Math.max(8, n.symbols * 2 + Math.sqrt(n.size || 200)), 0)
-    })).sort((a, b) => b._w - a._w);
-    const dirRects = []; layoutRects(dirItems, padL, padT, Math.max(200, w - padL - padR), Math.max(180, h - padT - padB), dirRects);
-    S.treemapRects = [];
-    for (const dr of dirRects) {
-      const gx = dr.x + 4, gy = dr.y + 4, gw = Math.max(10, dr.w - 8), gh = Math.max(10, dr.h - 8);
-      ctx.fillStyle = isLight ? 'rgba(17,18,22,0.035)' : 'rgba(255,255,255,0.028)';
-      ctx.strokeStyle = isLight ? 'rgba(17,18,22,0.12)' : 'rgba(255,255,255,0.09)';
-      ctx.lineWidth = 1.1; ctx.beginPath(); ctx.roundRect(gx, gy, gw, gh, 9); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = isLight ? '#475569' : '#989eb0'; ctx.font = '700 11px ui-monospace, monospace';
-      ctx.fillText((dr.item.dir === '.' ? '(root)' : dr.item.dir + '/') + ` (${dr.item.arr.length})`, gx + 9, gy + 17);
-      const fileRects = []; layoutRects(dr.item.arr, gx + 5, gy + 23, Math.max(4, gw - 10), Math.max(4, gh - 28), fileRects);
-      for (const fr of fileRects) {
+    const groups = new Map(); for (const n of vis) { if (!groups.has(n.dir)) groups.set(n.dir, []); groups.get(n.dir).push(n); }
+    const dItems = [...groups.entries()].map(([dir, arr]) => ({ dir, arr: arr.map(n => ({ ...n, _w: Math.max(8, n.symbols * 2 + Math.sqrt(n.size || 200)) })).sort((a, b) => b._w - a._w), _w: arr.reduce((s, n) => s + Math.max(8, n.symbols * 2 + Math.sqrt(n.size || 200)), 0) })).sort((a, b) => b._w - a._w);
+    const dRects = []; layoutRects(dItems, 12, 50, Math.max(200, w - 24), Math.max(180, h - 98), dRects); S.treemapRects = [];
+    for (const dr of dRects) {
+      const gx = dr.x + 3, gy = dr.y + 3, gw = Math.max(10, dr.w - 6), gh = Math.max(10, dr.h - 6);
+      ctx.fillStyle = isLight ? 'rgba(15,23,42,0.025)' : 'rgba(255,255,255,0.02)';
+      ctx.strokeStyle = isLight ? 'rgba(15,23,42,0.10)' : 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(gx, gy, gw, gh, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = isLight ? '#5a6270' : '#8b92a1'; ctx.font = '600 11px ui-monospace, monospace'; ctx.fillText(dr.item.dir + '/', gx + 8, gy + 16);
+      const fRects = []; layoutRects(dr.item.arr, gx + 4, gy + 22, Math.max(4, gw - 8), Math.max(4, gh - 26), fRects);
+      for (const fr of fRects) {
         const n = S.nodeMap.get(fr.item.id); if (!n) continue;
         const fx = fr.x + 2, fy = fr.y + 2, fw = Math.max(4, fr.w - 4), fh = Math.max(4, fr.h - 4);
         S.treemapRects.push({ node: n, x: fx, y: fy, w: fw, h: fh });
-        const col = nodeColor(n), isSel = n.id === S.activeFile, isHov = n.id === S.hoveredId;
-        ctx.fillStyle = col + (isSel ? '55' : isHov ? '42' : '2c');
-        ctx.strokeStyle = isSel ? '#fff' : (isHov ? col : col + '88');
-        ctx.lineWidth = isSel ? 2 : 1.1; ctx.beginPath(); ctx.roundRect(fx, fy, fw, fh, 6); ctx.fill(); ctx.stroke();
-        if (fw > 52 && fh > 24) {
+        const col = nodeColor(n, null, isLight), isSel = n.id === S.activeFile;
+        ctx.fillStyle = col + (isSel ? '44' : '22'); ctx.strokeStyle = isSel ? col : col + '66';
+        ctx.lineWidth = isSel ? 1.8 : 1; ctx.beginPath(); ctx.roundRect(fx, fy, fw, fh, 4); ctx.fill(); ctx.stroke();
+        if (fw > 54 && fh > 24) {
           ctx.save(); ctx.beginPath(); ctx.rect(fx + 4, fy + 2, fw - 8, fh - 4); ctx.clip();
-          ctx.fillStyle = isLight ? '#18181f' : '#eef0f6'; ctx.font = '600 11px ui-monospace, monospace';
-          ctx.fillText(n.label, fx + 6, fy + 15);
-          if (fh > 38) { ctx.fillStyle = isLight ? '#52556a' : '#989eb0'; ctx.font = '500 10px ui-sans-serif, system-ui'; ctx.fillText(S.overlay === 'hotspots' ? `risk ${n.hotspot_score} · ${n.in_degree} deps` : `${n.symbols} syms · ${n.in_degree} in`, fx + 6, fy + 29); }
+          ctx.fillStyle = isLight ? '#1a1d24' : '#dcdfe6'; ctx.font = '500 11px ui-monospace, monospace'; ctx.fillText(n.label, fx + 6, fy + 15);
+          if (fh > 36) { ctx.fillStyle = isLight ? '#5a6270' : '#8b92a1'; ctx.font = '400 10px ui-sans-serif, system-ui'; ctx.fillText(S.overlay === 'hotspots' ? `risk ${n.hotspot_score}` : `${n.symbols} syms`, fx + 6, fy + 28); }
           ctx.restore();
         }
       }
@@ -1621,23 +1466,13 @@ pre.code {
     if (S.layout === 'treemap') { drawGraph(); return; }
     const vis = visibleNodes(); if (!vis.length) return;
     const rect = canvas.parentElement.getBoundingClientRect();
-    const padL = 48, padR = 48, padT = 72, padB = 96;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const n of vis) { minX = Math.min(minX, n.x - 45); maxX = Math.max(maxX, n.x + 45); minY = Math.min(minY, n.y - 35); maxY = Math.max(maxY, n.y + 35); }
-    const z = Math.max(0.28, Math.min(1.55, Math.min((rect.width - padL - padR) / Math.max(120, maxX - minX), (rect.height - padT - padB) / Math.max(120, maxY - minY)) * 0.92));
-    S.cam.zoom = z; S.cam.x = rect.width / 2 - ((minX + maxX) / 2) * z; S.cam.y = padT + (rect.height - padT - padB) / 2 - ((minY + maxY) / 2) * z;
+    const z = Math.max(0.28, Math.min(1.5, Math.min((rect.width - 80) / Math.max(120, maxX - minX), (rect.height - 110) / Math.max(120, maxY - minY)) * 0.92));
+    S.cam.zoom = z; S.cam.x = rect.width / 2 - ((minX + maxX) / 2) * z; S.cam.y = rect.height / 2 - ((minY + maxY) / 2) * z;
     $('zoomLabel').textContent = Math.round(z * 100) + '%'; drawGraph();
   }
   function screenToWorld(sx, sy) { return { x: (sx - S.cam.x) / S.cam.zoom, y: (sy - S.cam.y) / S.cam.zoom }; }
-
-  function updateLegend() {
-    const el = $('graphLegend');
-    if (S.overlay === 'hotspots') { el.innerHTML = [['#fb7185','Critical'],['#fb923c','High'],['#fbbf24','Med'],['#4b5268','Low']].map(([c,l]) => `<span class="legend-item"><i class="dot" style="background:${c}"></i>${l}</span>`).join(''); return; }
-    if (S.overlay === 'cycles') { el.innerHTML = `<span class="legend-item"><i class="dot" style="background:#fb7185"></i>Circular Dep</span>`; return; }
-    if (S.overlay === 'coupling') { el.innerHTML = `<span class="legend-item"><i class="dot" style="background:#c084fc"></i>Git Co-Change</span>`; return; }
-    if (S.impactSet) { el.innerHTML = [['#9d74ff','Active'],['#fbbf24','Backlinks'],['#5899ff','Hop 2+'],['#34d399','Tests']].map(([c,l]) => `<span class="legend-item"><i class="dot" style="background:${c}"></i>${l}</span>`).join(''); return; }
-    el.innerHTML = Object.keys((S.overview && S.overview.languages) || {}).slice(0, 6).map(l => `<span class="legend-item"><i class="dot" style="background:${LANG_COLORS[l] || '#9d74ff'}"></i>${esc(l)}</span>`).join('');
-  }
 
   function drawGraph() {
     const rect = canvas.parentElement.getBoundingClientRect(), w = rect.width, h = rect.height;
@@ -1645,58 +1480,46 @@ pre.code {
     ctx.clearRect(0, 0, w, h);
     const vis = visibleNodes();
     if (S.layout === 'treemap') { drawTreemap(vis, w, h, isLight); return; }
-    const visSet = new Set(vis.map(n => n.id));
+    const visSet = new Set(vis.map(n => n.id)), focusInfo = getFocusNeighborhood();
     ctx.save(); ctx.translate(S.cam.x, S.cam.y); ctx.scale(S.cam.zoom, S.cam.zoom);
 
-    if (S.layout === 'constellation' && vis.length > 2) {
-      const groups = new Map(); for (const n of vis) { if (!groups.has(n.dir)) groups.set(n.dir, []); groups.get(n.dir).push(n); }
-      let gi = 0;
-      for (const [dir, arr] of groups.entries()) {
-        if (arr.length < 2) { gi++; continue; }
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        for (const n of arr) { minX = Math.min(minX, n.x - 42); maxX = Math.max(maxX, n.x + 42); minY = Math.min(minY, n.y - 34); maxY = Math.max(maxY, n.y + 38); }
-        const pad = 24;
-        ctx.fillStyle = HULL_PALETTE[gi % HULL_PALETTE.length]; ctx.strokeStyle = isLight ? 'rgba(17,18,22,0.09)' : 'rgba(255,255,255,0.07)';
-        ctx.lineWidth = 1.2 / S.cam.zoom; ctx.beginPath(); ctx.roundRect(minX - pad, minY - pad, (maxX - minX) + pad * 2, (maxY - minY) + pad * 2, 18); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = isLight ? 'rgba(17,18,22,0.52)' : 'rgba(210,214,228,0.48)'; ctx.font = '700 11px ui-monospace, monospace'; ctx.fillText(dir + '/', minX - pad + 12, minY - pad + 17);
-        gi++;
-      }
-    } else if (S.layout === 'layered') {
+    if (S.layout === 'layered') {
       const byL = new Map(); for (const n of vis) { const l = n.layer || 0; if (!byL.has(l)) byL.set(l, []); byL.get(l).push(n); }
-      const names = ['L0 Entrypoints', 'L1 Orchestration', 'L2 Services', 'L3 Domain', 'L4 Core Primitives'];
+      const names = ['L0 Entrypoints', 'L1 Orchestration', 'L2 Services', 'L3 Domain', 'L4 Core'];
       for (const [l, arr] of byL.entries()) {
-        const minX = Math.min(...arr.map(n => n.x)) - 84, maxX = Math.max(...arr.map(n => n.x)) + 84;
-        const minY = Math.min(...arr.map(n => n.y)) - 56, maxY = Math.max(...arr.map(n => n.y)) + 56;
-        ctx.fillStyle = isLight ? 'rgba(17,18,22,0.03)' : 'rgba(255,255,255,0.026)'; ctx.strokeStyle = isLight ? 'rgba(17,18,22,0.08)' : 'rgba(255,255,255,0.07)';
-        ctx.lineWidth = 1.1 / S.cam.zoom; ctx.beginPath(); ctx.roundRect(minX, minY, maxX - minX, maxY - minY, 15); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = isLight ? '#52556a' : '#989eb0'; ctx.font = '700 11px ui-sans-serif, system-ui'; ctx.textAlign = 'center';
-        ctx.fillText(names[l] || ('L' + l + ' Core'), (minX + maxX) / 2, minY + 21); ctx.textAlign = 'left';
+        const minX = Math.min(...arr.map(n => n.x)) - 80, maxX = Math.max(...arr.map(n => n.x)) + 80;
+        const minY = Math.min(...arr.map(n => n.y)) - 50, maxY = Math.max(...arr.map(n => n.y)) + 50;
+        ctx.strokeStyle = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1 / S.cam.zoom;
+        ctx.beginPath(); ctx.roundRect(minX, minY, maxX - minX, maxY - minY, 8); ctx.stroke();
+        ctx.fillStyle = isLight ? '#8c93a3' : '#5b6270'; ctx.font = '600 11px ui-sans-serif, system-ui'; ctx.textAlign = 'center';
+        ctx.fillText(names[l] || ('L' + l), (minX + maxX) / 2, minY + 18); ctx.textAlign = 'left';
       }
     } else if (S.layout === 'radial') {
-      for (const [rad, lbl, col] of [[185,'Hop 1 Direct','#fbbf24'],[330,'Hop 2-3','#5899ff'],[470,'Other','#666c80']]) {
-        ctx.strokeStyle = col + '33'; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.2 / S.cam.zoom; ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = col + 'bb'; ctx.font = '600 10px ui-sans-serif, system-ui'; ctx.fillText(lbl, 8, -rad + 14);
+      for (const rad of [175, 315, 455]) {
+        ctx.strokeStyle = isLight ? 'rgba(15,23,42,0.09)' : 'rgba(255,255,255,0.07)'; ctx.setLineDash([4, 5]); ctx.lineWidth = 1 / S.cam.zoom;
+        ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       }
     }
 
+    // Delicate Obsidian Hairline Edges (Illuminates focused neighborhood in ice-sapphire!)
     for (const e of S.edges) {
       if (!visSet.has(e.source) || !visSet.has(e.target)) continue;
       const a = S.nodeMap.get(e.source), b = S.nodeMap.get(e.target); if (!a || !b) continue;
-      const key = e.source + '->' + e.target, isTrace = S.traceIsolation && S.traceIsolation.edges.has(key);
-      const touches = (S.activeFile && (e.source === S.activeFile || e.target === S.activeFile)) || (S.hoveredId && (e.source === S.hoveredId || e.target === S.hoveredId));
-      let stroke = isLight ? 'rgba(17,18,22,0.15)' : 'rgba(152,158,176,0.20)', lw = 1.1;
-      if (S.traceIsolation) { stroke = isTrace ? '#9d74ff' : 'rgba(152,158,176,0.04)'; lw = isTrace ? 2.5 : 0.7; }
-      else if (S.overlay === 'cycles') { stroke = e.in_cycle ? '#fb7185' : 'rgba(152,158,176,0.06)'; lw = e.in_cycle ? 2.4 : 0.7; }
-      else if (touches) { stroke = (e.target === S.activeFile || e.target === S.hoveredId) ? '#fbbf24' : '#9d74ff'; lw = 2.0; }
-      const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 1;
-      const mx = (a.x + b.x) / 2 - (dy / dist) * 14, my = (a.y + b.y) / 2 + (dx / dist) * 14;
+      const key = e.source + '->' + e.target;
+      const isTrace = S.traceIsolation && S.traceIsolation.edges.has(key);
+      const isFocus = focusInfo && (e.source === focusInfo.focus || e.target === focusInfo.focus);
+      let stroke = isLight ? 'rgba(15,23,42,0.13)' : 'rgba(255,255,255,0.10)', lw = 0.85;
+      if (S.traceIsolation) { stroke = isTrace ? '#38bdf8' : 'rgba(148,163,184,0.03)'; lw = isTrace ? 2 : 0.6; }
+      else if (S.overlay === 'cycles') { stroke = e.in_cycle ? '#f87171' : 'rgba(148,163,184,0.04)'; lw = e.in_cycle ? 2 : 0.6; }
+      else if (focusInfo) { stroke = isFocus ? (isLight ? '#0284c7' : '#38bdf8') : (isLight ? 'rgba(15,23,42,0.04)' : 'rgba(255,255,255,0.03)'); lw = isFocus ? 1.5 : 0.6; }
+
       ctx.strokeStyle = stroke; ctx.lineWidth = lw / Math.sqrt(S.cam.zoom);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(mx, my, b.x, b.y); ctx.stroke();
-      if (S.showArrows && (isTrace || touches || (S.overlay === 'cycles' && e.in_cycle))) {
-        const ang = Math.atan2(b.y - my, b.x - mx), ax = b.x - Math.cos(ang) * (b.r + 5), ay = b.y - Math.sin(ang) * (b.r + 5);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      if (S.showArrows && (isFocus || isTrace || (S.overlay === 'cycles' && e.in_cycle))) {
+        const ang = Math.atan2(b.y - a.y, b.x - a.x), ax = b.x - Math.cos(ang) * (b.r + 4), ay = b.y - Math.sin(ang) * (b.r + 4);
         ctx.fillStyle = stroke; ctx.beginPath(); ctx.moveTo(ax, ay);
-        ctx.lineTo(ax - Math.cos(ang - 0.42) * 8, ay - Math.sin(ang - 0.42) * 8);
-        ctx.lineTo(ax - Math.cos(ang + 0.42) * 8, ay - Math.sin(ang + 0.42) * 8);
+        ctx.lineTo(ax - Math.cos(ang - 0.4) * 6.5, ay - Math.sin(ang - 0.4) * 6.5);
+        ctx.lineTo(ax - Math.cos(ang + 0.4) * 6.5, ay - Math.sin(ang + 0.4) * 6.5);
         ctx.closePath(); ctx.fill();
       }
     }
@@ -1705,45 +1528,31 @@ pre.code {
       for (const c of S.couplings) {
         if (!visSet.has(c.file_a) || !visSet.has(c.file_b)) continue;
         const a = S.nodeMap.get(c.file_a), b = S.nodeMap.get(c.file_b); if (!a || !b) continue;
-        const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 1;
-        ctx.save(); ctx.strokeStyle = c.hidden ? '#c084fc' : '#38bdf8'; ctx.setLineDash([7, 5]); ctx.lineWidth = 2.1 / Math.sqrt(S.cam.zoom);
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo((a.x + b.x) / 2 - (dy / dist) * 26, (a.y + b.y) / 2 + (dx / dist) * 26, b.x, b.y); ctx.stroke(); ctx.restore();
+        ctx.save(); ctx.strokeStyle = '#38bdf8'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.6 / Math.sqrt(S.cam.zoom);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.restore();
       }
     }
 
+    // Crisp Minimalist Obsidian Nodes + Clean Unboxed Typography
     for (const n of vis) {
-      const col = nodeColor(n), alpha = nodeAlpha(n), isSel = n.id === S.activeFile, isHov = n.id === S.hoveredId;
+      const inFocus = !focusInfo || focusInfo.set.has(n.id);
+      const isMain = focusInfo && n.id === focusInfo.focus;
+      const alpha = S.traceIsolation ? (S.traceIsolation.nodes.has(n.id) ? 1 : 0.12) : (inFocus ? 1 : 0.16);
+      const col = nodeColor(n, focusInfo, isLight);
       ctx.save(); ctx.globalAlpha = alpha;
-      if (isSel || isHov || (S.overlay === 'hotspots' && n.hotspot_score >= 75)) {
-        ctx.beginPath(); ctx.arc(n.x, n.y, n.r + (isSel ? 8 : 5), 0, Math.PI * 2); ctx.fillStyle = col + '3a'; ctx.fill();
-      }
-      ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
-      ctx.lineWidth = isSel ? 2.5 : 1.4; ctx.strokeStyle = isSel ? '#fff' : (isLight ? '#fff' : '#111216'); ctx.stroke();
-      if (S.cam.zoom >= S.textFade || isSel || isHov || n.in_degree >= 2) {
-        ctx.font = `${isSel ? 700 : 600} 11px ui-monospace, Consolas, monospace`;
-        const tw = ctx.measureText(n.label).width, px = n.x - tw / 2 - 5, py = n.y + n.r + 5;
-        ctx.fillStyle = isLight ? 'rgba(255,255,255,0.92)' : 'rgba(17,18,22,0.88)';
-        ctx.strokeStyle = isSel ? col : (isLight ? 'rgba(17,18,22,0.14)' : 'rgba(255,255,255,0.10)');
-        ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(px, py, tw + 10, 17, 5); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = isLight ? '#18181f' : '#e8eaf0'; ctx.fillText(n.label, px + 5, py + 12);
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+      ctx.fillStyle = col; ctx.fill();
+      if (isMain) { ctx.strokeStyle = isLight ? '#0f172a' : '#ffffff'; ctx.lineWidth = 1.8 / Math.sqrt(S.cam.zoom); ctx.stroke(); }
+
+      if (S.cam.zoom >= S.textFade || isMain || (focusInfo && inFocus)) {
+        ctx.font = `${isMain ? 600 : 400} 11px ui-sans-serif, system-ui`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = isMain ? (isLight ? '#0f172a' : '#ffffff') : (isLight ? '#475569' : '#9ca3b5');
+        ctx.fillText(n.label, n.x, n.y + n.r + 13);
       }
       ctx.restore();
     }
     ctx.restore();
-    drawMinimap(vis, w, h);
-  }
-
-  function drawMinimap(vis, viewW, viewH) {
-    const mw = miniCanvas.width, mh = miniCanvas.height; mctx.clearRect(0, 0, mw, mh); if (!vis.length) return;
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const n of vis) { minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x); minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y); }
-    minX -= 45; maxX += 45; minY -= 45; maxY += 45;
-    const scale = Math.min(mw / Math.max(1, maxX - minX), mh / Math.max(1, maxY - minY));
-    const ox = (mw - (maxX - minX) * scale) / 2 - minX * scale, oy = (mh - (maxY - minY) * scale) / 2 - minY * scale;
-    for (const n of vis) { mctx.fillStyle = nodeColor(n); mctx.globalAlpha = nodeAlpha(n); mctx.beginPath(); mctx.arc(n.x * scale + ox, n.y * scale + oy, n.id === S.activeFile ? 3 : 2, 0, Math.PI * 2); mctx.fill(); }
-    mctx.globalAlpha = 1;
-    const tl = screenToWorld(0, 0), br = screenToWorld(viewW, viewH);
-    mctx.strokeStyle = '#9d74ff'; mctx.lineWidth = 1.2; mctx.strokeRect(tl.x * scale + ox, tl.y * scale + oy, (br.x - tl.x) * scale, (br.y - tl.y) * scale);
   }
 
   function animateGraph() {
@@ -1758,113 +1567,76 @@ pre.code {
   requestAnimationFrame(animateGraph);
 
   function hitNode(sx, sy) {
-    if (S.layout === 'treemap') {
-      for (let i = S.treemapRects.length - 1; i >= 0; i--) { const r = S.treemapRects[i]; if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) return r.node; }
-      return null;
-    }
+    if (S.layout === 'treemap') { for (let i = S.treemapRects.length - 1; i >= 0; i--) { const r = S.treemapRects[i]; if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) return r.node; } return null; }
     const w = screenToWorld(sx, sy), vis = visibleNodes();
     for (let i = vis.length - 1; i >= 0; i--) if (Math.hypot(w.x - vis[i].x, w.y - vis[i].y) <= vis[i].r + 7) return vis[i];
     return null;
   }
 
   canvas.addEventListener('mousedown', e => {
-    const rect = canvas.getBoundingClientRect(), sx = e.clientX - rect.left, sy = e.clientY - rect.top, hit = hitNode(sx, sy);
-    if (S.layout === 'treemap') { if (hit) openFileTab(hit.id, { focusGraphOnly: !e.shiftKey }); return; }
+    const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, hit = hitNode(sx, sy);
+    if (S.layout === 'treemap') { if (hit) openFileTab(hit.id, { focusOnly: !e.shiftKey, inSplit: e.ctrlKey || e.metaKey }); return; }
     if (hit) { S.draggingNode = hit; S._dragMoved = false; }
     else { S.panning = true; S.panStart = { x: sx, y: sy, cx: S.cam.x, cy: S.cam.y }; }
   });
-  canvas.addEventListener('dblclick', e => {
-    const rect = canvas.getBoundingClientRect(), hit = hitNode(e.clientX - rect.left, e.clientY - rect.top);
-    if (hit) openFileTab(hit.id);
-  });
+  canvas.addEventListener('dblclick', e => { const r = canvas.getBoundingClientRect(), hit = hitNode(e.clientX - r.left, e.clientY - r.top); if (hit) openFileTab(hit.id); });
   window.addEventListener('mousemove', e => {
-    const rect = canvas.getBoundingClientRect(), sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     if (S.draggingNode) { const w = screenToWorld(sx, sy); S.draggingNode.x = S.draggingNode.tx = w.x; S.draggingNode.y = S.draggingNode.ty = w.y; S._dragMoved = true; drawGraph(); return; }
     if (S.panning) { S.cam.x = S.panStart.cx + (sx - S.panStart.x); S.cam.y = S.panStart.cy + (sy - S.panStart.y); drawGraph(); return; }
-    if (e.target === canvas) {
-      const hit = hitNode(sx, sy), prev = S.hoveredId; S.hoveredId = hit ? hit.id : null;
-      canvas.style.cursor = hit ? 'pointer' : (S.layout === 'treemap' ? 'default' : 'grab');
-      if (prev !== S.hoveredId) drawGraph();
-    }
+    if (e.target === canvas) { const hit = hitNode(sx, sy), prev = S.hoveredId; S.hoveredId = hit ? hit.id : null; canvas.style.cursor = hit ? 'pointer' : (S.layout === 'treemap' ? 'default' : 'grab'); if (prev !== S.hoveredId) drawGraph(); }
   });
-  window.addEventListener('mouseup', () => {
-    if (S.draggingNode && !S._dragMoved) openFileTab(S.draggingNode.id, { focusGraphOnly: true });
-    S.draggingNode = null; S.panning = false;
-  });
+  window.addEventListener('mouseup', () => { if (S.draggingNode && !S._dragMoved) openFileTab(S.draggingNode.id, { focusOnly: true }); S.draggingNode = null; S.panning = false; });
   canvas.addEventListener('wheel', e => {
-    if (S.layout === 'treemap') return;
-    e.preventDefault();
-    const rect = canvas.getBoundingClientRect(), sx = e.clientX - rect.left, sy = e.clientY - rect.top, before = screenToWorld(sx, sy);
+    if (S.layout === 'treemap') return; e.preventDefault();
+    const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, b = screenToWorld(sx, sy);
     S.cam.zoom = Math.max(0.22, Math.min(2.6, S.cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
-    S.cam.x = sx - before.x * S.cam.zoom; S.cam.y = sy - before.y * S.cam.zoom;
-    $('zoomLabel').textContent = Math.round(S.cam.zoom * 100) + '%'; drawGraph();
+    S.cam.x = sx - b.x * S.cam.zoom; S.cam.y = sy - b.y * S.cam.zoom; $('zoomLabel').textContent = Math.round(S.cam.zoom * 100) + '%'; drawGraph();
   }, { passive: false });
 
-  // Physics gear controls + Time-Lapse
-  $('btnPhysicsGear').addEventListener('click', () => $('physicsPanel').classList.toggle('open'));
-  $('btnClosePhysics').addEventListener('click', () => $('physicsPanel').classList.remove('open'));
+  document.querySelectorAll('[data-layout]').forEach(b => b.addEventListener('click', () => setLayout(b.dataset.layout)));
+  $('btnGraphGear').addEventListener('click', () => $('graphSettings').classList.toggle('open'));
+  $('btnCloseGear').addEventListener('click', () => $('graphSettings').classList.remove('open'));
+  $('selOverlay').addEventListener('change', e => { S.overlay = e.target.value; drawGraph(); });
+  $('toggleTests').addEventListener('change', e => { S.showTests = e.target.checked; renderLeftDock(); computeTargetPositions(); fitView(); });
+  $('toggleArrows').addEventListener('change', e => { S.showArrows = e.target.checked; drawGraph(); });
+  $('slFade').addEventListener('input', e => { S.textFade = Number(e.target.value); $('valFade').textContent = e.target.value; drawGraph(); });
   $('slRepel').addEventListener('input', e => { S.repelForce = Number(e.target.value); $('valRepel').textContent = e.target.value; S.simTicks = 45; });
   $('slLink').addEventListener('input', e => { S.linkDist = Number(e.target.value); $('valLink').textContent = e.target.value; S.simTicks = 45; });
-  $('slFade').addEventListener('input', e => { S.textFade = Number(e.target.value); $('valFade').textContent = e.target.value; drawGraph(); });
-  $('toggleTests').addEventListener('change', e => { S.showTests = e.target.checked; renderLeftPane(); computeTargetPositions(); fitView(); });
-  $('toggleArrows').addEventListener('change', e => { S.showArrows = e.target.checked; drawGraph(); });
   $('btnTimeLapse').addEventListener('click', () => {
-    const maxL = Math.max(...S.nodes.map(n => n.layer || 0), 1);
-    let cur = maxL;
-    S.timeLapseLayer = cur; drawGraph();
-    toast('Playing architecture layer time-lapse...');
-    const iv = setInterval(() => {
-      cur--;
-      if (cur < 0) { S.timeLapseLayer = null; clearInterval(iv); drawGraph(); toast('Time-lapse complete'); return; }
-      S.timeLapseLayer = cur; drawGraph();
-    }, 360);
+    let cur = Math.max(...S.nodes.map(n => n.layer || 0), 1); S.timeLapseLayer = cur; drawGraph();
+    const iv = setInterval(() => { cur--; if (cur < 0) { S.timeLapseLayer = null; clearInterval(iv); drawGraph(); return; } S.timeLapseLayer = cur; drawGraph(); }, 340);
   });
-
-  document.querySelectorAll('[data-layout]').forEach(b => b.addEventListener('click', () => setLayout(b.dataset.layout)));
-  document.querySelectorAll('[data-overlay]').forEach(b => b.addEventListener('click', () => setOverlay(b.dataset.overlay)));
   $('btnZoomIn').addEventListener('click', () => { S.cam.zoom = Math.min(2.6, S.cam.zoom * 1.18); $('zoomLabel').textContent = Math.round(S.cam.zoom*100)+'%'; drawGraph(); });
   $('btnZoomOut').addEventListener('click', () => { S.cam.zoom = Math.max(0.22, S.cam.zoom * 0.84); $('zoomLabel').textContent = Math.round(S.cam.zoom*100)+'%'; drawGraph(); });
   $('btnFit').addEventListener('click', fitView);
-  $('btnClearTrace').addEventListener('click', () => { S.traceIsolation = null; $('traceBanner').classList.remove('show'); drawGraph(); });
-  $('btnExportPng').addEventListener('click', () => { const a = document.createElement('a'); a.download = `${S.overview.workspace_name}-${S.layout}.png`; a.href = canvas.toDataURL('image/png'); a.click(); toast('PNG exported'); });
+  $('btnClearTrace').addEventListener('click', () => { S.traceIsolation = null; $('traceStrip').classList.remove('show'); drawGraph(); });
+  $('btnExportPng').addEventListener('click', () => { const a = document.createElement('a'); a.download = `${S.overview.workspace_name}-${S.layout}.png`; a.href = canvas.toDataURL('image/png'); a.click(); });
   $('btnCopyMermaid').addEventListener('click', async () => { const h = S.health || await api('/api/health'); S.health = h; await navigator.clipboard.writeText(h.architecture.mermaid); toast('Mermaid copied'); });
 
   // -----------------------------------------------------------------------
-  // WIKI, ASK, TRACE, HEALTH, PACK, MCP VIEWS
+  // WIKI, ASK, TRACE, HEALTH, PACK, MCP (Clean Minimal Editorial)
   // -----------------------------------------------------------------------
   async function loadWiki() {
     if (!S.wiki) S.wiki = await api('/api/wiki');
     const w = S.wiki, ov = w.overview;
     $('wikiBody').innerHTML = `
-      <div class="page-head">
-        <div><h1 class="page-title">${esc(w.workspace_name)} — Living DeepWiki</h1><div class="page-sub">Zero-LLM, always-fresh documentation generated from your code vault</div></div>
-        <div style="display:flex;gap:8px"><button class="btn" id="btnWCopy">Copy Mermaid</button><button class="btn btn-primary" id="btnWDl">Export .md</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:18px;flex-wrap:wrap">
+        <div><h1 class="pf-h1">${esc(w.workspace_name)} — Living Wiki</h1><p class="pf-sub" style="margin:0">${ov.files} files · ${ov.clusters} clusters · ${ov.layers} architectural tiers · Health ${esc(ov.health_grade)} (${ov.health_score})</p></div>
+        <div style="display:flex;gap:6px"><button class="flat-btn sm" id="btnWMer">Copy Mermaid</button><button class="flat-btn sm primary" id="btnWDl">Export .md</button></div>
       </div>
-      <div class="grid-4">
-        <div class="card"><div style="font-size:11px;color:var(--text-dim)">Vault Files</div><div style="font-size:22px;font-weight:800">${ov.files}</div></div>
-        <div class="card"><div style="font-size:11px;color:var(--text-dim)">Clusters</div><div style="font-size:22px;font-weight:800">${ov.clusters}</div></div>
-        <div class="card"><div style="font-size:11px;color:var(--text-dim)">Arch Tiers</div><div style="font-size:22px;font-weight:800">${ov.layers}</div></div>
-        <div class="card"><div style="font-size:11px;color:var(--text-dim)">Health</div><div style="font-size:22px;font-weight:800;color:var(--emerald)">${esc(ov.health_grade)} · ${ov.health_score}</div></div>
+      <div class="doc-sec-title" style="margin-top:0"><span>Start reading here</span><span>${(w.reading_path || []).length} steps</span></div>
+      <div class="quiet-list">
+        ${(w.reading_path || []).map(st => `<div class="quiet-row" style="padding:8px" data-open-file="${esc(st.path)}" data-preview="${esc(st.path)}">
+          <div><strong style="color:var(--text-normal)">${st.step}. ${esc(st.path)}</strong> <span class="quiet-tag">· ${esc(st.role)} · ${st.dependents} backlinks</span><div style="font-family:var(--font-ui);font-size:12px;color:var(--text-muted);margin-top:2px">${esc(st.summary)}</div></div>
+        </div>`).join('')}
       </div>
-      <div class="card">
-        <div class="card-title"><span>Start Reading Here — Guided Vault Path</span></div>
-        <div style="display:flex;flex-direction:column;gap:8px">
-          ${(w.reading_path || []).map(st => `<div class="step-card" data-open-file="${esc(st.path)}" data-preview="${esc(st.path)}">
-            <div class="step-num">${st.step}</div>
-            <div><strong style="font-family:var(--font-mono)">${esc(st.path)}</strong> <span class="pill pill-accent">${esc(st.role)}</span> <span class="pill">${st.dependents} backlinks</span>
-              <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${esc(st.summary)}</div></div>
-            <button class="btn btn-sm">Open Tab</button>
-          </div>`).join('')}
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-title"><span>Top Public API Cheat Sheet</span></div>
-        <table class="table"><thead><tr><th>Symbol</th><th>Kind</th><th>File</th><th>Callers</th></tr></thead><tbody>
-          ${(w.top_api || []).slice(0, 12).map(s => `<tr class="click-row" data-open-file="${esc(s.path)}" data-preview="${esc(s.path)}"><td style="font-family:var(--font-mono);font-weight:600">${esc(s.name)}</td><td><span class="pill">${esc(s.kind)}</span></td><td style="font-family:var(--font-mono);color:var(--text-muted)">${esc(s.path)}:${s.lineno}</td><td><span class="pill pill-warn">${s.callers}</span></td></tr>`).join('')}
-        </tbody></table>
-      </div>
+      <div class="doc-sec-title"><span>Top public API</span><span>${(w.top_api || []).length}</span></div>
+      <table class="pf-table"><thead><tr><th>Symbol</th><th>Kind</th><th>Location</th><th>Callers</th></tr></thead><tbody>
+        ${(w.top_api || []).slice(0, 14).map(s => `<tr class="click" data-open-file="${esc(s.path)}" data-preview="${esc(s.path)}"><td style="font-family:var(--font-mono);font-weight:600">${esc(s.name)}</td><td style="color:var(--text-muted)">${esc(s.kind)}</td><td style="font-family:var(--font-mono);color:var(--text-muted)">${esc(s.path)}:${s.lineno}</td><td>${s.callers}</td></tr>`).join('')}
+      </tbody></table>
     `;
-    $('btnWCopy').addEventListener('click', async () => { await navigator.clipboard.writeText(w.mermaid); toast('Mermaid copied'); });
+    $('btnWMer').addEventListener('click', async () => { await navigator.clipboard.writeText(w.mermaid); toast('Mermaid copied'); });
     $('btnWDl').addEventListener('click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([w.markdown], { type: 'text/markdown' })); a.download = `${w.workspace_name}-wiki.md`; a.click(); });
     $('wikiBody').querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', () => openFileTab(el.dataset.openFile)));
     bindHoverPreview($('wikiBody'));
@@ -1872,40 +1644,30 @@ pre.code {
 
   async function runSearch() {
     const q = $('searchInput').value.trim(); if (!q) return;
-    $('searchMeta').textContent = 'Searching...';
-    const data = await api('/api/ask?q=' + encodeURIComponent(q));
-    $('searchMeta').textContent = `${data.results.length} hits · ${data.latency_ms} ms`;
-    $('askSummaryBox').innerHTML = data.summary_bullets.length ? `<div class="lore-card">
-      <div class="card-title" style="margin:0"><span>Grounded Vault Answer (Zero-LLM)</span><span class="pill pill-accent">${data.latency_ms} ms</span></div>
-      <ul style="margin:0 0 6px 16px;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12.5px">${data.summary_bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>
-      <div class="chip-list">${data.matched_symbols.map(s => `<span class="chip chip-hop1" data-open-file="${esc(s.path)}" data-preview="${esc(s.path)}">${esc(s.name)} (${s.callers})</span>`).join('')}</div>
+    const d = await api('/api/ask?q=' + encodeURIComponent(q));
+    $('askSummary').innerHTML = d.summary_bullets.length ? `<div class="lore-inline" style="margin-bottom:20px">
+      <div class="lore-hdr"><span>Grounded summary (${d.latency_ms} ms)</span></div>
+      <ul style="margin:0 0 8px 16px;padding:0;font-size:12.5px;display:flex;flex-direction:column;gap:4px">${d.summary_bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>
+      <div>${d.matched_symbols.map(s => `<a class="wikilink" data-open-file="${esc(s.path)}" data-preview="${esc(s.path)}">${esc(s.name)} (${s.callers})</a>`).join('')}</div>
     </div>` : '';
-    $('searchResults').innerHTML = data.results.map((r, i) => `<div class="card">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-        <div><span class="pill pill-accent">#${i + 1}</span> <strong style="font-family:var(--font-mono);cursor:pointer;margin-left:5px" data-open-file="${esc(r.path)}" data-preview="${esc(r.path)}">${esc(r.path)}</strong> <span class="pill">score ${r.score}</span> ${r.savings_pct > 0 ? `<span class="pill pill-good">${r.savings_pct}% saved</span>` : ''}</div>
-        <button class="btn btn-sm" data-open-file="${esc(r.path)}">Open Tab</button>
-      </div>
+    $('searchResults').innerHTML = d.results.map((r, i) => `<div style="margin-bottom:22px">
+      <div class="doc-sec-title" style="margin-top:0"><span style="font-family:var(--font-mono);color:var(--text-normal);cursor:pointer" data-open-file="${esc(r.path)}" data-preview="${esc(r.path)}">${i + 1}. ${esc(r.path)}</span><span class="quiet-tag">score ${r.score}${r.savings_pct > 0 ? ' · ' + r.savings_pct + '% saved' : ''}</span></div>
       ${r.chunk ? `<pre class="code">${highlightCode(r.chunk)}</pre>` : ''}
     </div>`).join('');
-    ['askSummaryBox', 'searchResults'].forEach(id => {
-      $(id).querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', () => openFileTab(el.dataset.openFile)));
-      bindHoverPreview($(id));
-    });
+    ['askSummary', 'searchResults'].forEach(id => { $(id).querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', () => openFileTab(el.dataset.openFile))); bindHoverPreview($(id)); });
   }
   $('btnRunSearch').addEventListener('click', runSearch);
   $('searchInput').addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
 
   async function runTrace() {
     const src = $('traceSrc').value.trim(), dst = $('traceDst').value.trim(), depth = $('traceDepth').value;
-    if (!src) { toast('Enter a source file or symbol'); return; }
-    const data = await api(`/api/trace?source=${encodeURIComponent(src)}&target=${encodeURIComponent(dst)}&depth=${depth}`);
-    S.lastTrace = data; $('btnTraceIsolate').disabled = !data.subgraph_nodes.length; $('btnTraceMermaid').disabled = !data.mermaid;
-    if (!data.found) { $('traceOutput').innerHTML = `<div class="card" style="color:var(--amber)">No path found.</div>`; return; }
-    if (data.mode === 'path') {
-      $('traceOutput').innerHTML = data.steps.map((steps, idx) => `<div class="card" style="margin-bottom:12px"><div class="card-title"><span>Path #${idx + 1} (${steps.length} hops)</span></div><div class="flow-chain">${data.paths[idx].map((p, pi) => `<div class="flow-node ${pi === 0 ? 'src' : pi === data.paths[idx].length - 1 ? 'dst' : ''}" data-open-file="${esc(p)}" data-preview="${esc(p)}">${esc(p)}</div>${pi < steps.length ? `<div class="flow-arrow"><span>${esc(steps[pi].kind)}</span><span>──&gt;</span></div>` : ''}`).join('')}</div></div>`).join('');
-    } else {
-      $('traceOutput').innerHTML = `<div class="card"><div class="card-title"><span>Downstream Tree (${data.subgraph_nodes.length} files)</span></div>${Object.entries(data.levels || {}).map(([lvl, arr]) => `<div style="margin-bottom:9px"><div style="font-size:10.5px;color:var(--text-dim);margin-bottom:4px">HOP ${lvl}</div><div class="chip-list">${arr.map(p => `<span class="chip" data-open-file="${esc(p)}" data-preview="${esc(p)}">${esc(p)}</span>`).join('')}</div></div>`).join('')}</div>`;
-    }
+    if (!src) return;
+    const d = await api(`/api/trace?source=${encodeURIComponent(src)}&target=${encodeURIComponent(dst)}&depth=${depth}`);
+    S.lastTrace = d; $('btnTraceIsolate').disabled = !d.subgraph_nodes.length; $('btnTraceMermaid').disabled = !d.mermaid;
+    if (!d.found) { $('traceOutput').innerHTML = `<div style="color:var(--warn)">No path found.</div>`; return; }
+    $('traceOutput').innerHTML = d.mode === 'path'
+      ? d.paths.map((path, i) => `<div class="doc-sec-title" style="margin-top:12px"><span>Path ${i + 1} (${path.length - 1} hops)</span></div><div style="font-family:var(--font-mono);font-size:12.5px;line-height:2">${path.map(p => `<a class="wikilink" data-open-file="${esc(p)}" data-preview="${esc(p)}">${esc(p)}</a>`).join(' → ')}</div>`).join('')
+      : Object.entries(d.levels || {}).map(([lvl, arr]) => `<div class="doc-sec-title"><span>Hop ${lvl}</span><span>${arr.length}</span></div><div class="quiet-list">${arr.map(p => `<div class="quiet-row" data-open-file="${esc(p)}" data-preview="${esc(p)}"><span>${esc(p)}</span></div>`).join('')}</div>`).join('');
     $('traceOutput').querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', () => openFileTab(el.dataset.openFile)));
     bindHoverPreview($('traceOutput'));
   }
@@ -1913,56 +1675,42 @@ pre.code {
   $('btnTraceIsolate').addEventListener('click', () => {
     if (!S.lastTrace) return;
     S.traceIsolation = { nodes: new Set(S.lastTrace.subgraph_nodes || []), edges: new Set((S.lastTrace.subgraph_edges || []).map(e => e.source + '->' + e.target)) };
-    $('traceBannerText').textContent = `Isolated flow (${S.traceIsolation.nodes.size} files)`; $('traceBanner').classList.add('show');
+    $('traceStripTxt').textContent = `Isolated flow (${S.traceIsolation.nodes.size} files)`; $('traceStrip').classList.add('show');
     openViewTab('graph'); if (S.layout === 'treemap') setLayout('constellation'); else drawGraph();
   });
-  $('btnTraceMermaid').addEventListener('click', async () => { if (S.lastTrace) { await navigator.clipboard.writeText(S.lastTrace.mermaid); toast('Trace Mermaid copied'); } });
+  $('btnTraceMermaid').addEventListener('click', async () => { if (S.lastTrace) { await navigator.clipboard.writeText(S.lastTrace.mermaid); toast('Mermaid copied'); } });
 
   async function loadHealth(refresh = false) {
-    const h = await api('/api/health' + (refresh ? '?refresh=1' : '')); S.health = h;
-    const s = h.summary, score = h.score || 0, col = score >= 88 ? '#34d399' : score >= 70 ? '#fbbf24' : '#fb7185';
+    const h = await api('/api/health' + (refresh ? '?refresh=1' : '')); S.health = h; const s = h.summary;
     $('healthBody').innerHTML = `
-      <div class="page-head">
-        <div><h1 class="page-title">Architecture Health &amp; Behavioral Risk</h1><div class="page-sub">Tarjan cycles, Churn &times; Coupling hotspots, CodeScene temporal coupling, bus-factor silos &amp; secret guard</div></div>
-        <div style="display:flex;gap:8px"><button class="btn" id="btnHMap">Open Hotspot Treemap</button><button class="btn btn-primary" id="btnHRef">Re-Audit</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:18px;flex-wrap:wrap">
+        <div><h1 class="pf-h1">Architecture Health — ${h.score}/100 (${esc(h.grade)})</h1><p class="pf-sub" style="margin:0">${s.layers} tiers · ${s.cycles} cycles · ${s.hidden_couplings || 0} hidden temporal couplings · ${s.orphans} orphans · ${s.secrets} secrets</p></div>
+        <div style="display:flex;gap:6px"><button class="flat-btn sm" id="btnHMap">Open Treemap</button><button class="flat-btn sm primary" id="btnHRef">Re-Audit</button></div>
       </div>
-      <div class="card health-hero">
-        <div class="gauge-box">
-          <svg width="156" height="156" viewBox="0 0 164 164"><circle cx="82" cy="82" r="68" fill="none" stroke="rgba(152,158,176,0.14)" stroke-width="12"/>
-            <circle cx="82" cy="82" r="68" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round" stroke-dasharray="427.26" stroke-dashoffset="${427.26 * (1 - score / 100)}" transform="rotate(-90 82 82)"/></svg>
-          <div class="gauge-center"><div class="gauge-score">${score}</div><div style="font-size:12px;font-weight:700;color:var(--text-muted)">Grade ${esc(h.grade)}</div></div>
+      <div class="doc-sec-title" style="margin-top:0"><span>Hotspot risk matrix (Churn × Coupling)</span></div>
+      <table class="pf-table"><thead><tr><th>File</th><th>Risk</th><th>Commits</th><th>Backlinks</th><th>Imports</th><th>Symbols</th></tr></thead><tbody>
+        ${(h.hotspots || []).slice(0, 12).map(r => { const c = heatColor(r.score); return `<tr class="click" data-open-file="${esc(r.path)}" data-preview="${esc(r.path)}"><td style="font-family:var(--font-mono)">${esc(r.path)}</td><td><span class="meter"><span style="width:${r.score}%;background:${c}"></span></span> <span style="margin-left:6px;color:${c}">${r.score}</span></td><td>${r.commits}</td><td>${r.in_degree}</td><td>${r.out_degree}</td><td>${r.symbols}</td></tr>`; }).join('')}
+      </tbody></table>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:14px">
+        <div><div class="doc-sec-title"><span>Hidden temporal coupling</span><span>${(h.temporal_coupling || []).length}</span></div>
+          ${(h.temporal_coupling || []).length ? (h.temporal_coupling || []).slice(0, 8).map(c => `<div class="quiet-row" data-open-file="${esc(c.file_a)}"><span>${esc(c.file_a)} ↔ ${esc(c.file_b)}</span><span class="quiet-tag">${c.coupling_pct}%</span></div>`).join('') : '<div style="font-size:12px;color:var(--text-faint)">Requires Git commit history.</div>'}
         </div>
-        <div class="grid-4">
-          <div class="card" style="background:var(--bg);padding:10px"><div style="font-size:11px;color:var(--text-dim)">Tiers</div><div style="font-size:20px;font-weight:800">${s.layers}</div></div>
-          <div class="card" style="background:var(--bg);padding:10px"><div style="font-size:11px;color:var(--text-dim)">Cycles</div><div style="font-size:20px;font-weight:800;color:${s.cycles ? 'var(--rose)' : 'var(--emerald)'}">${s.cycles}</div></div>
-          <div class="card" style="background:var(--bg);padding:10px"><div style="font-size:11px;color:var(--text-dim)">Hidden Couplings</div><div style="font-size:20px;font-weight:800;color:var(--accent-hi)">${s.hidden_couplings || 0}</div></div>
-          <div class="card" style="background:var(--bg);padding:10px"><div style="font-size:11px;color:var(--text-dim)">Secrets</div><div style="font-size:20px;font-weight:800;color:${s.secrets ? 'var(--rose)' : 'var(--emerald)'}">${s.secrets}</div></div>
+        <div><div class="doc-sec-title"><span>Circular dependencies &amp; secrets</span><span>${h.cycles.length + h.secrets.length}</span></div>
+          ${h.cycles.map(c => `<div style="font-family:var(--font-mono);font-size:11.5px;color:var(--err);padding:3px 0">${esc(c.join(' → '))}</div>`).join('')}
+          ${h.secrets.map(x => `<div style="font-family:var(--font-mono);font-size:11.5px;color:var(--err);padding:3px 0">${esc(x.path)}:${x.line} [${esc(x.kind)}]</div>`).join('')}
+          ${(!h.cycles.length && !h.secrets.length) ? '<div style="font-size:12px;color:var(--ok)">Zero circular dependencies or leaked secrets.</div>' : ''}
         </div>
-      </div>
-      <div class="card"><div class="card-title"><span>Churn &times; Coupling Hotspot Matrix</span></div>
-        <table class="table"><thead><tr><th>Module</th><th>Risk Score</th><th>Commits</th><th>Backlinks</th><th>Imports</th><th>Symbols</th></tr></thead><tbody>
-          ${(h.hotspots || []).slice(0, 12).map(r => { const c = heatColor(r.score); return `<tr class="click-row" data-open-file="${esc(r.path)}" data-preview="${esc(r.path)}"><td style="font-family:var(--font-mono);font-weight:600">${esc(r.path)}</td><td><span class="bar-track"><span class="bar-fill" style="width:${r.score}%;background:${c}"></span></span> <b style="margin-left:6px;color:${c}">${r.score}</b></td><td>${r.commits}</td><td>${r.in_degree}</td><td>${r.out_degree}</td><td>${r.symbols}</td></tr>`; }).join('')}
-        </tbody></table>
-      </div>
-      <div class="grid-3">
-        <div class="card"><div class="card-title"><span>Circular Deps</span><span class="pill">${h.cycles.length}</span></div>${h.cycles.length ? h.cycles.map(c => `<div class="chip chip-cycle">${esc(c.join(' -> '))}</div>`).join('') : '<span style="color:var(--emerald);font-size:12px">Zero circular dependencies.</span>'}</div>
-        <div class="card"><div class="card-title"><span>Orphan Modules</span><span class="pill">${h.orphans.length}</span></div><div class="chip-list">${h.orphans.length ? h.orphans.map(o => `<span class="chip" data-open-file="${esc(o)}">${esc(o)}</span>`).join('') : '<span style="color:var(--emerald);font-size:12px">No orphan modules.</span>'}</div></div>
-        <div class="card"><div class="card-title"><span>Secret Leak Guard</span><span class="pill">${h.secrets.length}</span></div>${h.secrets.length ? h.secrets.map(sec => `<div class="chip chip-cycle">${esc(sec.path)}:${sec.line} [${esc(sec.kind)}]</div>`).join('') : '<span style="color:var(--emerald);font-size:12px">Zero hardcoded credentials.</span>'}</div>
       </div>
     `;
     $('btnHRef').addEventListener('click', () => loadHealth(true));
-    $('btnHMap').addEventListener('click', () => { openViewTab('graph'); setOverlay('hotspots'); setLayout('treemap'); });
+    $('btnHMap').addEventListener('click', () => { openViewTab('graph'); $('selOverlay').value = 'hotspots'; S.overlay = 'hotspots'; setLayout('treemap'); });
     $('healthBody').querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', () => openFileTab(el.dataset.openFile)));
     bindHoverPreview($('healthBody'));
   }
 
   function renderPackPicker() {
-    $('packPickCount').textContent = S.packChecked.size ? `${S.packChecked.size} picked` : 'auto';
-    $('packFilePicker').innerHTML = S.nodes.slice().sort((a, b) => (a.is_test - b.is_test) || (b.pagerank - a.pagerank)).map(n => `<label class="pack-file-row"><input type="checkbox" data-pf="${esc(n.id)}" ${S.packChecked.has(n.id) ? 'checked' : ''} /><i class="dot" style="background:${LANG_COLORS[n.language] || '#9d74ff'}"></i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n.id)}</span></label>`).join('');
-    $('packFilePicker').querySelectorAll('[data-pf]').forEach(cb => cb.addEventListener('change', () => {
-      if (cb.checked) S.packChecked.add(cb.dataset.pf); else S.packChecked.delete(cb.dataset.pf);
-      $('packPickCount').textContent = S.packChecked.size ? `${S.packChecked.size} picked` : 'auto';
-    }));
+    $('packFilePicker').innerHTML = S.nodes.slice().sort((a, b) => (a.is_test - b.is_test) || (b.pagerank - a.pagerank)).map(n => `<label style="display:flex;align-items:center;gap:6px;padding:3px 4px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);cursor:pointer"><input type="checkbox" data-pf="${esc(n.id)}" ${S.packChecked.has(n.id) ? 'checked' : ''} /><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n.id)}</span></label>`).join('');
+    $('packFilePicker').querySelectorAll('[data-pf]').forEach(cb => cb.addEventListener('change', () => { if (cb.checked) S.packChecked.add(cb.dataset.pf); else S.packChecked.delete(cb.dataset.pf); }));
   }
   document.querySelectorAll('[data-recipe]').forEach(b => b.addEventListener('click', () => {
     const r = b.dataset.recipe; S.packChecked.clear();
@@ -1975,25 +1723,24 @@ pre.code {
     const fp = S.packChecked.size ? `&files=${encodeURIComponent([...S.packChecked].join(','))}` : '';
     const d = await api(`/api/pack?q=${encodeURIComponent(q)}&budget=${budget}&top=${top}&format=${fmt}&redact=${redact}${fp}`);
     S.lastPack = d; $('packOutput').textContent = d.content;
-    $('packShieldPill').textContent = d.secrets_redacted > 0 ? `${d.secrets_redacted} redacted` : (redact === '1' ? 'Secret Shield Clean' : 'Redaction OFF');
-    $('packMetrics').innerHTML = `<span class="pill">${d.files_included.length}/${d.total_workspace_files} files</span><span class="pill pill-accent">~${d.estimated_tokens.toLocaleString()} tok</span><span class="pill pill-good">${d.compression_ratio}x smaller</span>`;
+    $('packShieldTxt').textContent = d.secrets_redacted > 0 ? `${d.secrets_redacted} redacted` : (redact === '1' ? 'Secret Shield Clean' : 'Redaction OFF');
+    $('packMetrics').textContent = `${d.files_included.length}/${d.total_workspace_files} files · ~${d.estimated_tokens.toLocaleString()} tok · ${d.compression_ratio}x smaller`;
   }
   $('btnRunPack').addEventListener('click', runPack);
-  $('btnCopyPack').addEventListener('click', async () => { if (!S.lastPack) await runPack(); await navigator.clipboard.writeText(S.lastPack.content); toast('Copied context pack'); });
+  $('btnCopyPack').addEventListener('click', async () => { if (!S.lastPack) await runPack(); await navigator.clipboard.writeText(S.lastPack.content); toast('Copied'); });
   $('btnDownloadPack').addEventListener('click', async () => { if (!S.lastPack) await runPack(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([S.lastPack.content], { type: 'text/plain' })); a.download = `codelore-pack.${S.lastPack.format}`; a.click(); });
 
   function fillMcpPreset(name) {
     const f = (S.nodes.find(n => !n.is_test) || S.nodes[0] || { id: 'main.py' }).id;
-    const presets = { codelore_map: { budget_chars: 4000 }, codelore_search: { query: f.split('/').pop().replace(/\.[^.]+$/, ''), top_k: 5 }, codelore_symbol: { name: 'main' }, codelore_callers: { symbol: 'main' }, codelore_read_chunks: { path: f, budget_chars: 3000 }, codelore_deps: { path: f }, codelore_impact: { target: f, max_depth: 3 }, codelore_diff_context: {}, codelore_health: { include_secrets: true }, codelore_trace: { source: f, max_depth: 4 }, codelore_wiki: { format: 'markdown' }, codelore_coupling: { max_commits: 200 }, codelore_pack: { query: '', budget_tokens: 4000, format: 'xml' }, codelore_patch: { path: f, search: '', replace: '', dry_run: true } };
-    $('mcpToolArgs').value = JSON.stringify(presets[name] || {});
+    const p = { codelore_map: { budget_chars: 4000 }, codelore_search: { query: f.split('/').pop().replace(/\.[^.]+$/, ''), top_k: 5 }, codelore_symbol: { name: 'main' }, codelore_callers: { symbol: 'main' }, codelore_read_chunks: { path: f, budget_chars: 3000 }, codelore_deps: { path: f }, codelore_impact: { target: f, max_depth: 3 }, codelore_diff_context: {}, codelore_health: { include_secrets: true }, codelore_trace: { source: f, max_depth: 4 }, codelore_wiki: { format: 'markdown' }, codelore_coupling: { max_commits: 200 }, codelore_pack: { query: '', budget_tokens: 4000, format: 'xml' }, codelore_patch: { path: f, search: '', replace: '', dry_run: true } };
+    $('mcpToolArgs').value = JSON.stringify(p[name] || {});
     const spec = (S.overview && S.overview.mcp_tools || []).find(t => t.name === name);
     $('mcpToolDesc').textContent = spec ? spec.description : '';
   }
   $('mcpToolSelect').addEventListener('change', e => fillMcpPreset(e.target.value));
   async function loadMcpSetup(write = false) {
-    const client = $('mcpClient').value, use_python = $('mcpUsePython').checked;
-    const d = await api('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client, use_python, write }) });
-    $('mcpConfigOut').textContent = client === 'codex' ? d.toml : d.json;
+    const d = await api('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: $('mcpClient').value, use_python: $('mcpUsePython').checked, write }) });
+    $('mcpConfigOut').textContent = $('mcpClient').value === 'codex' ? d.toml : d.json;
     if (write && d.written_path) toast('Wrote ' + d.written_path);
   }
   $('mcpClient').addEventListener('change', () => loadMcpSetup(false));
@@ -2002,64 +1749,77 @@ pre.code {
   $('btnWriteMcp').addEventListener('click', () => loadMcpSetup(true));
   async function loadDiff() {
     const d = await api('/api/diff'), el = $('diffPanel');
-    if (d.error) { el.innerHTML = `<div style="color:var(--text-muted)">${esc(d.error)}</div>`; return; }
-    const ch = d.changed_files || [], tests = d.recommended_tests || [], cmd = tests.length ? `pytest ${tests.join(' ')}` : '';
-    el.innerHTML = `<div style="display:flex;gap:7px"><span class="pill">${ch.length} changed</span><span class="pill pill-warn">${(d.all_direct_dependents || []).length} dependents</span><span class="pill pill-good">${tests.length} tests</span></div>${ch.length ? `<div class="chip-list">${ch.map(f => `<span class="chip" data-open-file="${esc(f)}">${esc(f)}</span>`).join('')}</div>` : '<div style="color:var(--emerald);font-size:12px">Working tree clean.</div>'}${cmd ? `<pre class="code" style="padding:7px 10px">${esc(cmd)}</pre>` : ''}`;
+    if (d.error) { el.innerHTML = `<div style="color:var(--text-faint);font-size:12px">${esc(d.error)}</div>`; return; }
+    const ch = d.changed_files || [], ts = d.recommended_tests || [];
+    el.innerHTML = `<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">${ch.length} changed · ${(d.all_direct_dependents || []).length} dependents · ${ts.length} impacted tests</div>` +
+      (ch.map(f => `<div class="quiet-row" data-open-file="${esc(f)}"><span>${esc(f)}</span></div>`).join('') || '<div style="font-size:12px;color:var(--ok)">Working tree clean.</div>') +
+      (ts.length ? `<pre class="code" style="margin-top:8px;padding:8px 10px">pytest ${esc(ts.join(' '))}</pre>` : '');
     el.querySelectorAll('[data-open-file]').forEach(c => c.addEventListener('click', () => openFileTab(c.dataset.openFile)));
   }
   $('btnRefreshDiff').addEventListener('click', loadDiff);
   $('btnCallMcp').addEventListener('click', async () => {
-    const name = $('mcpToolSelect').value; let args = {};
-    try { args = JSON.parse($('mcpToolArgs').value || '{}'); } catch (_) { toast('Invalid JSON'); return; }
-    const res = await api('/api/mcp/call', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, arguments: args }) });
-    $('mcpLatPill').textContent = `${res.latency_ms} ms`; $('mcpCallOut').textContent = res.text;
+    let args = {}; try { args = JSON.parse($('mcpToolArgs').value || '{}'); } catch (_) { toast('Invalid JSON'); return; }
+    const res = await api('/api/mcp/call', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: $('mcpToolSelect').value, arguments: args }) });
+    $('mcpLatTxt').textContent = `${res.latency_ms} ms`; $('mcpCallOut').textContent = res.text;
   });
 
   // -----------------------------------------------------------------------
-  // SIDEBAR TOGGLES, QUICK SWITCHER & SHORTCUTS
+  // SIDEBAR TOGGLES, QUICK SWITCHER (Ctrl+O) & COMMAND PALETTE (Ctrl+P/K)
   // -----------------------------------------------------------------------
-  function toggleLeft() { $('leftPane').classList.toggle('collapsed'); setTimeout(() => { resizeCanvas(); drawGraph(); }, 190); }
-  function toggleRight() { $('rightPane').classList.toggle('collapsed'); setTimeout(() => { resizeCanvas(); drawGraph(); drawLocalGraph(); }, 190); }
+  function toggleLeft() { const c = $('leftDock').classList.toggle('is-collapsed'); $('resizeLeft').classList.toggle('hidden', c); setTimeout(() => { resizeCanvas(); drawGraph(); }, 40); }
+  function toggleRight() { const c = $('rightDock').classList.toggle('is-collapsed'); $('resizeRight').classList.toggle('hidden', c); setTimeout(() => { resizeCanvas(); drawGraph(); drawLocalGraph(); }, 40); }
   $('btnToggleLeft').addEventListener('click', toggleLeft);
   $('btnToggleRight').addEventListener('click', toggleRight);
   $('btnTheme').addEventListener('click', () => { document.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); drawGraph(); drawLocalGraph(); });
-  $('btnGuide').addEventListener('click', () => $('guideModal').classList.add('open'));
-  $('btnCloseGuide').addEventListener('click', () => $('guideModal').classList.remove('open'));
-  $('guideModal').addEventListener('click', e => { if (e.target === $('guideModal')) $('guideModal').classList.remove('open'); });
 
-  function openPalette() { $('paletteModal').classList.add('open'); $('paletteInput').value = ''; renderPalette(''); $('paletteInput').focus(); }
-  function closeModals() { $('paletteModal').classList.remove('open'); $('guideModal').classList.remove('open'); }
-  function renderPalette(q) {
+  function openPrompt(mode) {
+    S.promptMode = mode;
+    $('promptInput').placeholder = mode === 'files' ? 'Quick Switcher: open a file (Ctrl+Enter for split)...' : 'Command Palette: run a command...';
+    $('promptInput').value = ''; $('promptModal').classList.add('open'); renderPrompt(''); $('promptInput').focus();
+  }
+  function closePrompt() { $('promptModal').classList.remove('open'); }
+  function renderPrompt(q) {
     const low = q.trim().toLowerCase();
     const cmds = [
-      { label: 'Global Graph View', kind: 'view', run: () => openViewTab('graph') },
-      { label: 'Living DeepWiki & Start Here', kind: 'view', run: () => openViewTab('wiki') },
-      { label: 'CodeScene Hotspot Treemap', kind: 'layout', run: () => { openViewTab('graph'); setOverlay('hotspots'); setLayout('treemap'); } },
-      { label: 'Layered Architectural Tiers', kind: 'layout', run: () => { openViewTab('graph'); setLayout('layered'); } },
-      { label: 'Ask Codebase & Hybrid Search', kind: 'view', run: () => openViewTab('search') },
-      { label: 'Architecture Health & Coupling', kind: 'view', run: () => openViewTab('health') },
-      { label: 'Smart Context Packer', kind: 'view', run: () => openViewTab('pack') },
-      { label: 'MCP Connect (14 Tools) & Git Diff', kind: 'view', run: () => openViewTab('mcp') }
+      { label: 'Split Right (Dual Pane)', hint: 'Ctrl+\\', run: toggleSplitRight },
+      { label: 'Toggle Left Sidebar', hint: 'B', run: toggleLeft },
+      { label: 'Toggle Right Sidebar', hint: 'I', run: toggleRight },
+      { label: 'Graph: Force Constellation', hint: '1', run: () => { openViewTab('graph'); setLayout('constellation'); } },
+      { label: 'Graph: Architectural Layers', hint: '2', run: () => { openViewTab('graph'); setLayout('layered'); } },
+      { label: 'Graph: Radial Blast', hint: '3', run: () => { openViewTab('graph'); setLayout('radial'); } },
+      { label: 'Graph: CodeScene Treemap', hint: '4', run: () => { openViewTab('graph'); $('selOverlay').value = 'hotspots'; S.overlay = 'hotspots'; setLayout('treemap'); } },
+      { label: 'Open Living DeepWiki', hint: 'View', run: () => openViewTab('wiki') },
+      { label: 'Open Ask & Search', hint: 'View', run: () => openViewTab('search') },
+      { label: 'Open Architecture Health', hint: 'View', run: () => openViewTab('health') },
+      { label: 'Open Context Pack', hint: 'View', run: () => openViewTab('pack') },
+      { label: 'Open MCP & Git Diff', hint: 'View', run: () => openViewTab('mcp') },
+      { label: 'Toggle Dark / Light Theme', hint: 'Theme', run: () => $('btnTheme').click() }
     ];
-    const files = S.nodes.map(n => ({ label: n.id, kind: (S.vault.bookmarks || []).includes(n.id) ? '★ pin' : n.language, run: () => openFileTab(n.id) }));
-    S.paletteItems = [...cmds, ...files].filter(it => !low || it.label.toLowerCase().includes(low)).slice(0, 14);
-    S.paletteIdx = 0;
-    $('paletteList').innerHTML = S.paletteItems.map((it, i) => `<div class="palette-item ${i === 0 ? 'active' : ''}" data-pi="${i}"><span style="font-family:${it.kind === 'view' || it.kind === 'layout' ? 'inherit' : 'var(--font-mono)'}">${esc(it.label)}</span><span class="pill">${esc(it.kind)}</span></div>`).join('');
-    $('paletteList').querySelectorAll('.palette-item').forEach(el => el.addEventListener('click', () => { S.paletteItems[Number(el.dataset.pi)].run(); closeModals(); }));
+    const files = S.nodes.map(n => ({ label: n.id, hint: (S.vault.bookmarks || []).includes(n.id) ? '★' : n.language, run: split => openFileTab(n.id, { inSplit: split }) }));
+    const pool = S.promptMode === 'files' ? files : [...cmds, ...files];
+    S.promptItems = pool.filter(it => !low || it.label.toLowerCase().includes(low)).slice(0, 14);
+    S.promptIdx = 0;
+    $('promptList').innerHTML = S.promptItems.map((it, i) => `<div class="prompt-item ${i === 0 ? 'is-selected' : ''}" data-pi="${i}"><span style="font-family:${S.promptMode === 'files' ? 'var(--font-mono)' : 'inherit'}">${esc(it.label)}</span><span class="quiet-tag">${esc(it.hint)}</span></div>`).join('');
+    $('promptList').querySelectorAll('.prompt-item').forEach(el => el.addEventListener('click', e => { S.promptItems[Number(el.dataset.pi)].run(e.ctrlKey || e.metaKey); closePrompt(); }));
   }
-  $('btnQuickSwitch').addEventListener('click', openPalette);
-  $('paletteModal').addEventListener('click', e => { if (e.target === $('paletteModal')) closeModals(); });
-  $('paletteInput').addEventListener('input', e => renderPalette(e.target.value));
-  $('paletteInput').addEventListener('keydown', e => {
-    if (e.key === 'Escape') closeModals();
-    if (e.key === 'ArrowDown') { e.preventDefault(); S.paletteIdx = (S.paletteIdx + 1) % Math.max(1, S.paletteItems.length); }
-    if (e.key === 'ArrowUp') { e.preventDefault(); S.paletteIdx = (S.paletteIdx - 1 + S.paletteItems.length) % Math.max(1, S.paletteItems.length); }
-    if (e.key === 'Enter' && S.paletteItems[S.paletteIdx]) { S.paletteItems[S.paletteIdx].run(); closeModals(); return; }
-    $('paletteList').querySelectorAll('.palette-item').forEach((el, i) => el.classList.toggle('active', i === S.paletteIdx));
+  $('btnQuickOpen').addEventListener('click', () => openPrompt('files'));
+  $('btnCmdPalette').addEventListener('click', () => openPrompt('commands'));
+  $('promptModal').addEventListener('click', e => { if (e.target === $('promptModal')) closePrompt(); });
+  $('promptInput').addEventListener('input', e => renderPrompt(e.target.value));
+  $('promptInput').addEventListener('keydown', e => {
+    if (e.key === 'Escape') closePrompt();
+    if (e.key === 'ArrowDown') { e.preventDefault(); S.promptIdx = (S.promptIdx + 1) % Math.max(1, S.promptItems.length); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); S.promptIdx = (S.promptIdx - 1 + S.promptItems.length) % Math.max(1, S.promptItems.length); }
+    if (e.key === 'Enter' && S.promptItems[S.promptIdx]) { S.promptItems[S.promptIdx].run(e.ctrlKey || e.metaKey); closePrompt(); return; }
+    $('promptList').querySelectorAll('.prompt-item').forEach((el, i) => el.classList.toggle('is-selected', i === S.promptIdx));
   });
   window.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'o')) { e.preventDefault(); openPalette(); return; }
-    if (e.key === 'Escape') { closeModals(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); openPrompt('files'); return; }
+    if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'p' || e.key.toLowerCase() === 'k')) { e.preventDefault(); openPrompt('commands'); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); toggleSplitRight(); return; }
+    if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); $('btnNavBack').click(); return; }
+    if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); $('btnNavFwd').click(); return; }
+    if (e.key === 'Escape') { closePrompt(); return; }
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
     if (e.key.toLowerCase() === 'b') toggleLeft();
     if (e.key.toLowerCase() === 'i') toggleRight();
@@ -2072,8 +1832,9 @@ pre.code {
   function updateStatusBar() {
     if (!S.overview) return;
     $('sbVault').textContent = `${S.overview.workspace_name} · v${S.overview.version}`;
-    $('sbStats').textContent = `${S.overview.stats.files} files · ${S.overview.stats.edges} links · ${S.overview.stats.symbols} symbols`;
-    $('sbNotes').textContent = `${Object.keys(S.vault.notes || {}).length} lore notes · ${(S.vault.bookmarks || []).length} ★ pins`;
+    $('sbCounts').textContent = `${S.overview.stats.files} files · ${S.overview.stats.edges} links · ${S.overview.stats.symbols} symbols`;
+    $('sbNotes').textContent = `${Object.keys(S.vault.notes || {}).length} notes · ${(S.vault.bookmarks || []).length} bookmarks`;
+    $('sbHealth').textContent = `Health ${S.overview.stats.health_grade} (${S.overview.stats.health_score})`;
     $('sbScan').textContent = `${S.overview.stats.scan_ms} ms`;
   }
 
@@ -2083,54 +1844,37 @@ pre.code {
   async function loadOverview() {
     const [ov, vault] = await Promise.all([api('/api/overview'), api('/api/vault')]);
     S.overview = ov; S.vault = vault; S.couplings = ov.temporal_coupling || [];
-    const hp = $('healthPill');
-    hp.textContent = `Health ${ov.stats.health_grade} · ${ov.stats.health_score}`;
-    hp.className = 'pill pill-btn ' + (ov.stats.health_score >= 88 ? 'pill-good' : ov.stats.health_score >= 70 ? 'pill-warn' : 'pill-bad');
-    const issues = (ov.stats.cycles || 0) + (ov.stats.secrets || 0);
-    $('healthBadge').style.display = issues > 0 ? 'grid' : 'none'; $('healthBadge').textContent = String(issues);
-    $('mcpToolCount').textContent = `${ov.mcp_tools.length} MCP tools`;
     $('mcpToolSelect').innerHTML = ov.mcp_tools.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join('');
     $('fileDatalist').innerHTML = ov.nodes.map(n => `<option value="${esc(n.id)}"></option>`).join('');
-
-    S.nodes = ov.nodes.map(n => ({ ...n, r: Math.max(8.5, Math.min(22, 8.5 + Math.sqrt(n.in_degree + 1) * 4.0 + (n.pagerank || 0) * 24)), x: NaN, y: NaN, vx: 0, vy: 0 }));
+    S.nodes = ov.nodes.map(n => ({ ...n, r: Math.max(5.5, Math.min(16, 5.5 + Math.sqrt(n.in_degree + 1) * 2.5 + (n.pagerank || 0) * 18)), x: NaN, y: NaN, vx: 0, vy: 0 }));
     S.edges = ov.edges; S.nodeMap = new Map(S.nodes.map(n => [n.id, n]));
     fillMcpPreset(ov.mcp_tools[0] ? ov.mcp_tools[0].name : 'codelore_map');
 
     const topHubs = ov.nodes.filter(n => !n.is_test).slice().sort((a, b) => b.pagerank - a.pagerank || b.in_degree - a.in_degree).slice(0, 6);
-    $('searchSuggestions').innerHTML = '<span style="font-size:11px;color:var(--text-dim);align-self:center">Try asking:</span>' +
-      topHubs.map(n => { const q = n.label.replace(/\.[^.]+$/, '').replace(/_/g, ' '); return `<span class="chip" data-sq="${esc(q)}">${esc(q)}</span>`; }).join('');
-    $('searchSuggestions').querySelectorAll('[data-sq]').forEach(c => c.addEventListener('click', () => { $('searchInput').value = c.dataset.sq; runSearch(); }));
+    $('searchQuickRow').innerHTML = '<span>Try:</span>' + topHubs.map(n => { const q = n.label.replace(/\.[^.]+$/, '').replace(/_/g, ' '); return `<a class="wikilink" data-sq="${esc(q)}">${esc(q)}</a>`; }).join('');
+    $('searchQuickRow').querySelectorAll('[data-sq]').forEach(a => a.addEventListener('click', () => { $('searchInput').value = a.dataset.sq; runSearch(); }));
 
-    renderTabBar(); renderLeftPane(); renderPackPicker(); updateStatusBar();
-    resizeCanvas(); computeTargetPositions(); updateLegend(); fitView();
+    renderTabBar(); renderLeftDock(); renderPackPicker(); updateStatusBar();
+    resizeCanvas(); computeTargetPositions(); fitView();
 
-    // Auto-select top core hub for the Right Local Graph & Backlinks panel
     const qp = new URLSearchParams(window.location.search);
     if (qp.get('theme') === 'light') document.documentElement.setAttribute('data-theme', 'light');
-    if (qp.get('physics') === '1') $('physicsPanel').classList.add('open');
-    const reqFile = qp.get('file');
-    const reqSelect = qp.get('select') || (topHubs[0] && topHubs[0].id);
-    if (reqFile && S.nodeMap.has(reqFile)) {
-      await openFileTab(reqFile);
-    } else if (reqSelect && S.nodeMap.has(reqSelect)) {
-      await openFileTab(reqSelect, { focusGraphOnly: true });
-    }
+    if (qp.get('gear') === '1') $('graphSettings').classList.add('open');
+    const reqFile = qp.get('file'), reqSplit = qp.get('split'), reqSel = qp.get('select') || (topHubs[0] && topHubs[0].id);
+    if (reqFile && S.nodeMap.has(reqFile)) await openFileTab(reqFile);
+    else if (reqSel && S.nodeMap.has(reqSel)) await openFileTab(reqSel, { focusOnly: true });
+    if (reqSplit && S.nodeMap.has(reqSplit)) await openFileTab(reqSplit, { inSplit: true });
+
     const reqLayout = qp.get('layout');
     if (reqLayout && ['constellation', 'layered', 'radial', 'treemap'].includes(reqLayout)) {
       S.layout = reqLayout;
-      document.querySelectorAll('[data-layout]').forEach(b => b.classList.toggle('active', b.dataset.layout === reqLayout));
-      $('minimapHud').style.display = reqLayout === 'treemap' ? 'none' : 'flex';
-      computeTargetPositions();
-      S.nodes.forEach(n => { if (Number.isFinite(n.tx)) { n.x = n.tx; n.y = n.ty; } });
-      S.simTicks = 0; fitView();
+      document.querySelectorAll('[data-layout]').forEach(b => b.classList.toggle('is-active', b.dataset.layout === reqLayout));
+      computeTargetPositions(); S.nodes.forEach(n => { if (Number.isFinite(n.tx)) { n.x = n.tx; n.y = n.ty; } }); S.simTicks = 0; fitView();
     }
     const reqOverlay = qp.get('overlay');
-    if (reqOverlay && ['language', 'hotspots', 'cycles', 'coupling', 'orphans'].includes(reqOverlay)) setOverlay(reqOverlay);
+    if (reqOverlay) { S.overlay = reqOverlay; $('selOverlay').value = reqOverlay; drawGraph(); }
     const reqView = qp.get('view');
-    if (reqView && VIEW_TITLES[reqView]) {
-      openViewTab(reqView);
-      if (reqView === 'search' && qp.get('q')) { $('searchInput').value = qp.get('q'); await runSearch(); }
-    }
+    if (reqView && VIEW_TITLES[reqView]) openViewTab(reqView);
   }
 
   $('btnRescan').addEventListener('click', async () => {
