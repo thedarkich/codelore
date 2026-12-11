@@ -1,0 +1,24 @@
+name: codelore PR Intelligence
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  codelore-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install codelore (local checkout)
+        run: pip install -e .
+      - name: Run Deterministic Review & PR Blast-Radius Gate
+        run: |
+          codelore review . --base origin/${{ github.base_ref }} -o codelore-review.md
+          cat codelore-review.md >> "$GITHUB_STEP_SUMMARY"
+          codelore pr-report . --base origin/${{ github.base_ref }} --fail-on-secrets -o codelore-pr.md
+          cat codelore-pr.md >> "$GITHUB_STEP_SUMMARY"
