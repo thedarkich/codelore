@@ -192,6 +192,36 @@ function activate(context) {
         vscode.window.showErrorMessage(`codelore pr-report failed: ${err.message}`);
       }
     }),
+    vscode.commands.registerCommand('codelore.review', async () => {
+      const cwd = getWorkspaceRoot();
+      if (!cwd) {
+        vscode.window.showWarningMessage('codelore: Open a folder or workspace first.');
+        return;
+      }
+      try {
+        const md = await runCli(['review', cwd], cwd);
+        const doc = await vscode.workspace.openTextDocument({ content: md, language: 'markdown' });
+        await vscode.window.showTextDocument(doc, vscode.ViewColumn.Beside);
+      } catch (err) {
+        vscode.window.showErrorMessage(`codelore review failed: ${err.message}`);
+      }
+    }),
+    vscode.commands.registerCommand('codelore.exportObsidian', async () => {
+      const cwd = getWorkspaceRoot();
+      if (!cwd) {
+        vscode.window.showWarningMessage('codelore: Open a folder or workspace first.');
+        return;
+      }
+      try {
+        const raw = await runCli(['export-obsidian', cwd, '--json'], cwd);
+        const res = JSON.parse(raw);
+        vscode.window.showInformationMessage(
+          `codelore: Exported ${res.notes_written} Obsidian notes + Architecture.canvas to ${res.output_dir}`
+        );
+      } catch (err) {
+        vscode.window.showErrorMessage(`codelore export-obsidian failed: ${err.message}`);
+      }
+    }),
     vscode.window.onDidChangeActiveTextEditor((ed) => scheduleBlastUpdate(ed))
   );
 
