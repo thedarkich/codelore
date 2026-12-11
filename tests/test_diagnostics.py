@@ -135,7 +135,8 @@ def test_mcp_health_trace_and_cli(tmp_path: Path, capsys) -> None:
     assert "codelore_trace" in names
     assert "codelore_wiki" in names
     assert "codelore_coupling" in names
-    assert len(names) == 14
+    assert "codelore_pr_report" in names
+    assert len(names) == 15
 
     w_res = srv.call_tool("codelore_wiki", {"format": "json"})
     assert not w_res["isError"]

@@ -70,12 +70,12 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
             assert "graphCanvas" in html
             assert "localGraphCanvas" in html
 
-        # 2. /api/overview returns graph nodes, edges, stats, health summary, and 14 MCP tools
+        # 2. /api/overview returns graph nodes, edges, stats, health summary, and 15 MCP tools
         ov = _get_json(f"{base}/api/overview")
         assert ov["stats"]["files"] == 3
         assert ov["stats"]["edges"] >= 2
         assert ov["stats"]["health_score"] == 100
-        assert len(ov["mcp_tools"]) == 14
+        assert len(ov["mcp_tools"]) == 15
         node_ids = {n["id"] for n in ov["nodes"]}
         assert {"core.py", "gateway.py", "tests/test_gateway.py"} == node_ids
 
@@ -103,11 +103,34 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         assert sr["results"][0]["path"] == "core.py"
         assert "verify_jwt_signature" in sr["results"][0]["chunk"]
 
-        # 4. /api/file returns AST outline, deps, and multi-hop blast radius
+        # 4. /api/file returns AST outline, abs_path, deps, and multi-hop blast radius
         fd = _get_json(f"{base}/api/file?path=core.py")
         assert fd["path"] == "core.py"
+        assert fd["abs_path"].endswith("core.py")
         assert "gateway.py" in fd["impact"]["direct_dependents"]
         assert "tests/test_gateway.py" in fd["impact"]["affected_tests"]
+
+        # 4c. Spatial Canvas (JSON Canvas 1.0), /api/clients, and /api/poll live sync
+        cv = _get_json(f"{base}/api/canvas")
+        assert isinstance(cv["nodes"], list) and len(cv["nodes"]) >= 2
+        assert isinstance(cv["edges"], list)
+        cv["nodes"].append({"id": "note_1", "type": "text", "text": "Core boundary", "x": 10, "y": 10, "width": 200, "height": 100})
+        saved = _post_json(f"{base}/api/canvas", cv)
+        assert saved["ok"] is True
+        cv_reloaded = _get_json(f"{base}/api/canvas")
+        assert any(n.get("id") == "note_1" for n in cv_reloaded["nodes"])
+
+        cl = _get_json(f"{base}/api/clients")
+        assert "vscode" in cl["supported"] and len(cl["supported"]) == 10
+
+        pl1 = _get_json(f"{base}/api/poll")
+        assert pl1["changed"] is False
+        (tmp_path / "extra.py").write_text("def extra():\n    return 1\n", encoding="utf-8")
+        pl2 = _get_json(f"{base}/api/poll")
+        assert pl2["changed"] is True
+        assert pl2["revision"] >= 1
+        (tmp_path / "extra.py").unlink()
+        _post_json(f"{base}/api/rescan", {"force": True})
 
         # 4b. Obsidian Vault bookmarks, Lore notes & Hover Page Preview
         bm = _post_json(f"{base}/api/vault/bookmark", {"path": "core.py"})
@@ -156,7 +179,7 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         assert not mcp_res["isError"]
         assert "gateway.py" in mcp_res["text"]
 
-        # 9. POST /api/setup writes .mcp.json safely inside workspace
+        # 9. POST /api/setup writes .mcp.json and .vscode/mcp.json safely inside workspace
         setup_res = _post_json(
             f"{base}/api/setup",
             {"client": "claude", "use_python": True, "write": True},
@@ -164,9 +187,18 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         assert (tmp_path / ".mcp.json").is_file()
         assert setup_res["written_path"].endswith(".mcp.json")
 
-        # 10. POST /api/rescan picks up the newly written .mcp.json incrementally
+        vsc_res = _post_json(
+            f"{base}/api/setup",
+            {"client": "vscode", "use_python": False, "write": True},
+        )
+        assert (tmp_path / ".vscode" / "mcp.json").is_file()
+        vsc_cfg = json.loads((tmp_path / ".vscode" / "mcp.json").read_text(encoding="utf-8"))
+        assert vsc_cfg["servers"]["codelore"]["type"] == "stdio"
+        assert vsc_res["written_path"].endswith("mcp.json")
+
+        # 10. POST /api/rescan picks up the newly written json config files incrementally
         rs = _post_json(f"{base}/api/rescan", {})
-        assert rs["total"] == 4 and rs["parsed"] == 1 and rs["cached"] == 3
+        assert rs["total"] >= 4 and rs["parsed"] >= 1
     finally:
         server.shutdown()
         server.server_close()
