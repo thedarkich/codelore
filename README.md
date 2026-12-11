@@ -5,6 +5,8 @@
 <p align="center">
   <a href="#add-to-your-ai-setup-mcp"><strong>Add via MCP</strong></a>
   &nbsp;·&nbsp;
+  <a href="#observatory-ui">Observatory UI</a>
+  &nbsp;·&nbsp;
   <a href="#the-numbers">Benchmarks</a>
   &nbsp;·&nbsp;
   <a href="#why-codelore">vs Competitors</a>
@@ -81,6 +83,26 @@ Or paste manually into your MCP config (`mcp.json` / `.cursor/mcp.json` / `claud
 | `codelore_diff_context` | Map current `git diff` changes to modified symbols, reverse dependents, and recommended tests |
 | `codelore_pack` | Generate a query-focused, token-budgeted XML / Markdown / JSON context pack |
 | `codelore_patch` | Atomically validate (`dry_run`) and apply `SEARCH/REPLACE` hunks with span-exact fuzzy alignment and auto-rescan |
+
+---
+
+## Observatory UI
+
+Run a full interactive **Codebase Observatory** locally in your browser with **zero extra dependencies** (pure Python stdlib `http.server` + single offline HTML/Canvas bundle — zero Node, zero npm, zero CDN):
+
+```bash
+codelore ui .
+```
+
+<p align="center">
+  <img src="assets/observatory-ui.png" width="100%" alt="codelore ui — Interactive Codebase Observatory showing force-directed polyglot dependency graph, multi-hop blast-radius x-ray on codelore/patch.py, floating AST/impact inspector, and Ctrl+K command palette">
+</p>
+
+- **Interactive Dependency & Blast-Radius Graph** — Force-directed topology sized by PageRank. Click any file to dim unrelated noise and illuminate **hop-1 direct dependents (sapphire)**, **hop 2–3 transitive blast radius (amber)**, and **affected tests to run (emerald)**.
+- **Live BM25F + cAST Search Workbench** — Query your repo in real time (`~2 ms`), inspect match tags (`sym_cooc`, `phrase`, `exact_sym`), and preview syntax-highlighted AST-boundary chunks with exact token savings.
+- **Cross-File Symbol Explorer & Context Pack Studio** — Browse symbols and callers across 14+ languages, or drag a token-budget slider (`2k–32k`) to generate and copy query-ranked XML/Markdown/JSON packs.
+- **1-Click MCP Connect & Live 10-Tool Playground** — Generate or write `.mcp.json` / `.cursor/mcp.json` safely with `--use-python` PATH protection and test any of the 10 MCP tools live.
+- **Global `Ctrl+K` / `⌘K` Command Palette** + Dark/Light themes — Strictly bound to `127.0.0.1` (air-gap safe).
 
 ---
 
@@ -299,7 +321,7 @@ embed   = "nomic-embed-text"   # falls back to encoder_server
 
 ```bash
 pip install -e .[dev]
-pytest                                   # 172 mocked unit & protocol tests
+pytest                                   # 174 mocked unit, protocol & UI tests
 pytest -m integration                    # requires live Ollama
 python benchmarks/retrieval_benchmark.py # deterministic 40-query retrieval & chunking bench
 ```
@@ -307,17 +329,19 @@ python benchmarks/retrieval_benchmark.py # deterministic 40-query retrieval & ch
 ```text
 codelore/
 ├─ ast_engine.py     # Python AST + 14+ lang outlines, polyglot imports, .gitignore, schema v3
-├─ symbol_index.py   # cross-file symbol table, caller lookup & call/inheritance reference graph
-├─ router.py         # BM25F + RRF + Polyglot PageRank + cAST chunking + streaming + /fix loop
-├─ mcp_server.py     # zero-dependency JSON-RPC 2.0 MCP stdio server (8 tools)
+├─ symbol_index.py   # cross-file symbol table, caller lookup & multi-hop blast-radius impact
+├─ router.py         # inverted BM25F + RRF + Polyglot PageRank + cAST chunking + /fix loop
+├─ mcp_server.py     # zero-dependency JSON-RPC 2.0 MCP stdio server (10 tools)
+├─ web_ui.py         # zero-dependency localhost HTTP API for the Observatory web UI
+├─ web_ui_html.py    # self-contained offline Observatory SPA (force graph, search, pack, MCP)
 ├─ pack.py           # query-focused, token-budgeted context packer (XML / MD / JSON)
 ├─ patch.py          # SEARCH/REPLACE parser + atomic span-exact fuzzy apply (CRLF-safe)
 ├─ semantic.py       # 120-word prose summaries via encoder
-├─ embed.py          # cosine ranking (optional)
-├─ repl.py           # interactive chat, slash commands, /find, /callers, /plan, /fix
+├─ embed.py          # cosine ranking (optional, mtime-cached)
+├─ repl.py           # interactive chat, slash commands, /find, /callers, /impact, /plan, /fix
 ├─ gui.py            # minimal terminal-styled desktop app (stdlib tkinter)
 ├─ llm_client.py     # Ollama / OpenAI / Anthropic / Responses clients
-└─ __main__.py       # CLI: mcp / pack / find / callers / init / scan / chat / status / gui
+└─ __main__.py       # CLI: ui / mcp / setup / pack / find / callers / impact / init / chat / gui
 ```
 
 ---

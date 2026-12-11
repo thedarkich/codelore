@@ -47,7 +47,9 @@ project2/
 │  ├─ patch.py                  # SEARCH/REPLACE patch parsing + atomic apply
 │  ├─ router.py                 # BM25F + RRF + PageRank + cAST chunking + stream
 │  ├─ pack.py                   # query-focused, token-budgeted context packer
-│  ├─ mcp_server.py             # zero-dep JSON-RPC 2.0 MCP stdio server (8 tools)
+│  ├─ mcp_server.py             # zero-dep JSON-RPC 2.0 MCP stdio server (10 tools)
+│  ├─ web_ui.py                 # zero-dep localhost HTTP API for `codelore ui`
+│  ├─ web_ui_html.py            # self-contained offline Observatory SPA
 │  ├─ repl.py                   # interactive REPL, slash commands
 │  ├─ llm_client.py             # Ollama / OpenAI / Anthropic REST wrappers
 │  └─ __main__.py               # argparse CLI (`mcp`, `pack`, `find`, `callers`, `chat`, ...)

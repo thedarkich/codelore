@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Zero-dependency Observatory Web UI (`codelore ui [workspace]`)** —
+  pure stdlib `ThreadingHTTPServer` bound to `127.0.0.1` serving a
+  self-contained offline SPA (`codelore/web_ui.py`, `codelore/web_ui_html.py`)
+  with interactive force-directed polyglot dependency & blast-radius graph,
+  floating AST/impact inspector, live BM25F + cAST chunk search workbench,
+  cross-file symbol explorer, token-budgeted Context Pack studio, 1-click MCP
+  config writer + live 10-tool playground, `Ctrl+K` command palette, and
+  dark/light themes.
 - **Zero-dependency MCP stdio server (`codelore mcp [workspace]` + `codelore setup`)** —
   drop-in JSON-RPC 2.0 MCP server for Claude Code, Cursor, Codex, Windsurf,
   Cline, and Antigravity with zero extra dependencies (`codelore/mcp_server.py`).
