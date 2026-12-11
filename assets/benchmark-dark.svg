@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="420" viewBox="0 0 1200 420"
+     role="img" aria-labelledby="cl-bm-t-dark cl-bm-d-dark">
+  <title id="cl-bm-t-dark">codelore Benchmark — 96% vs 16% on Unseen Code</title>
+  <desc id="cl-bm-d-dark">Empirical benchmark comparing codelore against a naive paste baseline on an unseen 68-file synthetic codebase (96% vs 16% gold-answer accuracy with qwen3:8b) plus grounding and latency metrics on an RTX 4070 SUPER 12 GB.</desc>
+
+  <rect x="1" y="1" width="1198" height="418" rx="16" fill="#0d1117" stroke="#2b3440" stroke-width="1.5"/>
+
+  <text x="40" y="42" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="17" font-weight="700" fill="#3fb950">CODELORE BENCHMARKS · ZERO TRAINING PRIOR (qwen3:8b + qwen3:0.6b)</text>
+  <text x="1160" y="42" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14.5" fill="#8b949e">RTX 4070 SUPER 12 GB · local Ollama</text>
+  <line x1="40" y1="58" x2="1160" y2="58" stroke="#1f2833" stroke-width="1.5"/>
+
+  <!-- Left Panel: Unseen 68-file synthetic repo -->
+  <rect x="40" y="76" width="564" height="290" rx="12" fill="#121820" stroke="#2b3440" stroke-width="1.2"/>
+  <text x="64" y="104" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#f0f6fc">A. Gold-Answer Accuracy on Unseen Code (68-File Repo)</text>
+
+  <g id="grid">
+    <line x1="64" y1="118" x2="64" y2="288" stroke="#1f2833" stroke-width="1" stroke-dasharray="3 3"/>
+      <text x="64" y="306" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" fill="#8b949e">0%</text>
+    <line x1="192" y1="118" x2="192" y2="288" stroke="#1f2833" stroke-width="1" stroke-dasharray="3 3"/>
+      <text x="192" y="306" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" fill="#8b949e">25%</text>
+    <line x1="320" y1="118" x2="320" y2="288" stroke="#1f2833" stroke-width="1" stroke-dasharray="3 3"/>
+      <text x="320" y="306" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" fill="#8b949e">50%</text>
+    <line x1="448" y1="118" x2="448" y2="288" stroke="#1f2833" stroke-width="1" stroke-dasharray="3 3"/>
+      <text x="448" y="306" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" fill="#8b949e">75%</text>
+    <line x1="576" y1="118" x2="576" y2="288" stroke="#1f2833" stroke-width="1" stroke-dasharray="3 3"/>
+      <text x="576" y="306" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" fill="#8b949e">100%</text>
+  </g>
+
+  <text x="64" y="148" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#f0f6fc">codelore (AST + Semantic + PageRank)</text>
+  <text x="576" y="148" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="700" fill="#3fb950">96% (24/25)</text>
+  <rect x="64" y="158" width="512" height="34" rx="5" fill="#1c242e"/>
+  <rect x="64" y="158" width="492" height="34" rx="5" fill="#2ea043"/>
+  <text x="80" y="180" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#ffffff">6× over naive baseline · grounding 0.85–0.95</text>
+
+  <text x="64" y="232" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#8b949e">Naive Paste Baseline (top files)</text>
+  <text x="576" y="232" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="600" fill="#8b949e">16% (4/25)</text>
+  <rect x="64" y="242" width="512" height="34" rx="5" fill="#1c242e"/>
+  <rect x="64" y="242" width="82" height="34" rx="5" fill="#484f58"/>
+  <text x="160" y="264" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" fill="#8b949e">3–4 / 25 across fresh runs</text>
+
+  <text x="64" y="344" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" fill="#8b949e">Invented symbols · zero pretraining leakage · refuses unknown modules</text>
+
+  <!-- Right Panel: 6 OSS Repos & Latency -->
+  <rect x="628" y="76" width="532" height="290" rx="12" fill="#121820" stroke="#2b3440" stroke-width="1.2"/>
+  <text x="656" y="104" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#f0f6fc">B. OSS Grounding &amp; Local Hardware Profile</text>
+
+  <g id="rows">
+    <text x="656" y="147" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#c9d1d9">Blended Score (6 OSS repos)</text>
+    <rect x="876" y="134" width="128" height="15" rx="4" fill="#1c242e"/>
+    <rect x="876" y="134" width="100" height="15" rx="4" fill="#3fb950"/>
+    <text x="1142" y="147" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#3fb950">0.784 vs 0.727</text>
+    <text x="656" y="191" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#c9d1d9">Context Grounding (6 repos)</text>
+    <rect x="876" y="178" width="128" height="15" rx="4" fill="#1c242e"/>
+    <rect x="876" y="178" width="108" height="15" rx="4" fill="#3fb950"/>
+    <text x="1142" y="191" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#3fb950">0.846 vs 0.666</text>
+    <text x="656" y="235" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#c9d1d9">Import-Graph PageRank</text>
+    <rect x="876" y="222" width="128" height="15" rx="4" fill="#1c242e"/>
+    <rect x="876" y="222" width="120" height="15" rx="4" fill="#d29922"/>
+    <text x="1142" y="235" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#f0f6fc">3.7 ms @ 255 files</text>
+    <text x="656" y="279" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#c9d1d9">AST Warm Re-Scan (13 files)</text>
+    <rect x="876" y="266" width="128" height="15" rx="4" fill="#1c242e"/>
+    <rect x="876" y="266" width="123" height="15" rx="4" fill="#d29922"/>
+    <text x="1142" y="279" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#f0f6fc">~3 ms cached</text>
+    <text x="656" y="323" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#c9d1d9">Peak VRAM (0.6B + 8B)</text>
+    <rect x="876" y="310" width="128" height="15" rx="4" fill="#1c242e"/>
+    <rect x="876" y="310" width="99" height="15" rx="4" fill="#d29922"/>
+    <text x="1142" y="323" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#f0f6fc">~9.2 GB / 12 GB</text>
+  </g>
+
+  <text x="40" y="396" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" fill="#8b949e">Pure Python 3.10+ · stdlib-first · zero Docker · zero vector DB · zero telemetry · MIT</text>
+</svg>
