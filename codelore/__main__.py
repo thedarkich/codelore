@@ -573,7 +573,7 @@ def _cmd_export_obsidian(args: argparse.Namespace) -> int:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:
         print(f"[obsidian] exported {res['notes_written']} notes + Architecture.canvas -> {res['output_dir']}")
-        print(f"[obsidian] open that folder in Obsidian Desktop (start at Home.md)")
+        print("[obsidian] open that folder in Obsidian Desktop (start at Home.md)")
     return 0
 
 

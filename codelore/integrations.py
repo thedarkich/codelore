@@ -573,7 +573,7 @@ def export_obsidian_vault(workspace: str | Path, output_dir: str | Path) -> dict
         "",
         f"# {ws.name} -- Codebase Vault",
         "",
-        f"> Generated deterministically by **codelore**. Open [[Architecture.canvas]] for the spatial board, or press `Ctrl+G` in Obsidian for the full dependency Graph View.",
+        "> Generated deterministically by **codelore**. Open [[Architecture.canvas]] for the spatial board, or press `Ctrl+G` in Obsidian for the full dependency Graph View.",
         "",
         f"**Health:** `{health['score']}/100 ({health['grade']})` | **Files:** `{notes_written}` | **Cycles:** `{health['summary']['cycles']}`",
         "",
