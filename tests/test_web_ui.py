@@ -66,8 +66,9 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         with urllib.request.urlopen(f"{base}/", timeout=10) as resp:
             html = resp.read().decode("utf-8")
             assert resp.status == 200
-            assert "Codebase Observatory" in html
+            assert "Obsidian for Codebases" in html
             assert "graphCanvas" in html
+            assert "localGraphCanvas" in html
 
         # 2. /api/overview returns graph nodes, edges, stats, health summary, and 14 MCP tools
         ov = _get_json(f"{base}/api/overview")
@@ -107,6 +108,23 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         assert fd["path"] == "core.py"
         assert "gateway.py" in fd["impact"]["direct_dependents"]
         assert "tests/test_gateway.py" in fd["impact"]["affected_tests"]
+
+        # 4b. Obsidian Vault bookmarks, Lore notes & Hover Page Preview
+        bm = _post_json(f"{base}/api/vault/bookmark", {"path": "core.py"})
+        assert bm["bookmarked"] is True
+        assert "core.py" in bm["bookmarks"]
+
+        nt = _post_json(f"{base}/api/vault/note", {"path": "core.py", "note": "Verify JWT with [[gateway.py]]"})
+        assert "gateway.py" in nt["note"]
+
+        vt = _get_json(f"{base}/api/vault")
+        assert "core.py" in vt["bookmarks"]
+        assert "gateway.py" in vt["notes"]["core.py"]
+
+        pv = _get_json(f"{base}/api/preview?path=core.py")
+        assert pv["path"] == "core.py"
+        assert pv["backlinks"] >= 1
+        assert "verify_jwt_signature" in pv["symbols"]
 
         # 5. Path-escape attempt must fail with HTTP 400
         with pytest.raises(urllib.error.HTTPError) as exc_info:
