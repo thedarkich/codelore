@@ -116,8 +116,8 @@ codelore ui .
       <p align="center"><sub><strong>Global Graph + Physics &amp; Time-Lapse</strong> — Live Repel/Link/Fade sliders, Cluster Hulls, Local Graph &amp; Backlinks</sub></p>
     </td>
     <td width="50%">
-      <img src="assets/observatory-treemap.png" width="100%" alt="codelore ui — CodeScene-style Hotspot Treemap inside the 4-pane Obsidian Vault">
-      <p align="center"><sub><strong>CodeScene Hotspot Treemap</strong> — Zero-hairball nested folder risk map + live Local Graph sidebar</sub></p>
+      <img src="assets/observatory-treemap.png" width="100%" alt="codelore ui — True Split-Right Dual Pane (Ctrl+\): Global Graph + Borderless Code Document side-by-side with resizable panes">
+      <p align="center"><sub><strong>Split-Right Dual Pane (<code>Ctrl+\</code>)</strong> — Global Graph + Borderless Code Document side-by-side with draggable resize handles</sub></p>
     </td>
   </tr>
   <tr>
