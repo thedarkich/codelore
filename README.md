@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" width="100%" alt="codelore v2.0.0 — Grounded Code Intelligence & Zero-Dependency MCP Server: 97.5% Recall@1, 100.0% Recall@3, 0.9834 MRR, 1.9-3.9ms inverted BM25F + Polyglot PageRank + cAST Chunking + 10 MCP Tools">
+  <img src="assets/hero.png" width="100%" alt="codelore v2.1.0 — Grounded Code Intelligence, Zero-Dependency MCP Server & Codebase Observatory: 97.5% Recall@1, 100.0% Recall@3, 0.9834 MRR, 1.9-3.9ms inverted BM25F + Polyglot PageRank + cAST Chunking + 12 MCP Tools">
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 
 ---
 
-Every codebase has a story: what each file does, how modules call each other, and where a change will break things. **codelore v2.0** turns your repository into a fast, deterministic **AST + BM25F + Polyglot PageRank + Symbol Graph** sidecar — usable both as a **zero-dependency MCP server** inside **Claude Code, Cursor, Codex, Windsurf, Cline, and Antigravity** and as a standalone **local AI coding assistant & context packer**.
+Every codebase has a story: what each file does, how modules call each other, and where a change will break things. **codelore v2.1** turns your repository into a fast, deterministic **AST + BM25F + Polyglot PageRank + Symbol Graph + Diagnostics** sidecar — usable as a **zero-dependency 12-tool MCP server** inside **Claude Code, Cursor, Codex, Windsurf, Cline, and Antigravity**, an offline **Codebase Observatory UI (`codelore ui`)**, and a standalone **local AI coding assistant & context packer**.
 
 Pure Python 3.10+, stdlib-first (one `requests` dependency), **zero Docker, zero vector DB, zero LSP daemons, zero telemetry**, and air-gap safe (`CODELORE_OFFLINE=1`).
 
@@ -197,7 +197,7 @@ Reproducible with zero LLM required (`python benchmarks/retrieval_benchmark.py`)
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg">
-    <img src="assets/architecture-dark.svg" width="100%" alt="codelore v2.0 architecture: AST + polyglot import/call sidecar feeding BM25F, RRF embeddings, Personalized PageRank, SymbolIndex, cAST chunker, MCP server, context packer, and atomic patch engine">
+    <img src="assets/architecture-dark.svg" width="100%" alt="codelore v2.1 architecture: AST + polyglot import/call sidecar feeding BM25F, RRF embeddings, Personalized PageRank, SymbolIndex, diagnostics & flow tracer, cAST chunker, 12-tool MCP server, Observatory UI, context packer, and atomic patch engine">
   </picture>
 </p>
 
