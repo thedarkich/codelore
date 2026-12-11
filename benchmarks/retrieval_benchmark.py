@@ -37,10 +37,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from stress_test import QUESTIONS as ASTROLABE_QUESTIONS
-from stress_test import build_synth as build_astrolabe
+from stress_test import QUESTIONS as ASTROLABE_QUESTIONS  # noqa: E402
+from stress_test import build_synth as build_astrolabe  # noqa: E402
 
-from codelore.router import CodeloreRouter
+from codelore.router import CodeloreRouter  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Metrics
