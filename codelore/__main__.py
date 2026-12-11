@@ -1,23 +1,18 @@
 """codelore top-level CLI.
 
 Subcommands:
-    init        - one-shot first-run warmup (AST + semantic + embeddings)
-    scan        - run Phase 1 (AST extraction & caching)
-    semantic    - run Phase 2 (encoder compression & caching)
-    show        - print cached skeleton for one file
+    init          - one-shot first-run warmup (AST + semantic + embeddings)
+    scan          - run Phase 1 (AST extraction & caching)
+    semantic      - run Phase 2 (encoder compression & caching)
+    show          - print cached skeleton for one file
     semantic-show - print cached semantic summary for one file
-    status      - list available models on the configured backend
-    chat        - start the interactive REPL (Phase 3+4)
-
-Configuration (lowest to highest priority):
-    built-in defaults < config file (codelore.toml/json or $CODELORE_CONFIG)
-    < environment variables < CLI flags
-
-Usage:
-    python -m codelore scan <workspace> [--force]
-    python -m codelore semantic <workspace> [--force] [--model NAME]
-    python -m codelore chat [workspace]
-    python -m codelore status
+    find          - locate symbol definitions across all indexed languages
+    callers       - find callers, subclasses, and imports of a symbol
+    pack          - build a query-focused, token-budgeted context pack
+    mcp           - start the zero-dep MCP stdio server (Claude Code / Cursor / Codex)
+    status        - list available models on the configured backend
+    chat          - start the interactive REPL (Phase 3+4)
+    gui           - launch the desktop app
 """
 from __future__ import annotations
 
@@ -180,6 +175,183 @@ def _cmd_chat(args: argparse.Namespace) -> int:
     return app.run()
 
 
+def _cmd_find(args: argparse.Namespace) -> int:
+    from .symbol_index import SymbolIndex
+
+    ws = _resolve_workspace(args.workspace)
+    engine = ASTEngine(ws)
+    if args.rescan or not engine.all_skeletons():
+        engine.scan()
+    idx = SymbolIndex.from_skeletons(engine.all_skeletons())
+    defs = idx.find_symbol(args.symbol, exact=args.exact, kind=args.kind, limit=args.limit)
+    if args.json:
+        print(json.dumps([d.to_dict() for d in defs], indent=2, ensure_ascii=False))
+        return 0 if defs else 1
+    if not defs:
+        print(f"No definitions found for '{args.symbol}'.")
+        return 1
+    for d in defs:
+        sig = d.signature if d.signature else ""
+        print(f"  {d.path}:{d.lineno}-{d.end_lineno}  [{d.kind}]  {d.qualname}{sig}")
+    return 0
+
+
+def _cmd_callers(args: argparse.Namespace) -> int:
+    from .symbol_index import SymbolIndex
+
+    ws = _resolve_workspace(args.workspace)
+    engine = ASTEngine(ws)
+    if args.rescan or not engine.all_skeletons():
+        engine.scan()
+    idx = SymbolIndex.from_skeletons(engine.all_skeletons())
+    refs = idx.find_callers(args.symbol, limit=args.limit)
+    if args.json:
+        print(json.dumps([r.to_dict() for r in refs], indent=2, ensure_ascii=False))
+        return 0 if refs else 1
+    if not refs:
+        print(f"No callers/references found for '{args.symbol}'.")
+        return 1
+    for r in refs:
+        print(f"  {r.path}:{r.lineno}  [{r.kind}]  {r.caller} -> {args.symbol}")
+    return 0
+
+
+def _cmd_pack(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .pack import pack_workspace
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    res = pack_workspace(
+        ws,
+        query=args.query or "",
+        budget_tokens=args.budget,
+        max_files=args.top,
+        fmt=args.format,
+        include_map=not args.no_map,
+    )
+    if args.output:
+        Path(args.output).write_text(res.content, encoding="utf-8")
+        print(
+            f"[pack] wrote {args.output} ({len(res.files_included)}/{res.total_workspace_files} files, "
+            f"~{res.estimated_tokens} tok vs ~{res.workspace_tokens} tok full, "
+            f"{res.compression_ratio:.1f}x smaller)"
+        )
+    else:
+        print(res.content)
+        if args.stats:
+            print(
+                f"[pack] {len(res.files_included)}/{res.total_workspace_files} files | "
+                f"~{res.estimated_tokens} tok (~{res.compression_ratio:.1f}x compression)",
+                file=sys.stderr,
+            )
+    return 0
+
+
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    from .mcp_server import MCPServer
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    server = MCPServer(ws)
+    return server.serve_stdio()
+
+
+def _cmd_impact(args: argparse.Namespace) -> int:
+    from .router import CodeloreRouter
+    from .symbol_index import SymbolIndex
+
+    ws = _resolve_workspace(args.workspace)
+    router = CodeloreRouter(ws, enable_embeddings=False)
+    if args.rescan or not router.ast.all_skeletons():
+        router.ast.scan()
+    skels = router.ast.all_skeletons()
+    graph = router._build_import_graph(skels)
+    idx = SymbolIndex.from_skeletons(skels)
+    report = idx.impact_analysis(args.target, graph, max_depth=args.depth)
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0
+    print(f"Target   : {report['target']} ({report['target_kind']})")
+    print(f"Seeds    : {', '.join(report['seed_files']) or '(none)'}")
+    print(f"Risk     : {report['risk_level']} ({report['total_impacted_files']} impacted file(s))")
+    if report["direct_dependents"]:
+        print("Direct dependents (hop 1):")
+        for p in report["direct_dependents"]:
+            print(f"  - {p}")
+    if report["transitive_dependents"]:
+        print("Transitive dependents:")
+        for item in report["transitive_dependents"]:
+            print(f"  - {item['path']} (hop {item['hops']})")
+    if report["affected_tests"]:
+        print("Affected tests:")
+        for t in report["affected_tests"]:
+            print(f"  - {t}")
+    return 0
+
+
+def _cmd_setup(args: argparse.Namespace) -> int:
+    """Print or write zero-friction MCP config for popular AI coding clients."""
+    from pathlib import Path
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    use_python = args.use_python
+    if use_python:
+        command = sys.executable
+        cmd_args = ["-m", "codelore", "mcp", ws]
+    else:
+        command = "codelore"
+        cmd_args = ["mcp", ws]
+
+    entry = {"command": command, "args": cmd_args}
+    snippet = {"mcpServers": {"codelore": entry}}
+
+    client = args.client
+    if client == "claude":
+        cli_cmd = f'claude mcp add codelore -- "{command}" ' + " ".join(f'"{a}"' for a in cmd_args)
+        print("Claude Code (CLI one-liner):")
+        print(f"  {cli_cmd}")
+        print("\nOr workspace .mcp.json:")
+        print(json.dumps(snippet, indent=2))
+        target_file = Path(ws) / ".mcp.json"
+    elif client == "cursor":
+        print("Cursor (.cursor/mcp.json):")
+        print(json.dumps(snippet, indent=2))
+        target_file = Path(ws) / ".cursor" / "mcp.json"
+    elif client == "codex":
+        print("Codex (~/.codex/config.toml):")
+        args_toml = ", ".join(json.dumps(a) for a in cmd_args)
+        print("[mcp_servers.codelore]")
+        print(f"command = {json.dumps(command)}")
+        print(f"args = [{args_toml}]")
+        target_file = None
+    else:
+        print(f"{client.capitalize()} MCP config (mcp.json):")
+        print(json.dumps(snippet, indent=2))
+        target_file = Path(ws) / ".mcp.json"
+
+    if args.write:
+        if target_file is None:
+            print("[setup] --write is only supported for JSON MCP files (.mcp.json / .cursor/mcp.json).", file=sys.stderr)
+            return 1
+        existing: dict[str, object] = {}
+        if target_file.is_file():
+            try:
+                loaded = json.loads(target_file.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    existing = loaded
+            except (OSError, json.JSONDecodeError):
+                existing = {}
+        servers = existing.get("mcpServers")
+        if not isinstance(servers, dict):
+            servers = {}
+            existing["mcpServers"] = servers
+        servers["codelore"] = entry
+        target_file.parent.mkdir(parents=True, exist_ok=True)
+        target_file.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+        print(f"\n[setup] wrote MCP server entry to {target_file}")
+    return 0
+
+
 def _add_config_flag(sp: argparse.ArgumentParser) -> None:
     sp.add_argument(
         "--config",
@@ -235,6 +407,68 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("workspace", nargs="?", help="Workspace path (default: cwd)")
     _add_config_flag(sp)
     sp.set_defaults(fn=_cmd_chat)
+
+    sp = sub.add_parser("find", help="Find symbol definitions across all indexed languages")
+    sp.add_argument("workspace", help="Workspace directory")
+    sp.add_argument("symbol", help="Symbol or qualified name to locate")
+    sp.add_argument("--exact", action="store_true", help="Require exact symbol name match")
+    sp.add_argument("--kind", default=None, help="Filter by kind (class, function, method, ...)")
+    sp.add_argument("--limit", type=int, default=20, help="Maximum definitions to print")
+    sp.add_argument("--rescan", action="store_true", help="Refresh AST index before lookup")
+    sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    sp.set_defaults(fn=_cmd_find)
+
+    sp = sub.add_parser("callers", help="Find callers, subclasses, and imports of a symbol")
+    sp.add_argument("workspace", help="Workspace directory")
+    sp.add_argument("symbol", help="Symbol name to find callers for")
+    sp.add_argument("--limit", type=int, default=30, help="Maximum references to print")
+    sp.add_argument("--rescan", action="store_true", help="Refresh AST index before lookup")
+    sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    sp.set_defaults(fn=_cmd_callers)
+
+    sp = sub.add_parser("pack", help="Pack query-ranked, token-budgeted codebase context (XML/MD/JSON)")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("-q", "--query", default="", help="Focus query (empty = PageRank structural overview)")
+    sp.add_argument("--budget", type=int, default=12000, help="Target token budget (~4 chars/token)")
+    sp.add_argument("--top", type=int, default=10, help="Max source files to embed")
+    sp.add_argument("--format", choices=("xml", "md", "json"), default="xml", help="Output format")
+    sp.add_argument("--no-map", action="store_true", help="Omit the project symbol map")
+    sp.add_argument("-o", "--output", default=None, help="Write pack to file instead of stdout")
+    sp.add_argument("--stats", action="store_true", help="Print compression stats to stderr")
+    sp.set_defaults(fn=_cmd_pack)
+
+    sp = sub.add_parser("mcp", help="Start zero-dependency MCP stdio server for AI coding agents")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.set_defaults(fn=_cmd_mcp)
+
+    sp = sub.add_parser("impact", help="Compute multi-hop blast-radius impact for a file or symbol")
+    sp.add_argument("workspace", help="Workspace directory")
+    sp.add_argument("target", help="Workspace-relative file path or symbol name")
+    sp.add_argument("--depth", type=int, default=3, help="Max traversal hops (default: 3)")
+    sp.add_argument("--rescan", action="store_true", help="Refresh AST index before analysis")
+    sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    sp.set_defaults(fn=_cmd_impact)
+
+    sp = sub.add_parser("setup", help="Generate or write MCP config for Claude Code, Cursor, Codex, etc.")
+    sp.add_argument(
+        "client",
+        nargs="?",
+        default="claude",
+        choices=("claude", "cursor", "codex", "windsurf", "antigravity"),
+        help="Target AI coding client (default: claude)",
+    )
+    sp.add_argument("--workspace", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument(
+        "--use-python",
+        action="store_true",
+        help="Emit absolute sys.executable -m codelore (avoids PATH issues in GUI apps)",
+    )
+    sp.add_argument(
+        "--write",
+        action="store_true",
+        help="Write/merge into workspace .mcp.json or .cursor/mcp.json",
+    )
+    sp.set_defaults(fn=_cmd_setup)
 
     sp = sub.add_parser("gui", help="Launch the desktop app (pick a folder, configure models)")
     sp.set_defaults(fn=_cmd_gui)

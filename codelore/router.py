@@ -12,6 +12,8 @@ Upgrades over Phase-3 v1:
 """
 from __future__ import annotations
 
+import ast
+import math
 import os
 import re
 import shlex
@@ -19,22 +21,47 @@ import shutil
 import subprocess
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .ast_engine import ASTEngine, load_cache
+from .ast_engine import LANGUAGE_EXTENSIONS, ASTEngine
 from .config import CodeloreConfig
 from .embed import EmbeddingEngine
 from .llm_client import DEFAULT_DECODER_MODEL, OllamaClient, OllamaError, create_client
 from .patch import PATCH_FORMAT_INSTRUCTION, FilePatch, apply_patch, parse_patch
 from .semantic import SemanticEngine
+from .symbol_index import SymbolIndex
 
 DECODER_TIMEOUT_S = 600
 VERIFY_TIMEOUT_S = 300
 QUERY_TOKEN_RE = re.compile(r"[a-zA-Z_][a-zA-Z0-9_./\\-]*")
-MENTION_RE = re.compile(r"@([A-Za-z0-9_][A-Za-z0-9_./\\-]*\.py)")
+_CAMEL_SPLIT_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\b)|[A-Z]?[a-z]+|[0-9]+")
+_MENTION_EXTS = "|".join(re.escape(ext.lstrip(".")) for ext in sorted(LANGUAGE_EXTENSIONS))
+MENTION_RE = re.compile(rf"@([A-Za-z0-9_][A-Za-z0-9_./\\-]*\.(?:{_MENTION_EXTS}))", re.IGNORECASE)
+_LANG_FENCE: dict[str, str] = {
+    "python": "python",
+    "javascript": "javascript",
+    "typescript": "typescript",
+    "go": "go",
+    "rust": "rust",
+    "java": "java",
+    "kotlin": "kotlin",
+    "c": "c",
+    "cpp": "cpp",
+    "csharp": "csharp",
+    "ruby": "ruby",
+    "lua": "lua",
+    "php": "php",
+    "swift": "swift",
+    "shell": "bash",
+    "sql": "sql",
+    "json": "json",
+}
+RRF_K = 40.0
+BM25_K1 = 1.5
 EDIT_INTENT_RE = re.compile(
     r"\b(add|fix|refactor|rewrite|modify|implement|remove|delete|update|change|rename|create|write|insert|build|patch)\b",
     re.IGNORECASE,
@@ -143,6 +170,340 @@ class FixResult:
     final_error: str = ""
 
 
+# Field hyperparameters for BM25F: (weight, length-normalization b)
+_BM25F_FIELDS: tuple[tuple[str, float, float], ...] = (
+    ("path", 3.5, 0.40),
+    ("symbols", 3.4, 0.50),
+    ("docs", 2.2, 0.60),
+    ("semantic", 2.0, 0.50),
+    ("refs", 0.7, 0.70),
+)
+
+
+_TEST_PATH_RE = re.compile(
+    r"(?:^|/)(?:tests?|__tests__|spec|specs)/|(?:^|/)test_[^/]+$|_(?:test|spec)\.[^/]+$|\.(?:test|spec)\.[^/]+$",
+    re.IGNORECASE,
+)
+_TEST_QUERY_TOKENS = frozenset({"test", "tests", "testing", "pytest", "unittest", "spec", "specs", "mock", "fixture"})
+
+
+def _is_test_path(relpath: str) -> bool:
+    return bool(_TEST_PATH_RE.search(relpath))
+
+
+class _BM25FIndex:
+    """In-memory inverted BM25F index with bigram proximity & query coordination."""
+
+    def __init__(self, skeletons: dict[str, dict[str, Any]]):
+        self.num_docs = len(skeletons)
+        self._docs: dict[str, dict[str, tuple[Counter[str], Counter[str], int]]] = {}
+        self._exact_symbols: dict[str, set[str]] = {}
+        self._exact_files: dict[str, set[str]] = {}
+        self._symbol_parts: dict[str, list[frozenset[str]]] = {}
+        self._doc_bigrams: dict[str, frozenset[tuple[str, str]]] = {}
+        self._postings: dict[str, set[str]] = {}
+        self._df: Counter[str] = Counter()
+        self._idf_cache: dict[str, float] = {}
+        self._avg_len: dict[str, float] = {}
+
+        field_totals: dict[str, int] = {name: 0 for name, _, _ in _BM25F_FIELDS}
+
+        for relpath, skel in skeletons.items():
+            exact_syms: set[str] = set()
+            exact_files: set[str] = set()
+            sym_part_sets: list[frozenset[str]] = []
+            seen_sym_sets: set[frozenset[str]] = set()
+            bigrams: set[tuple[str, str]] = set()
+
+            def _add_bigrams_from_seq(seq: list[str]) -> None:
+                stems = [
+                    CodeloreRouter._stem_token(p)
+                    for p in seq
+                    if len(p) >= 3 and p not in STOP_WORDS and not p.isdigit()
+                ]
+                for i in range(len(stems) - 1):
+                    if stems[i] != stems[i + 1]:
+                        bigrams.add((stems[i], stems[i + 1]))
+
+            def _record_sym_parts(name: str) -> None:
+                split_parts = CodeloreRouter._split_identifier(name)
+                _add_bigrams_from_seq(split_parts)
+                parts = frozenset(
+                    CodeloreRouter._stem_token(p)
+                    for p in split_parts
+                    if len(p) >= 3 and p not in STOP_WORDS and not p.isdigit()
+                )
+                if len(parts) >= 2 and parts not in seen_sym_sets:
+                    seen_sym_sets.add(parts)
+                    sym_part_sets.append(parts)
+
+            base = relpath.rsplit("/", 1)[-1].lower()
+            exact_files.add(base)
+            stem_base = os.path.splitext(base)[0]
+            if len(stem_base) >= 3:
+                exact_files.add(stem_base)
+            exact_files.add(relpath.lower())
+            _add_bigrams_from_seq(CodeloreRouter._split_identifier(relpath))
+
+            # Collect field raw texts
+            path_tokens = self._tokenize_field(relpath, include_whole=True)
+
+            sym_raws: list[str] = []
+            doc_raws: list[str] = []
+            ref_raws: list[str] = []
+
+            mod_doc = skel.get("module_doc")
+            if isinstance(mod_doc, str) and mod_doc:
+                doc_raws.append(mod_doc)
+
+            for cls in skel.get("classes") or []:
+                cname = str(cls.get("name") or "")
+                if cname:
+                    sym_raws.append(cname)
+                    exact_syms.add(cname.lower())
+                    _record_sym_parts(cname)
+                if cls.get("doc"):
+                    doc_raws.append(str(cls["doc"]))
+                for base_cls in cls.get("bases") or []:
+                    doc_raws.append(str(base_cls))
+                for m in cls.get("methods") or []:
+                    mname = str(m.get("name") or "")
+                    if mname:
+                        sym_raws.append(mname)
+                        exact_syms.add(mname.lower())
+                        _record_sym_parts(mname)
+                        if cname:
+                            exact_syms.add(f"{cname}.{mname}".lower())
+                    if m.get("doc"):
+                        doc_raws.append(str(m["doc"]))
+                    if m.get("signature"):
+                        doc_raws.append(str(m["signature"]))
+                    for dec in m.get("decorators") or []:
+                        doc_raws.append(str(dec))
+                    for callee in m.get("calls") or []:
+                        ref_raws.append(str(callee))
+
+            for fn in skel.get("functions") or []:
+                fname = str(fn.get("name") or "")
+                if fname:
+                    sym_raws.append(fname)
+                    exact_syms.add(fname.lower())
+                    _record_sym_parts(fname)
+                if fn.get("doc"):
+                    doc_raws.append(str(fn["doc"]))
+                if fn.get("signature"):
+                    doc_raws.append(str(fn["signature"]))
+                for dec in fn.get("decorators") or []:
+                    doc_raws.append(str(dec))
+                for callee in fn.get("calls") or []:
+                    ref_raws.append(str(callee))
+
+            for var in skel.get("variables") or []:
+                vname = str(var.get("name") or "")
+                if vname:
+                    sym_raws.append(vname)
+                    exact_syms.add(vname.lower())
+                    _record_sym_parts(vname)
+                if var.get("annotation"):
+                    doc_raws.append(str(var["annotation"]))
+
+            for imp in skel.get("imports") or []:
+                if imp.get("module"):
+                    ref_raws.append(str(imp["module"]))
+                if imp.get("name"):
+                    ref_raws.append(str(imp["name"]))
+
+            for r in skel.get("references") or []:
+                ref_raws.append(str(r))
+
+            raw_semantic = skel.get("semantic")
+            sem_text = str(raw_semantic.get("summary", "")) if isinstance(raw_semantic, dict) else ""
+
+            for text_piece in doc_raws:
+                _add_bigrams_from_seq(CodeloreRouter._split_identifier(text_piece))
+            if sem_text:
+                _add_bigrams_from_seq(CodeloreRouter._split_identifier(sem_text))
+
+            field_map: dict[str, tuple[Counter[str], Counter[str], int]] = {
+                "path": path_tokens,
+                "symbols": self._tokenize_field(" ".join(sym_raws), include_whole=True),
+                "docs": self._tokenize_field(" ".join(doc_raws), include_whole=False),
+                "semantic": self._tokenize_field(sem_text, include_whole=False),
+                "refs": self._tokenize_field(" ".join(ref_raws), include_whole=True),
+            }
+            self._docs[relpath] = field_map
+            self._exact_symbols[relpath] = exact_syms
+            self._exact_files[relpath] = exact_files
+            self._symbol_parts[relpath] = sym_part_sets
+            self._doc_bigrams[relpath] = frozenset(bigrams)
+
+            doc_stems: set[str] = set()
+            for fname_key, (_exact_c, stem_c, flen) in field_map.items():
+                field_totals[fname_key] += flen
+                doc_stems.update(stem_c.keys())
+            for st in doc_stems:
+                self._df[st] += 1
+                self._postings.setdefault(st, set()).add(relpath)
+
+        denom = max(1, self.num_docs)
+        for name, _, _ in _BM25F_FIELDS:
+            self._avg_len[name] = max(1.0, field_totals[name] / denom)
+
+    @staticmethod
+    def _tokenize_field(text: str, *, include_whole: bool) -> tuple[Counter[str], Counter[str], int]:
+        if not text:
+            return Counter(), Counter(), 0
+        exact_c: Counter[str] = Counter()
+        stem_c: Counter[str] = Counter()
+        length = 0
+        for m in QUERY_TOKEN_RE.finditer(text):
+            raw = m.group(0)
+            low = raw.lower().strip("._/\\-")
+            if include_whole and len(low) >= 3 and low not in STOP_WORDS:
+                exact_c[low] += 1
+                stem_c[CodeloreRouter._stem_token(low)] += 1
+                length += 1
+            pieces = CodeloreRouter._split_identifier(raw)
+            for p in pieces:
+                if len(p) < 3 or p in STOP_WORDS or p.isdigit():
+                    continue
+                if include_whole and p == low:
+                    continue
+                exact_c[p] += 1
+                stem_c[CodeloreRouter._stem_token(p)] += 1
+                length += 1
+        return exact_c, stem_c, length
+
+    def _idf(self, stem: str) -> float:
+        cached = self._idf_cache.get(stem)
+        if cached is not None:
+            return cached
+        df = self._df.get(stem, 0)
+        val = math.log(1.0 + (self.num_docs - df + 0.5) / (df + 0.5))
+        self._idf_cache[stem] = val
+        return val
+
+    def candidate_paths(self, query_tokens: list[str]) -> set[str]:
+        """Return only files sharing at least one query stem via inverted postings."""
+        cands: set[str] = set()
+        for tok in query_tokens:
+            st = CodeloreRouter._stem_token(tok)
+            hits = self._postings.get(st)
+            if hits:
+                cands.update(hits)
+        return cands
+
+    def score(
+        self,
+        relpath: str,
+        query_tokens: list[str],
+        query_bigrams: tuple[tuple[str, str], ...] = (),
+    ) -> tuple[float, list[str]]:
+        """Compute BM25F + exact bonus + symbol co-occurrence + bigram proximity + coord."""
+        if not query_tokens:
+            return 0.0, []
+        doc = self._docs.get(relpath)
+        if doc is None:
+            return 0.0, []
+        exact_syms = self._exact_symbols[relpath]
+        exact_files = self._exact_files[relpath]
+
+        total = 0.0
+        matches: list[str] = []
+        seen_matches: set[str] = set()
+        matched_stems: set[str] = set()
+        unique_q_stems: set[str] = set()
+
+        for tok in query_tokens:
+            stem = CodeloreRouter._stem_token(tok)
+            unique_q_stems.add(stem)
+            idf = self._idf(stem)
+            pseudo_tf = 0.0
+
+            for fname, weight, b in _BM25F_FIELDS:
+                exact_c, stem_c, flen = doc[fname]
+                if flen == 0:
+                    continue
+                tf_exact = exact_c.get(tok, 0)
+                if tf_exact > 0:
+                    eff_tf = float(tf_exact)
+                else:
+                    tf_stem = stem_c.get(stem, 0)
+                    if tf_stem <= 0:
+                        continue
+                    eff_tf = 0.72 * float(tf_stem)
+
+                norm = 1.0 - b + b * (flen / self._avg_len[fname])
+                pseudo_tf += weight * (eff_tf / norm)
+                tag = f"{fname}:{tok}"
+                if tag not in seen_matches:
+                    seen_matches.add(tag)
+                    matches.append(tag)
+
+            if pseudo_tf > 0.0:
+                matched_stems.add(stem)
+                total += idf * (pseudo_tf * (BM25_K1 + 1.0)) / (pseudo_tf + BM25_K1)
+
+            # Exact-identifier / exact-filename bonus
+            if tok in exact_files:
+                matched_stems.add(stem)
+                total += 2.6 * idf
+                tag = f"exact_file:{tok}"
+                if tag not in seen_matches:
+                    seen_matches.add(tag)
+                    matches.append(tag)
+            elif tok in exact_syms:
+                matched_stems.add(stem)
+                total += 2.4 * idf
+                tag = f"exact_sym:{tok}"
+                if tag not in seen_matches:
+                    seen_matches.add(tag)
+                    matches.append(tag)
+
+        if total <= 0.0:
+            return 0.0, []
+
+        # Single-symbol co-occurrence coverage bonus (Zoekt/Blackbird principle):
+        # a single defined symbol matching 2+ distinct query stems is far higher
+        # precision than scattered hits across unrelated generic names.
+        sym_sets = self._symbol_parts.get(relpath)
+        if sym_sets:
+            best_cooc = 0.0
+            for s_parts in sym_sets:
+                overlap = s_parts & unique_q_stems
+                if len(overlap) >= 2:
+                    coverage = len(overlap) / len(s_parts)
+                    multi_scale = 1.0 + 0.35 * (len(overlap) - 1)
+                    cooc = 3.2 * coverage * multi_scale * sum(self._idf(st) for st in overlap)
+                    if cooc > best_cooc:
+                        best_cooc = cooc
+            if best_cooc > 0.0:
+                total += best_cooc
+                matches.append("sym_cooc")
+
+        # Adjacent bigram phrase proximity bonus
+        if query_bigrams:
+            doc_bg = self._doc_bigrams.get(relpath)
+            if doc_bg:
+                phrase_bonus = 0.0
+                for bg in query_bigrams:
+                    if bg in doc_bg:
+                        phrase_bonus += 1.6 * 0.5 * (self._idf(bg[0]) + self._idf(bg[1]))
+                if phrase_bonus > 0.0:
+                    total += phrase_bonus
+                    matches.append("phrase")
+
+        # IDF-weighted query-coverage coordination factor (Lucene coord):
+        # rewards files covering a larger share of distinct query concepts.
+        total_q_idf = sum(self._idf(st) for st in unique_q_stems)
+        if total_q_idf > 0.0 and len(unique_q_stems) >= 2:
+            matched_idf = sum(self._idf(st) for st in matched_stems)
+            coord = 0.65 + 0.35 * (matched_idf / total_q_idf)
+            total *= coord
+
+        return total, matches
+
+
 class CodeloreRouter:
     """Orchestrates ast + semantic channels into a single decoder prompt."""
 
@@ -158,6 +519,7 @@ class CodeloreRouter:
         temperature: float = 0.2,
         config: CodeloreConfig | None = None,
         num_predict: int | None = None,
+        enable_embeddings: bool = True,
     ):
         import os
 
@@ -185,11 +547,16 @@ class CodeloreRouter:
             or int(os.environ.get("CODELORE_MAX_TOKENS", "768") or 768)
         )
         self._embedder: EmbeddingEngine | None = None
-        self._embed_checked = False
+        self._embed_checked = not enable_embeddings
+        self._bm25_cache_key: tuple[int, int] | None = None
+        self._bm25_index: _BM25FIndex | None = None
+        self._graph_cache_key: tuple[int, int] | None = None
+        self._graph_cache: dict[str, set[str]] | None = None
         self.history: list[tuple[str, str]] = []  # (user_query, answer)
-        # Initialize embedding subsystem immediately so ranking_mode is accurate
-        # (cheap when disabled: one list_models call + one embed probe).
-        self._bootstrap_embeddings()
+        if enable_embeddings:
+            # Initialize embedding subsystem immediately so ranking_mode is accurate
+            # (cheap when disabled: one list_models call + one embed probe).
+            self._bootstrap_embeddings()
 
     @property
     def decoder_client(self) -> Any:
@@ -286,56 +653,251 @@ class CodeloreRouter:
     # ------------------------------------------------------------------
 
     @staticmethod
+    def _stem_token(tok: str) -> str:
+        """Lightweight, zero-dep suffix normalizer for code-search English words.
+
+        Maps inflected query words ("embeddings", "retries", "dispatches",
+        "sealed", "writing", "compaction") to a shared root so lexical search
+        matches canonical symbol names without hurting exact-match precedence.
+        """
+        t = tok.lower()
+        if len(t) <= 3:
+            return t
+        if t.endswith("ies") and len(t) > 4:
+            t = t[:-3] + "y"
+        elif t.endswith("ied") and len(t) > 4:
+            t = t[:-3] + "y"
+        else:
+            for suffix in ("ation", "ition", "ments", "ment", "ness", "ings", "ing", "ers", "ed", "es"):
+                if t.endswith(suffix) and len(t) - len(suffix) >= 3:
+                    t = t[: -len(suffix)]
+                    if len(t) >= 4 and t[-1] == t[-2] and t[-1] not in ("s", "l"):
+                        t = t[:-1]
+                    break
+            else:
+                if t.endswith("s") and not t.endswith("ss") and len(t) > 3:
+                    t = t[:-1]
+        # Silent trailing 'e' normalization ("write"/"writing" -> "writ", "cache"/"caching" -> "cach")
+        if len(t) >= 4 and t.endswith("e") and t[-2] not in "aeiouy":
+            t = t[:-1]
+        return t
+
+    @staticmethod
+    def _split_identifier(raw: str) -> list[str]:
+        """Split camelCase, PascalCase, snake_case, kebab-case, and paths into sub-tokens."""
+        pieces: list[str] = []
+        for seg in re.split(r"[/\\._:\-\s]+", raw):
+            if not seg:
+                continue
+            parts = _CAMEL_SPLIT_RE.findall(seg)
+            if parts:
+                pieces.extend(p.lower() for p in parts if p)
+            else:
+                pieces.append(seg.lower())
+        return pieces
+
+    @staticmethod
+    def _extract_code_units(
+        text: str,
+        skeleton: dict[str, Any] | None = None,
+    ) -> list[tuple[int, int, str]]:
+        """Extract AST/block-bounded structural units: (start_line, end_line, body).
+
+        Uses Python's ``ast`` module (or skeleton spans for brace languages) so
+        chunks never bisect a function or class definition mid-body.
+        """
+        lines = text.splitlines()
+        if not lines:
+            return []
+
+        spans: list[tuple[int, int]] = []
+        lang = str(skeleton.get("language") or "") if isinstance(skeleton, dict) else ""
+
+        # 1. Use explicit skeleton spans when available (works for Python + brace langs)
+        if isinstance(skeleton, dict) and not skeleton.get("parse_error"):
+            for cls in skeleton.get("classes") or []:
+                s = int(cls.get("lineno") or cls.get("line") or 0)
+                e = int(cls.get("end_lineno") or s)
+                if s >= 1 and e >= s:
+                    # Include up to 2 decorator lines immediately preceding a Python class
+                    while s > 1 and lines[s - 2].lstrip().startswith("@"):
+                        s -= 1
+                    spans.append((s, min(e, len(lines))))
+            for fn in skeleton.get("functions") or []:
+                s = int(fn.get("lineno") or fn.get("line") or 0)
+                e = int(fn.get("end_lineno") or s)
+                if s >= 1 and e >= s:
+                    while s > 1 and lines[s - 2].lstrip().startswith("@"):
+                        s -= 1
+                    spans.append((s, min(e, len(lines))))
+
+        # 2. Direct Python AST parse fallback when no skeleton was passed
+        if not spans and (not lang or lang == "python"):
+            try:
+                tree = ast.parse(text)
+                for node in tree.body:
+                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        s = int(node.lineno)
+                        if node.decorator_list:
+                            s = min(s, *(int(d.lineno) for d in node.decorator_list))
+                        e = int(node.end_lineno or node.lineno)
+                        spans.append((s, min(e, len(lines))))
+            except (SyntaxError, ValueError):
+                pass
+
+        # 3. Direct brace-block scan fallback for TS/JS/Go/Rust/Java/C++ without skeleton
+        if not spans and lang != "python":
+            from .ast_engine import _BRACE_LANG_FUNC_RE, _BRACE_LANG_KEYWORDS, _find_brace_end_line
+
+            for m in _BRACE_LANG_FUNC_RE.finditer(text):
+                name = m.group(1)
+                if name in _BRACE_LANG_KEYWORDS:
+                    continue
+                s = text.count("\n", 0, m.start(0)) + 1
+                e = _find_brace_end_line(text, m.end(2), s)
+                if e > s:
+                    spans.append((s, min(e, len(lines))))
+
+        if not spans:
+            return []
+
+        # Remove spans fully contained inside another span (e.g. methods inside a class)
+        # unless the outer span is very large (> 90 lines), in which case keep methods instead.
+        spans.sort(key=lambda pair: (pair[0], -(pair[1] - pair[0])))
+        filtered: list[tuple[int, int]] = []
+        for s, e in spans:
+            if any(os_ <= s and e <= oe and (oe - os_) <= 90 for os_, oe in filtered):
+                continue
+            filtered.append((s, e))
+
+        # Prepend compact module header/imports before first definition
+        first_def = min(s for s, _ in filtered)
+        units: list[tuple[int, int, str]] = []
+        if first_def > 1:
+            hdr_end = min(first_def - 1, 25)
+            hdr_body = "\n".join(lines[:hdr_end]).strip()
+            if hdr_body:
+                units.append((1, hdr_end, "\n".join(lines[:hdr_end])))
+
+        for s, e in sorted(filtered):
+            body = "\n".join(lines[s - 1 : e])
+            if body.strip():
+                units.append((s, e, body))
+        return units
+
+    @staticmethod
     def _relevant_chunks(
         text: str,
         tokens: list[str],
         budget_chars: int,
         chunk_lines: int = 40,
+        skeleton: dict[str, Any] | None = None,
     ) -> str:
-        """Pick the query-relevant chunks of a file instead of its head.
+        """Pick query-relevant AST-boundary chunks of a file instead of fixed slices.
 
-        File heads routinely miss the answer (e.g. ``resolve_redirects``
-        sits ~600 lines into ``sessions.py``). Chunk-level retrieval - the
-        trick RAG competitors use - scores every ``chunk_lines``-line
-        window by query-token density and keeps the best windows, in file
-        order, within ``budget_chars``.
+        Uses cAST-style structural units (complete functions/classes + compact
+        module header) when available so chunks stay syntactically intact and
+        never bisect the target function. Falls back to fixed ``chunk_lines``
+        windows when a file has no parseable block structure or a matching
+        block exceeds ``budget_chars``.
         """
         lines = text.splitlines()
-        scored: list[tuple[int, int, str]] = []  # (hits, start_line, body)
-        for i in range(0, len(lines), chunk_lines):
-            body = "\n".join(lines[i : i + chunk_lines])
+        if not lines:
+            return ""
+
+        norm_tokens = [t.lower() for t in tokens if t]
+
+        def _score_body(body: str) -> float:
+            if not norm_tokens:
+                return 0.0
             lowered = body.lower()
-            # Occurrence-weighted, capped per token so one repeated word
-            # can't dominate; ties therefore prefer denser chunks, not
-            # the file head.
-            hits = sum(min(lowered.count(t), 5) for t in tokens)
-            scored.append((hits, i + 1, body))
-        # Greedy acceptance by score: the densest chunks win regardless of
-        # where they sit in the file, up to the char budget.
-        picked: list[tuple[int, int, str]] = []
+            first_line = lowered.splitlines()[0] if lowered else ""
+            body_pieces = CodeloreRouter._split_identifier(body)
+            piece_counts = Counter(body_pieces)
+            stem_counts = Counter(CodeloreRouter._stem_token(p) for p in body_pieces)
+
+            score = 0.0
+            for t in norm_tokens:
+                # Exact substring hits (strongest signal, capped so repetition doesn't dominate)
+                exact_hits = min(lowered.count(t), 5)
+                if exact_hits:
+                    score += exact_hits * 2.5
+                    if t in first_line:
+                        score += 4.0  # definition header bonus
+                else:
+                    # Sub-token / stem hit
+                    st = CodeloreRouter._stem_token(t)
+                    sub_hits = min(piece_counts.get(t, 0) + stem_counts.get(st, 0), 4)
+                    if sub_hits:
+                        score += sub_hits * 1.2
+                        if st in first_line:
+                            score += 2.0
+            # Mild length normalization so focused functions beat giant blocks on ties
+            return score / (1.0 + 0.0002 * len(body))
+
+        units = CodeloreRouter._extract_code_units(text, skeleton=skeleton)
+        # Filter to units that actually fit budget; split oversized ones into windows
+        candidates: list[tuple[float, int, str]] = []
+        if units:
+            for s, e, body in units:
+                if len(body) <= budget_chars:
+                    candidates.append((_score_body(body), s, body))
+                else:
+                    # Oversized class/function: keep sliding windows within it
+                    sub_lines = lines[s - 1 : e]
+                    for i in range(0, len(sub_lines), chunk_lines):
+                        w_body = "\n".join(sub_lines[i : i + chunk_lines])
+                        candidates.append((_score_body(w_body), s + i, w_body))
+        else:
+            for i in range(0, len(lines), chunk_lines):
+                body = "\n".join(lines[i : i + chunk_lines])
+                candidates.append((_score_body(body), i + 1, body))
+
+        picked: list[tuple[float, int, str]] = []
+        picked_starts: set[int] = set()
         total = 0
-        for hits, start, body in sorted(scored, key=lambda s: -s[0]):
-            if hits <= 0:
+        for score, start, body in sorted(candidates, key=lambda item: (-item[0], item[1])):
+            if score <= 0:
                 continue
-            if total + len(body) > budget_chars:
+            overhead = len(f"# ~line {start}\n") + 2
+            if total + len(body) + overhead > budget_chars:
                 continue
-            picked.append((hits, start, body))
-            total += len(body) + 1
-        if not picked:
-            picked = scored[:1]
-        picked.sort(key=lambda s: s[1])
+            picked.append((score, start, body))
+            picked_starts.add(start)
+            total += len(body) + overhead
+
+        # If we picked late structural units and have room, also include the
+        # compact module header (imports/doc) so symbols & types stay grounded.
+        if units and picked and 1 not in picked_starts and units[0][0] == 1:
+            hdr_body = units[0][2]
+            overhead = len("# ~line 1\n") + 2
+            if len(hdr_body) <= min(600, budget_chars // 4) and total + len(hdr_body) + overhead <= budget_chars:
+                picked.append((0.0, 1, hdr_body))
+                total += len(hdr_body) + overhead
+
+        if not picked and candidates:
+            # No query hits: return the head units that fit within budget
+            for score, start, body in candidates:
+                overhead = len(f"# ~line {start}\n") + 2
+                if total + len(body) + overhead > budget_chars and picked:
+                    break
+                picked.append((score, start, body[:budget_chars]))
+                total += len(body) + overhead
+
+        picked.sort(key=lambda item: item[1])
         out: list[str] = []
-        for _hits, start, body in picked:
+        for _score, start, body in picked:
             out.append(f"# ~line {start}\n{body}")
-        return "\n".join(out)
+        return "\n\n".join(out)
 
     @staticmethod
     def _query_tokens(query: str, project_name: str | None = None) -> list[str]:
-        """Tokenize the query, dropping stop/filler words and short noise.
+        """Tokenize the query, dropping stop/filler words and splitting identifiers.
 
-        Splits compound tokens like "lazy-load" into both whole ("lazy-load")
-        and parts ("lazy", "load") — the parts match symbols like `LazyLoader`
-        that the whole token never will.
+        Emits both exact compound tokens (e.g. ``CacheInvalidationPolicy``,
+        ``verify_webhook_signature``, ``typing.py``) and their camelCase /
+        snake_case / hyphenated / dotted sub-tokens so natural-language queries
+        hit compound symbols and vice versa.
         """
         skip = STOP_WORDS | QUESTION_FILLER
         if project_name:
@@ -344,7 +906,7 @@ class CodeloreRouter:
         out: list[str] = []
 
         def add(tok: str) -> None:
-            lowered = tok.lower()
+            lowered = tok.lower().strip("._/\\-")
             if len(lowered) < 3 or lowered in skip or lowered.isdigit():
                 return
             if lowered not in seen:
@@ -354,57 +916,125 @@ class CodeloreRouter:
         for m in QUERY_TOKEN_RE.finditer(query):
             raw = m.group(0)
             add(raw)
-            # Split on hyphens so "lazy-load" also yields "lazy" and "load".
-            # Don't split on dots/underscores — "user.posts" is more valuable as whole.
-            if "-" in raw:
-                for piece in raw.split("-"):
-                    add(piece)
+            for piece in CodeloreRouter._split_identifier(raw):
+                add(piece)
         return out
 
     # ------------------------------------------------------------------
     # Import graph (personalized PageRank)
     # ------------------------------------------------------------------
-    # Files are nodes; an edge A -> B exists when A imports B. PageRank with a
-    # per-query personalization vector (seeded from the lexical/embedding base
-    # score) elevates files that are *structurally central* to whatever the
-    # query touches — aider validated this beats flat retrieval on repos where
-    # the relevant file shares no vocabulary with the question.
+    # Files are nodes; an edge A -> B exists when A imports B (Python,
+    # JS/TS, Go, Rust, Java/Kotlin, C/C++). PageRank with a per-query
+    # personalization vector (seeded from BM25F/embedding base score) elevates
+    # files structurally central to whatever the query touches.
 
     def _build_import_graph(self, skeletons: dict[str, dict[str, Any]]) -> dict[str, set[str]]:
         """Map each file to the set of *workspace* files it imports.
 
-        Import records look like {"kind": "import"|"from", "module": "x.y",
-        "name": "..."}. Resolution rules (stdlib-ish names, e.g. ``os``, are
-        simply never found and produce no edge):
-          * absolute import of workspace package:  "pkg.mod"      -> "pkg/mod.py"
-          * from-import of sibling module:         "mod"          -> "mod.py"
-            (anchored at the importing file's package AND at workspace root)
-          * from-import of a name *from* a module: module path first; a bare
-            class/function name never resolves to a file.
+        Supports:
+          * Python absolute imports (``pkg.mod`` -> ``pkg/mod.py`` or ``pkg/mod/__init__.py``)
+          * Python relative imports (``from . import mod``, ``from ..pkg import x``)
+          * JS/TS relative imports (``./rateLimiter``, ``../utils/currencyFormat``)
+          * Go package imports (``"scheduler/cron"`` -> ``scheduler/cron/*.go``)
+          * Rust ``use crate::...`` / ``super::...`` / ``self::...`` / ``mod foo;``
+          * Java/Kotlin dotted imports and C/C++ quoted ``#include "..."``
         """
         if not skeletons:
             return {}
         paths = set(skeletons)
-        # Index: dotted module path -> file, for every plausible root.
-        module_index: dict[str, str] = {}
-        for p in paths:
-            no_ext = p[:-3] if p.endswith(".py") else p
-            dotted = no_ext.replace("/", ".")
-            module_index[dotted] = p
-            # Also index without leading package segments so "orm.session"
-            # resolves inside "lib/sqlalchemy/orm/session.py" workspaces.
-            parts = dotted.split(".")
-            for i in range(1, len(parts)):
-                suffix = ".".join(parts[i:])
-                module_index.setdefault(suffix, p)
 
-        def resolve(importer: str, module: str) -> str | None:
+        # Index: dotted module path -> file (for Python & Java/Kotlin)
+        module_index: dict[str, str] = {}
+        # Index: stem path without extension -> file (for JS/TS/Rust/C/C++)
+        stem_index: dict[str, str] = {}
+        # Index: directory posix path -> list of files in that directory (for Go packages)
+        dir_index: dict[str, list[str]] = {}
+        # Index: basename -> list of files (for C/C++ headers)
+        base_index: dict[str, list[str]] = {}
+
+        for p in sorted(paths):
+            dir_part = p.rsplit("/", 1)[0] if "/" in p else ""
+            dir_index.setdefault(dir_part, []).append(p)
+            base_index.setdefault(p.rsplit("/", 1)[-1], []).append(p)
+
+            stem, ext = os.path.splitext(p)
+            stem_index.setdefault(stem, p)
+            if stem.endswith("/index"):
+                stem_index.setdefault(stem[:-6], p)
+            if stem.endswith("/mod"):
+                stem_index.setdefault(stem[:-4], p)
+
+            if ext in (".py", ".pyi"):
+                dotted = stem.replace("/", ".")
+                module_index[dotted] = p
+                if stem.endswith("/__init__"):
+                    pkg_dotted = stem[:-9].replace("/", ".")
+                    if pkg_dotted:
+                        module_index.setdefault(pkg_dotted, p)
+                parts = dotted.split(".")
+                for i in range(1, len(parts)):
+                    suffix = ".".join(parts[i:])
+                    module_index.setdefault(suffix, p)
+            elif ext in (".java", ".kt", ".kts"):
+                dotted = stem.replace("/", ".")
+                module_index.setdefault(dotted, p)
+                parts = dotted.split(".")
+                for i in range(1, len(parts)):
+                    module_index.setdefault(".".join(parts[i:]), p)
+
+        def _norm_posix(base_dir: str, rel_target: str) -> str:
+            parts = [seg for seg in (f"{base_dir}/{rel_target}" if base_dir else rel_target).split("/") if seg and seg != "."]
+            stack: list[str] = []
+            for seg in parts:
+                if seg == "..":
+                    if stack:
+                        stack.pop()
+                else:
+                    stack.append(seg)
+            return "/".join(stack)
+
+        def _resolve_python(importer: str, imp: dict[str, Any]) -> str | None:
+            module = str(imp.get("module") or "")
+            name = str(imp.get("name") or "")
+            level = int(imp.get("level") or 0)
+            if level == 0 and module.startswith("."):
+                # Backwards compatibility with v2 caches lacking explicit level
+                level = len(module) - len(module.lstrip("."))
+                module = module.lstrip(".")
+            elif level > 0 and module == "." * level:
+                module = ""
+
+            if level > 0:
+                pkg_parts = importer.rsplit("/", 1)[0].split("/") if "/" in importer else []
+                up = level - 1
+                if up > len(pkg_parts):
+                    return None
+                anchor_parts = pkg_parts[: len(pkg_parts) - up] if up > 0 else pkg_parts
+                anchor = ".".join(anchor_parts)
+                candidates: list[str] = []
+                if module and name and name != "*":
+                    candidates.append(f"{anchor}.{module}.{name}" if anchor else f"{module}.{name}")
+                if module:
+                    candidates.append(f"{anchor}.{module}" if anchor else module)
+                if name and name != "*":
+                    candidates.append(f"{anchor}.{name}" if anchor else name)
+                for cand in candidates:
+                    hit = module_index.get(cand)
+                    if hit is not None:
+                        return hit
+                return None
+
             if not module:
                 return None
+            # Prefer full "module.name" when importing a submodule (`from pkg import submod`)
+            if name and name != "*":
+                sub_hit = module_index.get(f"{module}.{name}")
+                if sub_hit is not None:
+                    return sub_hit
             direct = module_index.get(module)
             if direct is not None:
                 return direct
-            # Relative resolution: anchor module at importer's package dir.
+            # Relative fallback for unqualified sibling imports
             prefix = importer.rsplit("/", 1)[0].replace("/", ".") if "/" in importer else ""
             while prefix:
                 cand = module_index.get(f"{prefix}.{module}")
@@ -413,14 +1043,89 @@ class CodeloreRouter:
                 prefix = prefix.rsplit(".", 1)[0] if "." in prefix else ""
             return None
 
+        def _resolve_polyglot(importer: str, lang: str, imp: dict[str, Any]) -> list[str]:
+            module = str(imp.get("module") or "").strip()
+            if not module:
+                return []
+            imp_dir = importer.rsplit("/", 1)[0] if "/" in importer else ""
+
+            if lang in ("javascript", "typescript"):
+                if module.startswith("."):
+                    norm = _norm_posix(imp_dir, module)
+                    stem = os.path.splitext(norm)[0] if norm.endswith((".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs")) else norm
+                    hit = stem_index.get(stem) or (norm if norm in paths else None)
+                    return [hit] if hit else []
+                # Workspace alias / bare subpath
+                cleaned = module.lstrip("@~/")
+                for cand_stem, cand_path in stem_index.items():
+                    if cand_stem == cleaned or cand_stem.endswith("/" + cleaned):
+                        return [cand_path]
+                return []
+
+            if lang == "go":
+                # Match directory whose posix path equals or ends with the import path
+                hits: list[str] = []
+                for dpath, dfiles in dir_index.items():
+                    if dpath and (dpath == module or module.endswith("/" + dpath) or dpath.endswith("/" + module)):
+                        hits.extend(f for f in dfiles if f.endswith(".go"))
+                return hits
+
+            if lang == "rust":
+                # crate::foo::bar -> foo/bar.rs or foo.rs (anchored at crate src/)
+                parts = [seg for seg in module.split("::") if seg]
+                if not parts:
+                    return []
+                src_root = ""
+                if "/src/" in importer:
+                    src_root = importer.split("/src/", 1)[0] + "/src"
+                elif importer.startswith("src/"):
+                    src_root = "src"
+                if parts[0] == "crate":
+                    rel_parts = parts[1:]
+                    anchor = src_root
+                elif parts[0] == "self":
+                    rel_parts = parts[1:]
+                    anchor = imp_dir
+                elif parts[0] == "super":
+                    rel_parts = parts[1:]
+                    anchor = imp_dir.rsplit("/", 1)[0] if "/" in imp_dir else ""
+                else:
+                    return []
+                # Try longest prefix down to 1 segment (last segment is often a struct/fn)
+                for end in range(len(rel_parts), 0, -1):
+                    sub = "/".join(rel_parts[:end])
+                    cand = f"{anchor}/{sub}" if anchor else sub
+                    hit = stem_index.get(cand)
+                    if hit is not None:
+                        return [hit]
+                return []
+
+            if lang in ("java", "kotlin"):
+                hit = module_index.get(module)
+                return [hit] if hit else []
+
+            if lang in ("c", "cpp"):
+                norm = _norm_posix(imp_dir, module)
+                if norm in paths:
+                    return [norm]
+                base = module.rsplit("/", 1)[-1]
+                cands = base_index.get(base, [])
+                return cands[:1] if len(cands) == 1 else []
+
+            return []
+
         graph: dict[str, set[str]] = {p: set() for p in paths}
         for p, skel in skeletons.items():
+            lang = str(skel.get("language") or "python")
             for imp in skel.get("imports", []):
-                module = str(imp.get("module") or "")
-                # "from x import name": the edge is to module x, not to name.
-                target = resolve(p, module)
-                if target is not None and target != p:
-                    graph[p].add(target)
+                if lang == "python":
+                    target = _resolve_python(p, imp)
+                    if target is not None and target != p:
+                        graph[p].add(target)
+                else:
+                    for target in _resolve_polyglot(p, lang, imp):
+                        if target and target != p:
+                            graph[p].add(target)
         return graph
 
     @staticmethod
@@ -430,42 +1135,46 @@ class CodeloreRouter:
         damping: float = GRAPH_DAMPING,
         iterations: int = GRAPH_ITERATIONS,
     ) -> dict[str, float]:
-        """Personalized PageRank in pure Python (power iteration).
+        """Personalized PageRank in pure Python (array-indexed power iteration).
 
         ``personalization`` need not be normalized; it is L1-normalized here.
         When it is all-zero the teleport distribution is uniform, i.e. plain
-        PageRank. Dangling nodes (no out-edges) distribute their mass via the
-        personalization vector, which keeps the math honest on real repos
-        (most leaf files import nothing in-workspace).
+        PageRank. Dangling nodes distribute mass via the personalization vector.
         """
         nodes = list(graph)
         n = len(nodes)
         if n == 0:
             return {}
-        total_personalization = sum(max(0.0, v) for v in personalization.values())
-        if total_personalization > 0:
-            teleport = {
-                k: max(0.0, personalization.get(k, 0.0)) / total_personalization
-                for k in nodes
-            }
-        else:
-            teleport = dict.fromkeys(nodes, 1.0 / n)
+        idx_of = {k: i for i, k in enumerate(nodes)}
+        out_edges: list[tuple[int, ...]] = [
+            tuple(idx_of[d] for d in graph[k] if d in idx_of) for k in nodes
+        ]
+        dangling_idx = [i for i, outs in enumerate(out_edges) if not outs]
 
-        ranks = dict.fromkeys(nodes, 1.0 / n)
+        raw_p = [max(0.0, personalization.get(k, 0.0)) for k in nodes]
+        total_p = sum(raw_p)
+        if total_p > 0.0:
+            inv_p = 1.0 / total_p
+            teleport = [v * inv_p for v in raw_p]
+        else:
+            teleport = [1.0 / n] * n
+
+        ranks = [1.0 / n] * n
+        one_minus_d = 1.0 - damping
         for _ in range(iterations):
-            new = {k: (1.0 - damping) * teleport[k] for k in nodes}
-            dangling_mass = damping * sum(ranks[k] for k in nodes if not graph[k])
-            for k in nodes:
-                new[k] += dangling_mass * teleport[k]
-            for src in nodes:
-                outs = graph[src]
-                if not outs:
-                    continue
-                share = damping * ranks[src] / len(outs)
-                for dst in outs:
-                    new[dst] += share
+            dangling_mass = damping * sum(ranks[i] for i in dangling_idx)
+            base_scale = one_minus_d + dangling_mass
+            new = [base_scale * teleport[i] for i in range(n)]
+            for src, outs in enumerate(out_edges):
+                if outs:
+                    share = damping * ranks[src] / len(outs)
+                    for dst in outs:
+                        new[dst] += share
+            delta = sum(abs(new[i] - ranks[i]) for i in range(n))
             ranks = new
-        return ranks
+            if delta < 1e-5:
+                break
+        return {nodes[i]: ranks[i] for i in range(n)}
 
     def _graph_scores(
         self,
@@ -474,14 +1183,23 @@ class CodeloreRouter:
     ) -> dict[str, float]:
         """PageRank ranks normalized to [0, 1]; personalization from base scores.
 
-        Generic "hub" modules (``typing.py`` — imported by everyone, importing
-        no one) attract disproportionate PageRank without adding
-        query-specific signal. We cap any node whose out-degree is 0 and whose
-        in-degree exceeds half the graph at half the next-best score: true
-        hubs like ``orm/__init__.py`` re-export many modules (high out-degree)
-        and are unaffected.
+        Combines workspace import edges with unambiguous cross-file symbol
+        call/inheritance edges from :class:`SymbolIndex`. Generic "hub" sinks
+        (``typing.py`` — imported by everyone, importing no one) are capped at
+        half the next-best score so utility sinks cannot hijack ranking.
         """
-        graph = self._build_import_graph(skeletons)
+        cache_key = (id(skeletons), len(skeletons))
+        if self._graph_cache_key == cache_key and self._graph_cache is not None:
+            graph = self._graph_cache
+        else:
+            graph = self._build_import_graph(skeletons)
+            ref_graph = SymbolIndex.from_skeletons(skeletons).reference_graph()
+            for src, dsts in ref_graph.items():
+                if src in graph:
+                    graph[src].update(d for d in dsts if d in graph and d != src)
+            self._graph_cache_key = cache_key
+            self._graph_cache = graph
+
         if not any(graph.values()):
             return {}
         ranks = self._pagerank(graph, base_scores)
@@ -507,87 +1225,17 @@ class CodeloreRouter:
             out[p] = r / peak
         return out
 
-    def _score_file(
-        self,
-        relpath: str,
-        skeleton: dict[str, Any],
-        query_tokens: list[str],
-        embed_scores: dict[str, float] | None,
-        max_lexical: float,
-    ) -> RankedFile:
-        path_hits = 0
-        symbol_hits = 0
-        semantic_hits = 0
-        matches: list[str] = []
-
-        path_lower = relpath.lower()
-        symbols_text_parts: list[str] = []
-        for imp in skeleton.get("imports", []):
-            symbols_text_parts.append(str(imp.get("name", "") or ""))
-            symbols_text_parts.append(str(imp.get("module", "") or ""))
-        for fn in skeleton.get("functions", []):
-            symbols_text_parts.append(str(fn.get("name", "") or ""))
-        for cls in skeleton.get("classes", []):
-            symbols_text_parts.append(str(cls.get("name", "") or ""))
-            for m in cls.get("methods", []):
-                symbols_text_parts.append(str(m.get("name", "") or ""))
-        for var in skeleton.get("variables", []):
-            symbols_text_parts.append(str(var.get("name", "") or ""))
-        symbols_blob = " ".join(symbols_text_parts).lower()
-
-        raw_semantic = skeleton.get("semantic")
-        semantic = raw_semantic if isinstance(raw_semantic, dict) else {}
-        sem_blob = str(semantic.get("summary", "")).lower()
-
-        for tok in query_tokens:
-            # Word-boundary match in path: "pool" should hit "pool.py" but not
-            # "pool_cleaner.py" unless the token is the full path segment.
-            if re.search(rf"(?<![a-z0-9_]){re.escape(tok)}(?![a-z0-9_])", path_lower):
-                path_hits += 1
-                matches.append(f"path:{tok}")
-            # Symbols use word-boundary too — "connect" shouldn't match "connection"
-            # when the token is "connect", otherwise every CRUD method matches.
-            if re.search(rf"(?<![a-z0-9_]){re.escape(tok)}(?![a-z0-9_])", symbols_blob):
-                symbol_hits += 1
-                matches.append(f"symbol:{tok}")
-            # Semantic summaries are prose, so substring match is fine here;
-            # we accept "lazy"+"lazyload" linking.
-            if sem_blob and tok in sem_blob:
-                semantic_hits += 1
-                matches.append(f"sem:{tok}")
-
-        lexical = path_hits * 3.0 + symbol_hits * 2.0 + semantic_hits * 1.0
-        embed_sim = (embed_scores or {}).get(relpath)
-
-        if embed_sim is not None and max_lexical > 0:
-            # Normalize lexical into [0, 1] relative to best. Blend varies by
-            # signal strength: when lexical is strong, trust it; when lexical
-            # is weak (paraphrasey queries), let embeddings dominate.
-            lex_normalized = lexical / max_lexical
-            # If lexical score is 0 (no word-boundary match), defer almost
-            # entirely to the embedding - that's exactly when lexical fails.
-            if lexical == 0:
-                score = 0.15 * 0 + 0.85 * embed_sim
-            else:
-                score = 0.45 * lex_normalized + 0.55 * embed_sim
-        elif embed_sim is not None:
-            score = embed_sim  # no lexical signal
-        else:
-            score = lexical
-
-        return RankedFile(
-            path=relpath,
-            score=score,
-            matches=matches,
-            skeleton=skeleton,
-            semantic=semantic,
-            embed_score=embed_sim,
-        )
+    def _get_bm25_index(self, skeletons: dict[str, dict[str, Any]]) -> _BM25FIndex:
+        cache_key = (id(skeletons), len(skeletons))
+        if self._bm25_cache_key == cache_key and self._bm25_index is not None:
+            return self._bm25_index
+        idx = _BM25FIndex(skeletons)
+        self._bm25_cache_key = cache_key
+        self._bm25_index = idx
+        return idx
 
     def rank(self, query: str) -> list[RankedFile]:
-        """Rank every cached file, descending. Embeddings blended when enabled."""
-        # Derive project name from workspace dir so we can suppress its tokens.
-        # "sqlalchemy" matching every single file's semantic summary is noise.
+        """Rank every cached file using BM25F + RRF Embeddings + Personalized PageRank."""
         project_name = self.ast.workspace.name.lower() or None
         tokens = self._query_tokens(query, project_name=project_name)
         skeletons = self.ast.all_skeletons()
@@ -598,19 +1246,83 @@ class CodeloreRouter:
         if self.embedder and self.embedder.enabled:
             embed_scores = self.embedder.rank(query)
 
-        lexical_scores = [
-            (self._score_file(p, s, tokens, embed_scores=None, max_lexical=1.0), p, s)
-            for p, s in skeletons.items()
-        ]
-        max_lex = max((rf.score for rf, _, _ in lexical_scores), default=1.0)
-        ranked = [
-            self._score_file(p, s, tokens, embed_scores, max_lex) for p, s in skeletons.items()
-        ]
+        bm25_index = self._get_bm25_index(skeletons)
+        wants_tests = bool(set(tokens) & _TEST_QUERY_TOKENS)
 
-        # Third signal: personalized PageRank over the import graph. The
-        # personalization vector is each file's blended base score, so the
-        # graph amplifies files *structurally connected* to the best lexical
-        # / embedding hits rather than running off on its own.
+        # Extract ordered query stem bigrams for phrase proximity matching
+        q_stem_seq = [
+            self._stem_token(p)
+            for p in self._split_identifier(query)
+            if len(p) >= 3 and p not in STOP_WORDS and p not in QUESTION_FILLER and not p.isdigit()
+        ]
+        q_bigrams = tuple(
+            (q_stem_seq[i], q_stem_seq[i + 1])
+            for i in range(len(q_stem_seq) - 1)
+            if q_stem_seq[i] != q_stem_seq[i + 1]
+        )
+
+        # Only score candidate files present in the inverted posting lists
+        candidates = bm25_index.candidate_paths(tokens)
+        bm25_raw: dict[str, tuple[float, list[str]]] = {}
+        for p in candidates:
+            sc, m = bm25_index.score(p, tokens, query_bigrams=q_bigrams)
+            if sc > 0.0 and not wants_tests and _is_test_path(p):
+                sc *= 0.55
+            if sc > 0.0:
+                bm25_raw[p] = (sc, m)
+
+        max_lex = max((sc for sc, _ in bm25_raw.values()), default=0.0)
+
+        # Build rank positions for Weighted Reciprocal Rank Fusion when embeddings are active
+        lex_rank_pos: dict[str, int] = {}
+        embed_rank_pos: dict[str, int] = {}
+        if embed_scores is not None:
+            for pos, (p, _) in enumerate(
+                sorted(bm25_raw.items(), key=lambda kv: (-kv[1][0], kv[0])), 1
+            ):
+                lex_rank_pos[p] = pos
+            for pos, (p, _) in enumerate(
+                sorted(embed_scores.items(), key=lambda kv: (-kv[1], kv[0])), 1
+            ):
+                embed_rank_pos[p] = pos
+
+        ranked: list[RankedFile] = []
+        for p, skel in skeletons.items():
+            lex_score, matches = bm25_raw.get(p, (0.0, []))
+            raw_semantic = skel.get("semantic")
+            semantic = raw_semantic if isinstance(raw_semantic, dict) else {}
+            embed_sim = (embed_scores or {}).get(p)
+
+            if embed_sim is not None and max_lex > 0:
+                lex_norm = lex_score / max_lex
+                # Reciprocal Rank Fusion blended with normalized signal strengths
+                rrf_lex = 1.0 / (RRF_K + lex_rank_pos.get(p, len(skeletons))) if lex_score > 0 else 0.0
+                rrf_emb = 1.0 / (RRF_K + embed_rank_pos.get(p, len(skeletons)))
+                rrf_norm = (0.50 * rrf_lex + 0.50 * rrf_emb) * (RRF_K + 1.0)
+                if lex_score == 0.0:
+                    score = 0.25 * rrf_norm + 0.75 * embed_sim
+                else:
+                    score = 0.45 * lex_norm + 0.35 * embed_sim + 0.20 * rrf_norm
+            elif embed_sim is not None:
+                score = embed_sim
+            elif max_lex > 0:
+                # Normalize BM25F into [0, 1] so GRAPH_BLEND_WEIGHT = 0.20 stays calibrated
+                score = lex_score / max_lex
+            else:
+                score = 0.0
+
+            ranked.append(
+                RankedFile(
+                    path=p,
+                    score=score,
+                    matches=matches,
+                    skeleton=skel,
+                    semantic=semantic,
+                    embed_score=embed_sim,
+                )
+            )
+
+        # Third signal: personalized PageRank over import + symbol-reference graph.
         base = {r.path: max(r.score, 0.0) for r in ranked}
         graph_scores = self._graph_scores(skeletons, base)
         if graph_scores:
@@ -709,20 +1421,42 @@ class CodeloreRouter:
             parts.append(f"USER: {q}\nASSISTANT: {clipped}")
         return "<conversation_history>\n" + "\n---\n".join(parts) + "\n</conversation_history>\n\n"
 
-    def _project_map(self) -> str:
-        """Terse symbol outline of every indexed file (zero LLM cost).
+    def _project_map(
+        self,
+        ranked_order: list[str] | None = None,
+        budget_chars: int = PROJECT_MAP_BUDGET_CHARS,
+    ) -> str:
+        """Terse symbol outline prioritized by query relevance / PageRank (zero LLM cost).
 
-        Built deterministically from the AST sidecar - the same repo map
-        competitors charge tokens to reconstruct via tree-sitter + an LLM.
+        Built deterministically from the AST sidecar. Prioritizing by
+        ``ranked_order`` ensures relevant or structurally central modules in
+        the second half of the alphabet (``router.py``, ``sessions.py``,
+        ``types.py``) are never silently clipped off in larger repos.
         """
-        cache = load_cache(self.ast.cache_file)
-        files_map: dict[str, Any] = cache.get("files", {})
+        files_map = self.ast.all_skeletons()
         if not files_map:
             return ""
+        ordered: list[str] = []
+        seen_paths: set[str] = set()
+        if ranked_order:
+            for p in ranked_order:
+                if p in files_map and p not in seen_paths:
+                    ordered.append(p)
+                    seen_paths.add(p)
+        else:
+            gscores = self._graph_scores(files_map, dict.fromkeys(files_map, 1.0))
+            if gscores:
+                for p in sorted(files_map, key=lambda k: (-gscores.get(k, 0.0), k)):
+                    ordered.append(p)
+                    seen_paths.add(p)
+        for p in sorted(files_map):
+            if p not in seen_paths:
+                ordered.append(p)
+
         lines: list[str] = []
         total = 0
         shown = 0
-        for rel in sorted(files_map):
+        for rel in ordered:
             skel = files_map[rel]
             if skel.get("parse_error"):
                 continue
@@ -737,7 +1471,7 @@ class CodeloreRouter:
             if not names:
                 continue
             line = f"{rel}: {', '.join(names)}"
-            if total + len(line) > PROJECT_MAP_BUDGET_CHARS:
+            if total + len(line) > budget_chars:
                 break
             lines.append(line)
             total += len(line) + 1
@@ -755,8 +1489,8 @@ class CodeloreRouter:
         """Build the hybrid structured prompt.
 
         Returns (prompt, ranked_paths_used). When ``needs_source(query)``
-        is true, raw source chunks are embedded in a ``<raw_source>`` block.
-        ``@path.py`` mentions force those files into the context slots.
+        is true, AST-boundary source chunks are embedded in ``<raw_source>``.
+        ``@path`` mentions force those files into the context slots.
         """
         ranked = self.top_relevant(query, max_files=max_files)
         forced = self._forced_ranked(self._mentioned_files(query), self.ast.all_skeletons())
@@ -766,7 +1500,7 @@ class CodeloreRouter:
             ranked = ranked[:max_files]
         ast_parts = [self._ast_block(r) for r in ranked]
         sem_parts = [self._semantic_block(r) for r in ranked]
-        map_block = self._project_map()
+        map_block = self._project_map(ranked_order=[r.path for r in ranked])
 
         raw_block = ""
         injected: list[str] = []
@@ -774,21 +1508,24 @@ class CodeloreRouter:
             edit = self.has_edit_intent(query)
             want = ranked[:1] if edit else ranked[:MAX_CONTEXT_FILES]
             per_file = RAW_SOURCE_BUDGET_CHARS if edit else EXPLAIN_SOURCE_CHARS
-            q_tokens = self._query_tokens(query)
+            q_tokens = self._query_tokens(query, project_name=self.ast.workspace.name.lower() or None)
             parts: list[str] = []
             for top in want:
                 try:
                     src_path = self.ast.workspace / top.path
-                    text = src_path.read_text(encoding="utf-8", errors="replace")
+                    text = src_path.read_text(encoding="utf-8", errors="replace").lstrip("\ufeff")
                     if text:
-                        text = (
-                            text[:per_file]
-                            if edit
-                            else self._relevant_chunks(text, q_tokens, per_file)
-                        )
+                        if edit and len(text) <= per_file:
+                            excerpt = text
+                        else:
+                            excerpt = self._relevant_chunks(
+                                text, q_tokens, per_file, skeleton=top.skeleton
+                            )
+                        lang = str(top.skeleton.get("language") or "python")
+                        fence = _LANG_FENCE.get(lang, "")
                         parts.append(
                             "<raw_source>\n"
-                            f"# File: {top.path}\n```python\n{text}\n```\n"
+                            f"# File: {top.path}\n```{fence}\n{excerpt}\n```\n"
                             "</raw_source>\n"
                         )
                         injected.append(top.path)

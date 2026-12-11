@@ -3,13 +3,16 @@
 Hybrid Routing via Semantic Compression and AST Sidecars.
 """
 
-__version__ = "1.3.0"
+__version__ = "2.0.0"
 
 from .ast_engine import ASTEngine
 from .llm_client import AnthropicClient, OllamaClient, OllamaError
+from .mcp_server import MCPServer
+from .pack import PackResult, pack_workspace
 from .patch import FilePatch, Hunk, apply_patch, parse_patch
 from .router import CodeloreRouter, FixResult
 from .semantic import SemanticEngine, SemanticResult
+from .symbol_index import CallerRef, SymbolDef, SymbolIndex
 
 try:  # optional module; degrades cleanly if embedding models absent
     from .embed import EmbeddingEngine  # noqa: F401
@@ -19,16 +22,22 @@ except Exception:  # pragma: no cover
 __all__ = [
     "ASTEngine",
     "AnthropicClient",
+    "CallerRef",
     "EmbeddingEngine",
     "FilePatch",
     "FixResult",
     "Hunk",
+    "MCPServer",
     "OllamaClient",
     "OllamaError",
+    "PackResult",
     "CodeloreRouter",
     "SemanticEngine",
     "SemanticResult",
+    "SymbolDef",
+    "SymbolIndex",
     "apply_patch",
+    "pack_workspace",
     "parse_patch",
     "__version__",
 ]

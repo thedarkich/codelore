@@ -28,9 +28,33 @@ from typing import Any
 
 CACHE_DIR_NAME = ".codelore_cache"
 AST_CACHE_FILENAME = "ast_cache.json"
-SCHEMA_VERSION = "codelore.ast.v2"
+SCHEMA_VERSION = "codelore.ast.v3"
 SIGNATURE_ARG_BUDGET = 40  # max members in a function signature before trimming
 SYNTAX_ERROR_PREVIEW_CHARS = 400
+MAX_CALLS_PER_FUNC = 40
+MAX_REFS_PER_FILE = 120
+
+# Builtins excluded from call/reference graphs to keep symbol edges high-signal
+_PY_BUILTIN_CALLS: frozenset[str] = frozenset(
+    {
+        "abs", "all", "any", "ascii", "bin", "bool", "breakpoint", "bytearray",
+        "bytes", "callable", "chr", "classmethod", "compile", "complex", "delattr",
+        "dict", "dir", "divmod", "enumerate", "eval", "exec", "filter", "float",
+        "format", "frozenset", "getattr", "globals", "hasattr", "hash", "help",
+        "hex", "id", "input", "int", "isinstance", "issubclass", "iter", "len",
+        "list", "locals", "map", "max", "memoryview", "min", "next", "object",
+        "oct", "open", "ord", "pow", "print", "property", "range", "repr",
+        "reversed", "round", "set", "setattr", "slice", "sorted", "staticmethod",
+        "str", "sum", "super", "tuple", "type", "vars", "zip",
+        "ValueError", "TypeError", "KeyError", "RuntimeError", "OSError",
+        "AttributeError", "IndexError", "NotImplementedError", "Exception",
+        "append", "extend", "get", "items", "keys", "values", "strip", "lstrip",
+        "rstrip", "split", "rsplit", "splitlines", "join", "replace", "lower",
+        "upper", "startswith", "endswith", "update", "pop", "add", "clear",
+        "copy", "sort", "setdefault", "encode", "decode", "read", "write",
+        "close", "format", "count", "index", "find",
+    }
+)
 
 # Directories that are never scanned (VCS, envs, build artifacts, our own cache)
 DEFAULT_IGNORED_DIRS: frozenset[str] = frozenset(
@@ -50,6 +74,17 @@ DEFAULT_IGNORED_DIRS: frozenset[str] = frozenset(
         "env",
         "dist",
         "build",
+        "out",
+        "target",
+        ".next",
+        ".nuxt",
+        ".turbo",
+        "coverage",
+        "htmlcov",
+        "vendor",
+        "eggs",
+        ".eggs",
+        "*.egg-info",
         "site-packages",
         ".tox",
         CACHE_DIR_NAME,
@@ -157,10 +192,17 @@ def _extract_import(node: ast.Import | ast.ImportFrom, imports: list[dict[str, A
     if isinstance(node, ast.Import):
         for alias in node.names:
             imports.append(
-                {"kind": "import", "module": alias.name, "name": alias.asname or "", "line": node.lineno}
+                {
+                    "kind": "import",
+                    "module": alias.name,
+                    "name": alias.asname or "",
+                    "level": 0,
+                    "line": node.lineno,
+                }
             )
     else:
-        module = node.module or ("." * node.level)
+        level = int(node.level or 0)
+        module = node.module or ("." * level)
         for alias in node.names:
             imports.append(
                 {
@@ -168,9 +210,32 @@ def _extract_import(node: ast.Import | ast.ImportFrom, imports: list[dict[str, A
                     "module": module,
                     "name": alias.name,
                     "asname": alias.asname or "",
+                    "level": level,
                     "line": node.lineno,
                 }
             )
+
+
+def _extract_calls(node: ast.AST, limit: int = MAX_CALLS_PER_FUNC) -> list[str]:
+    """Collect deduplicated non-builtin callee names invoked inside ``node``."""
+    seen: set[str] = set()
+    calls: list[str] = []
+    for child in ast.walk(node):
+        if not isinstance(child, ast.Call):
+            continue
+        func = child.func
+        callee = ""
+        if isinstance(func, ast.Name):
+            callee = func.id
+        elif isinstance(func, ast.Attribute):
+            callee = func.attr
+        if not callee or len(callee) < 2 or callee in _PY_BUILTIN_CALLS or callee in seen:
+            continue
+        seen.add(callee)
+        calls.append(callee)
+        if len(calls) >= limit:
+            break
+    return calls
 
 
 def _target_name(target: ast.AST) -> str | None:
@@ -197,6 +262,7 @@ def _extract_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str,
         "doc": (ast.get_docstring(node) or "")[:200] or None,
         "lineno": node.lineno,
         "end_lineno": node.end_lineno or node.lineno,
+        "calls": _extract_calls(node),
     }
 
 
@@ -269,6 +335,7 @@ def extract_skeleton(
                     "line": node.lineno,
                 }
             )
+    skeleton["references"] = _extract_calls(tree, limit=MAX_REFS_PER_FILE)
     return skeleton
 
 
@@ -294,6 +361,7 @@ def _empty_skeleton(
         "functions": [],
         "classes": [],
         "variables": [],
+        "references": [],
         "parse_error": None,
     }
 
@@ -376,26 +444,152 @@ _BRACE_LANG_KEYWORDS = frozenset(
 )
 
 
+# Polyglot import extractors (zero external deps)
+_JS_IMPORT_FROM_RE = re.compile(
+    r"""^\s*(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]""",
+    re.MULTILINE,
+)
+_JS_REQUIRE_RE = re.compile(r"""\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)""")
+_GO_SINGLE_IMPORT_RE = re.compile(r"""^\s*import\s+(?:[A-Za-z_.]\w*\s+)?"([^"]+)" """, re.MULTILINE | re.VERBOSE)
+_GO_BLOCK_IMPORT_RE = re.compile(r"""^\s*import\s*\(([\s\S]*?)\)""", re.MULTILINE)
+_GO_QUOTED_SPEC_RE = re.compile(r'"([^"]+)"')
+_RUST_USE_RE = re.compile(r"^\s*(?:pub\s+)?use\s+([A-Za-z_][\w:*{},\s]*?);", re.MULTILINE)
+_RUST_MOD_RE = re.compile(r"^\s*(?:pub\s+)?mod\s+([A-Za-z_]\w*)\s*;", re.MULTILINE)
+_JAVA_IMPORT_RE = re.compile(r"^\s*import\s+(?:static\s+)?([A-Za-z_][\w.]*)\s*;?", re.MULTILINE)
+_C_INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
+_GENERIC_CALL_RE = re.compile(r"\b([A-Za-z_]\w{2,})\s*\(")
+
+
+def _extract_polyglot_imports(source: str, language: str) -> list[dict[str, Any]]:
+    """Extract module import records for JS/TS, Go, Rust, Java/Kotlin, and C/C++."""
+    imports: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def _add(kind: str, module: str, name: str, pos: int) -> None:
+        mod = module.strip()
+        if not mod:
+            return
+        key = (mod, name)
+        if key in seen:
+            return
+        seen.add(key)
+        imports.append(
+            {
+                "kind": kind,
+                "module": mod,
+                "name": name,
+                "level": 0,
+                "line": source.count("\n", 0, pos) + 1,
+            }
+        )
+
+    if language in ("javascript", "typescript"):
+        for m in _JS_IMPORT_FROM_RE.finditer(source):
+            _add("from", m.group(1), "", m.start(0))
+        for m in _JS_REQUIRE_RE.finditer(source):
+            _add("import", m.group(1), "", m.start(0))
+    elif language == "go":
+        for m in _GO_SINGLE_IMPORT_RE.finditer(source):
+            _add("import", m.group(1), "", m.start(0))
+        for blk in _GO_BLOCK_IMPORT_RE.finditer(source):
+            base_pos = blk.start(1)
+            for qm in _GO_QUOTED_SPEC_RE.finditer(blk.group(1)):
+                _add("import", qm.group(1), "", base_pos + qm.start(0))
+    elif language == "rust":
+        for m in _RUST_USE_RE.finditer(source):
+            spec = re.sub(r"\s+", "", m.group(1))
+            if "{" in spec:
+                prefix, rest = spec.split("{", 1)
+                prefix = prefix.rstrip(":")
+                for item in rest.rstrip("}").split(","):
+                    leaf = item.split("as", 1)[0].strip()
+                    if leaf:
+                        _add("from", f"{prefix}::{leaf}" if prefix else leaf, leaf, m.start(0))
+            else:
+                parts = [p for p in spec.split("::") if p]
+                leaf = parts[-1] if parts else ""
+                _add("from", spec, leaf, m.start(0))
+        for m in _RUST_MOD_RE.finditer(source):
+            mod_name = m.group(1)
+            _add("import", f"self::{mod_name}", mod_name, m.start(0))
+    elif language in ("java", "kotlin"):
+        for m in _JAVA_IMPORT_RE.finditer(source):
+            spec = m.group(1)
+            leaf = spec.rsplit(".", 1)[-1]
+            _add("import", spec, "" if leaf == "*" else leaf, m.start(0))
+    elif language in ("c", "cpp"):
+        for m in _C_INCLUDE_RE.finditer(source):
+            _add("import", m.group(1), "", m.start(0))
+
+    return imports
+
+
+def _find_brace_end_line(source: str, open_pos: int, start_line: int) -> int:
+    """Find the 1-based closing-brace line for a declaration starting near ``open_pos``."""
+    brace_pos = source.find("{", open_pos)
+    if brace_pos == -1:
+        return start_line
+    # Guard: opening brace must be close to the signature
+    if source.count("\n", open_pos, brace_pos) > 8:
+        return start_line
+    depth = 0
+    in_str: str | None = None
+    escaped = False
+    n = len(source)
+    i = brace_pos
+    while i < n:
+        ch = source[i]
+        if in_str is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == in_str:
+                in_str = None
+        else:
+            if ch in ('"', "'", "`"):
+                in_str = ch
+            elif ch == "/" and i + 1 < n and source[i + 1] == "/":
+                nl = source.find("\n", i + 2)
+                if nl == -1:
+                    break
+                i = nl
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return source.count("\n", 0, i) + 1
+        i += 1
+    return start_line
+
+
 def _generic_outline(
     skeleton: dict[str, Any], source: str, relpath: str, language: str
 ) -> None:
-    """Deterministic brace-language outline: functions, classes, variables."""
+    """Deterministic brace-language outline: imports, functions, classes, variables, refs."""
+    skeleton["imports"] = _extract_polyglot_imports(source, language)
+
     seen_functions: set[str] = set()
-    for line_no, name, signature in (
-        (m.start(0), m.group(1), m.group(2))
-        for m in _BRACE_LANG_FUNC_RE.finditer(source)
-    ):
+    for m in _BRACE_LANG_FUNC_RE.finditer(source):
+        pos = m.start(0)
+        name = m.group(1)
+        signature = m.group(2)
         if name in _BRACE_LANG_KEYWORDS:
             continue
         if name in seen_functions:
             continue
         seen_functions.add(name)
+        start_line = source.count("\n", 0, pos) + 1
+        end_line = _find_brace_end_line(source, m.end(2), start_line)
         skeleton["functions"].append(
             {
                 "name": name,
                 "signature": signature.strip(),
                 "doc": "",
-                "line": source.count("\n", 0, line_no) + 1,
+                "line": start_line,
+                "lineno": start_line,
+                "end_lineno": end_line,
                 "type": "function",
             }
         )
@@ -406,24 +600,30 @@ def _generic_outline(
             if name in _BRACE_LANG_KEYWORDS or name in seen_functions:
                 continue
             seen_functions.add(name)
+            start_line = source.count("\n", 0, line_no) + 1
             skeleton["functions"].append(
                 {
                     "name": name,
                     "signature": "(...)",
                     "doc": "",
-                    "line": source.count("\n", 0, line_no) + 1,
+                    "line": start_line,
+                    "lineno": start_line,
+                    "end_lineno": start_line,
                     "type": "function",
                 }
             )
-    for line_no, _kind, name in (
-        (m.start(0), m.group(1), m.group(2))
-        for m in _BRACE_LANG_CLASS_RE.finditer(source)
-    ):
+    for m in _BRACE_LANG_CLASS_RE.finditer(source):
+        pos = m.start(0)
+        name = m.group(2)
+        start_line = source.count("\n", 0, pos) + 1
+        end_line = _find_brace_end_line(source, m.end(2), start_line)
         skeleton["classes"].append(
             {
                 "name": name,
                 "doc": "",
-                "line": source.count("\n", 0, line_no) + 1,
+                "line": start_line,
+                "lineno": start_line,
+                "end_lineno": end_line,
                 "type": "class",
                 "methods": [],
             }
@@ -433,13 +633,29 @@ def _generic_outline(
     ):
         if name in _BRACE_LANG_KEYWORDS:
             continue
+        start_line = source.count("\n", 0, line_no) + 1
         skeleton["variables"].append(
             {
                 "name": name,
                 "type": "declared",
-                "line": source.count("\n", 0, line_no) + 1,
+                "line": start_line,
+                "lineno": start_line,
             }
         )
+
+    # Lightweight call references for cross-file symbol graph
+    refs: list[str] = []
+    seen_refs: set[str] = set()
+    for m in _GENERIC_CALL_RE.finditer(source):
+        callee = m.group(1)
+        if callee in _BRACE_LANG_KEYWORDS or callee in _PY_BUILTIN_CALLS or callee in seen_refs:
+            continue
+        seen_refs.add(callee)
+        refs.append(callee)
+        if len(refs) >= MAX_REFS_PER_FILE:
+            break
+    skeleton["references"] = refs
+
     # Leading comment block doubles as the module doc.
     doc_lines: list[str] = []
     for raw in source.splitlines()[:40]:
@@ -617,6 +833,25 @@ def _hash_file(path: Path) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _load_gitignore_patterns(workspace: Path) -> tuple[str, ...]:
+    """Read simple glob patterns from ``workspace/.gitignore`` if present."""
+    gi = workspace / ".gitignore"
+    if not gi.is_file():
+        return ()
+    patterns: list[str] = []
+    try:
+        for raw in gi.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or line.startswith("!"):
+                continue
+            cleaned = line.lstrip("/").rstrip("/")
+            if cleaned:
+                patterns.append(cleaned)
+    except OSError:
+        return ()
+    return tuple(patterns)
+
+
 class ASTEngine:
     """Scans a workspace, extracts AST sidecars, and maintains the cache."""
 
@@ -627,20 +862,44 @@ class ASTEngine:
         self.cache_dir = self.workspace / CACHE_DIR_NAME
         self.cache_file = self.cache_dir / AST_CACHE_FILENAME
         self._ignored = DEFAULT_IGNORED_DIRS | set(extra_ignores)
+        self._gitignore_patterns = _load_gitignore_patterns(self.workspace)
+        # mtime+size-keyed in-memory snapshot for fast repeated rank/lookup reads
+        self._mem_cache_key: tuple[int, int] | None = None
+        self._mem_files: dict[str, Any] | None = None
+
+    def _is_gitignored(self, rel_posix: str, name: str) -> bool:
+        for pat in self._gitignore_patterns:
+            if "/" in pat:
+                if fnmatch.fnmatchcase(rel_posix, pat) or rel_posix.startswith(pat + "/"):
+                    return True
+            else:
+                if fnmatch.fnmatchcase(name, pat) or fnmatch.fnmatchcase(rel_posix, pat):
+                    return True
+        return False
 
     def _iter_source_files(self) -> Iterable[Path]:
         for dirpath, dirnames, filenames in os.walk(self.workspace):
+            rel_dir = Path(dirpath).relative_to(self.workspace).as_posix()
             # prune ignored directories in-place
-            dirnames[:] = [
-                d
-                for d in sorted(dirnames)
-                if d not in self._ignored
-                and not any(fnmatch.fnmatchcase(d, pat) for pat in self._ignored if not pat.isidentifier())
-            ]
+            kept_dirs: list[str] = []
+            for d in sorted(dirnames):
+                if d in self._ignored:
+                    continue
+                if any(fnmatch.fnmatchcase(d, pat) for pat in self._ignored if not pat.isidentifier()):
+                    continue
+                rel_d = d if rel_dir == "." else f"{rel_dir}/{d}"
+                if self._gitignore_patterns and self._is_gitignored(rel_d, d):
+                    continue
+                kept_dirs.append(d)
+            dirnames[:] = kept_dirs
             for name in sorted(filenames):
                 ext = os.path.splitext(name)[1].lower()
-                if ext in LANGUAGE_EXTENSIONS:
-                    yield Path(dirpath) / name
+                if ext not in LANGUAGE_EXTENSIONS:
+                    continue
+                rel_f = name if rel_dir == "." else f"{rel_dir}/{name}"
+                if self._gitignore_patterns and self._is_gitignored(rel_f, name):
+                    continue
+                yield Path(dirpath) / name
 
     def _iter_py_files(self) -> Iterable[Path]:
         """Backwards-compatible iterator (Python files only)."""
@@ -670,6 +929,8 @@ class ASTEngine:
     def scan(self, force: bool = False) -> ScanReport:
         """Scan workspace, updating the cache. Returns a :class:`ScanReport`."""
         cache = load_cache(self.cache_file)
+        schema_stale = cache.get("version") != SCHEMA_VERSION
+        cache["version"] = SCHEMA_VERSION
         files_map: dict[str, Any] = cache["files"]
         seen: set[str] = set()
         report = ScanReport(workspace=str(self.workspace), cache_path=str(self.cache_file))
@@ -680,7 +941,13 @@ class ASTEngine:
             try:
                 file_hash = _hash_file(src)
                 cached_entry = files_map.get(rel)
-                if not force and cached_entry and cached_entry.get("hash") == file_hash:
+                if (
+                    not force
+                    and not schema_stale
+                    and cached_entry
+                    and cached_entry.get("hash") == file_hash
+                    and cached_entry.get("schema") == SCHEMA_VERSION
+                ):
                     report.cached += 1
                     report.files.append(
                         FileResult(path=rel, status="cached", hash=file_hash,
@@ -742,18 +1009,34 @@ class ASTEngine:
             del files_map[k]
 
         save_cache(self.cache_file, cache)
+        # Refresh in-memory read snapshot
+        self._mem_cache_key = None
+        self._mem_files = None
         return report
+
+    def _cached_files_map(self) -> dict[str, Any]:
+        """Fast mtime+size-keyed read snapshot of cached skeletons."""
+        try:
+            st = self.cache_file.stat()
+            key = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            self._mem_cache_key = None
+            self._mem_files = None
+            return {}
+        if self._mem_cache_key == key and self._mem_files is not None:
+            return self._mem_files
+        files = load_cache(self.cache_file)["files"]
+        result = files if isinstance(files, dict) else {}
+        self._mem_cache_key = key
+        self._mem_files = result
+        return result
 
     def get_skeleton(self, relpath: str) -> dict[str, Any] | None:
         """Retrieve a cached skeleton by workspace-relative path."""
-        cache = load_cache(self.cache_file)
-        files = cache["files"]
-        if not isinstance(files, dict):
-            return None
+        files = self._cached_files_map()
         skeleton = files.get(relpath.replace("\\", "/"))
         return skeleton if isinstance(skeleton, dict) else None
 
     def all_skeletons(self) -> dict[str, Any]:
         """Retrieve all cached skeletons keyed by relative path."""
-        files = load_cache(self.cache_file)["files"]
-        return files if isinstance(files, dict) else {}
+        return self._cached_files_map()

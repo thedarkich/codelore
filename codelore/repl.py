@@ -8,6 +8,9 @@ Commands (treated as built-ins, everything else is a chat query):
   /files [QUERY]        List ranked files (with optional relevance scoring)
   /show RELPATH         Print cached AST skeleton for a file
   /sem RELPATH          Print cached semantic summary for a file
+  /find SYMBOL          Find symbol definitions across all indexed languages
+  /callers SYMBOL       Find callers, subclasses, and imports of a symbol
+  /impact TARGET        Show multi-hop blast radius & affected tests for a file/symbol
   /models               Show encoder/decoder + backend status
   /prompt QUERY         Print the exact prompt that would be sent to the decoder
   /plan QUERY           Plan only: steps + files, no code written
@@ -120,7 +123,7 @@ class Repl:
 
     _HELP_SECTIONS = (
         ("Indexing", ("/rescan", "/semantic", "/workspace")),
-        ("Asking", ("/files", "/show", "/sem", "/prompt", "/plan")),
+        ("Asking", ("/files", "/show", "/sem", "/find", "/callers", "/impact", "/prompt", "/plan")),
         ("Editing", ("/apply", "/fix")),
         ("Session", ("/models", "/history", "/clear", "/exit")),
     )
@@ -206,6 +209,53 @@ class Repl:
             return
         import json
         print(json.dumps(sem, indent=2, ensure_ascii=False))
+
+    def _cmd_find(self, args: list[str]) -> None:
+        if not args:
+            print("usage: /find SYMBOL")
+            return
+        from .symbol_index import SymbolIndex
+
+        idx = SymbolIndex.from_skeletons(self.router.ast.all_skeletons())
+        defs = idx.find_symbol(args[0], limit=20)
+        if not defs:
+            print(f"(no definitions found for '{args[0]}')")
+            return
+        for d in defs:
+            print(f"  {d.path}:{d.lineno}-{d.end_lineno}  [{d.kind}]  {d.qualname}{d.signature}")
+
+    def _cmd_callers(self, args: list[str]) -> None:
+        if not args:
+            print("usage: /callers SYMBOL")
+            return
+        from .symbol_index import SymbolIndex
+
+        idx = SymbolIndex.from_skeletons(self.router.ast.all_skeletons())
+        refs = idx.find_callers(args[0], limit=30)
+        if not refs:
+            print(f"(no callers found for '{args[0]}')")
+            return
+        for r in refs:
+            print(f"  {r.path}:{r.lineno}  [{r.kind}]  {r.caller} -> {args[0]}")
+
+    def _cmd_impact(self, args: list[str]) -> None:
+        if not args:
+            print("usage: /impact FILE_OR_SYMBOL")
+            return
+        from .symbol_index import SymbolIndex
+
+        skels = self.router.ast.all_skeletons()
+        graph = self.router._build_import_graph(skels)
+        idx = SymbolIndex.from_skeletons(skels)
+        report = idx.impact_analysis(args[0], graph, max_depth=3)
+        print(
+            f"[impact] {report['target']} ({report['target_kind']}) "
+            f"risk={report['risk_level']} impacted={report['total_impacted_files']}"
+        )
+        if report["direct_dependents"]:
+            print("  direct : " + ", ".join(report["direct_dependents"][:10]))
+        if report["affected_tests"]:
+            print("  tests  : " + ", ".join(report["affected_tests"][:10]))
 
     def _cmd_models(self, _args: list[str]) -> None:
         enc = self.router.semantic.model
@@ -356,6 +406,9 @@ class Repl:
         "/files": _cmd_files,
         "/show": _cmd_show,
         "/sem": _cmd_sem,
+        "/find": _cmd_find,
+        "/callers": _cmd_callers,
+        "/impact": _cmd_impact,
         "/models": _cmd_models,
         "/prompt": _cmd_prompt,
         "/history": _cmd_history,
@@ -450,7 +503,7 @@ class Repl:
             )
             if suspicious:
                 print(f"[hint] '{line}' looks like a command fragment. "
-                      f"Commands start with '/' — try /help.")
+                      f"Commands start with '/' -- try /help.")
                 continue
 
             try:

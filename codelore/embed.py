@@ -58,6 +58,8 @@ class EmbeddingEngine:
         self.enabled = False
         self.embed_model: str | None = None
         self._detected = False
+        self._mem_cache_key: tuple[int, int, str | None] | None = None
+        self._mem_cache_data: dict[str, Any] | None = None
 
     # ------------------------------------------------------------------
 
@@ -101,8 +103,14 @@ class EmbeddingEngine:
 
     def _load(self) -> dict[str, Any]:
         if not self.cache_path.is_file():
+            self._mem_cache_key = None
+            self._mem_cache_data = None
             return {"version": EMBEDDINGS_SCHEMA_VERSION, "model": self.embed_model, "files": {}}
         try:
+            st = self.cache_path.stat()
+            cache_key = (st.st_mtime_ns, st.st_size, self.embed_model)
+            if self._mem_cache_key == cache_key and self._mem_cache_data is not None:
+                return self._mem_cache_data
             with open(self.cache_path, encoding="utf-8") as fh:
                 data = json.load(fh)
             if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
@@ -110,6 +118,8 @@ class EmbeddingEngine:
             if data.get("model") != self.embed_model:
                 # Embedding space changed — invalidate everything
                 return {"version": EMBEDDINGS_SCHEMA_VERSION, "model": self.embed_model, "files": {}}
+            self._mem_cache_key = cache_key
+            self._mem_cache_data = data
             return data
         except (OSError, ValueError, json.JSONDecodeError):
             return {"version": EMBEDDINGS_SCHEMA_VERSION, "model": self.embed_model, "files": {}}
@@ -166,6 +176,8 @@ class EmbeddingEngine:
             self.cache_path.parent.mkdir(parents=True, exist_ok=True)
             cache["model"] = model
             self._atomic_write(cache)
+            self._mem_cache_key = None
+            self._mem_cache_data = None
         return out
 
     def _atomic_write(self, data: dict[str, Any]) -> None:

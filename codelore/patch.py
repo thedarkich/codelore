@@ -125,12 +125,22 @@ def parse_patch(text: str) -> list[FilePatch]:
     return [paths[p] for p in order]
 
 
+from .ast_engine import LANGUAGE_EXTENSIONS
+
+_PATCH_FILE_EXTS: tuple[str, ...] = tuple(
+    sorted(
+        set(LANGUAGE_EXTENSIONS)
+        | {".md", ".txt", ".toml", ".yaml", ".yml", ".cfg", ".ini", ".xml", ".html", ".css", ".scss"}
+    )
+)
+
+
 def _looks_like_path(s: str) -> bool:
     if not s or " " in s or s.startswith("<"):
         return False
     if "/" in s or "\\" in s:
         return True
-    return s.endswith((".py", ".md", ".txt", ".toml", ".json", ".yaml", ".yml"))
+    return s.lower().endswith(_PATCH_FILE_EXTS)
 
 
 def _normalize_lines(text: str) -> list[str]:
@@ -155,14 +165,18 @@ def _find_exact(haystack: list[str], needle: list[str]) -> int | None:
     return None
 
 
-def _find_fuzzy(
+def _find_fuzzy_span(
     haystack: list[str], needle: list[str], threshold: float = FUZZY_THRESHOLD
-) -> tuple[int, float] | None:
-    """Best alignment by SequenceMatcher over a sliding window of same length.
-    Expands by +-1 line to tolerate off-by-one fence placement from the model."""
+) -> tuple[int, int, float] | None:
+    """Best alignment returning ``(start, window_len, ratio)``.
+
+    Expands window by ``+1/+2/-1`` lines to tolerate off-by-one fence placement
+    from a model, and returns the exact matched ``window_len`` so callers never
+    drop or duplicate surrounding lines when replacing.
+    """
     if not needle:
         return None
-    best: tuple[int, float] | None = None
+    best: tuple[int, int, float] | None = None
     n = len(needle)
     for window in (n, n + 1, n + 2, max(1, n - 1)):
         if window > len(haystack):
@@ -171,11 +185,21 @@ def _find_fuzzy(
             ratio = difflib.SequenceMatcher(
                 None, haystack[start : start + window], needle
             ).ratio()
-            if ratio >= threshold and (best is None or ratio > best[1]):
-                best = (start, ratio)
-        if best is not None and best[1] >= 0.97:
+            if ratio >= threshold and (best is None or ratio > best[2]):
+                best = (start, window, ratio)
+        if best is not None and best[2] >= 0.97:
             break
     return best
+
+
+def _find_fuzzy(
+    haystack: list[str], needle: list[str], threshold: float = FUZZY_THRESHOLD
+) -> tuple[int, float] | None:
+    """Best alignment by SequenceMatcher over a sliding window (backwards-compat API)."""
+    span = _find_fuzzy_span(haystack, needle, threshold=threshold)
+    if span is None:
+        return None
+    return (span[0], span[2])
 
 
 def _apply_hunk(
@@ -192,11 +216,11 @@ def _apply_hunk(
     if idx is not None:
         return lines[:idx] + replace_lines + lines[idx + len(search_lines) :], None
 
-    fuzzy = _find_fuzzy(lines, search_lines)
+    fuzzy = _find_fuzzy_span(lines, search_lines)
     if fuzzy is not None:
-        idx, ratio = fuzzy
+        idx, window, _ratio = fuzzy
         return (
-            lines[:idx] + replace_lines + lines[idx + len(search_lines) :],
+            lines[:idx] + replace_lines + lines[idx + window :],
             None,
         )
     return None, f"no match (>= {FUZZY_THRESHOLD:.0%} similarity) in {relpath}"
