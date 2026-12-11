@@ -1,0 +1,141 @@
+"""Tests for the zero-dependency local Observatory web UI (codelore ui)."""
+from __future__ import annotations
+
+import json
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from codelore.__main__ import build_parser
+from codelore.web_ui import create_ui_server
+
+
+def _build_fixture(root: Path) -> None:
+    (root / "core.py").write_text(
+        '"""Core token verifier."""\n\n'
+        "def verify_jwt_signature(token: str) -> bool:\n"
+        '    """Verify JWT signature."""\n'
+        "    return token.startswith('jwt_')\n",
+        encoding="utf-8",
+    )
+    (root / "gateway.py").write_text(
+        '"""API gateway."""\n'
+        "from core import verify_jwt_signature\n\n"
+        "def authorize_request(token: str) -> int:\n"
+        "    return 200 if verify_jwt_signature(token) else 401\n",
+        encoding="utf-8",
+    )
+    (root / "tests").mkdir()
+    (root / "tests" / "test_gateway.py").write_text(
+        "from gateway import authorize_request\n\n"
+        "def test_ok():\n"
+        "    assert authorize_request('jwt_1') == 200\n",
+        encoding="utf-8",
+    )
+
+
+def _get_json(url: str) -> dict:
+    with urllib.request.urlopen(url, timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _post_json(url: str, payload: dict) -> dict:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
+    _build_fixture(tmp_path)
+    server, _state = create_ui_server(tmp_path, host="127.0.0.1", port=0)
+    port = int(server.server_address[1])
+    base = f"http://127.0.0.1:{port}"
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+
+    try:
+        # 1. HTML SPA served offline-ready
+        with urllib.request.urlopen(f"{base}/", timeout=10) as resp:
+            html = resp.read().decode("utf-8")
+            assert resp.status == 200
+            assert "Codebase Observatory" in html
+            assert "graphCanvas" in html
+
+        # 2. /api/overview returns graph nodes, edges, stats, and 10 MCP tools
+        ov = _get_json(f"{base}/api/overview")
+        assert ov["stats"]["files"] == 3
+        assert ov["stats"]["edges"] >= 2
+        assert len(ov["mcp_tools"]) == 10
+        node_ids = {n["id"] for n in ov["nodes"]}
+        assert {"core.py", "gateway.py", "tests/test_gateway.py"} == node_ids
+
+        # 3. /api/search runs inverted BM25F + PageRank
+        sr = _get_json(f"{base}/api/search?q=verify+jwt+signature")
+        assert sr["results"]
+        assert sr["results"][0]["path"] == "core.py"
+        assert "verify_jwt_signature" in sr["results"][0]["chunk"]
+
+        # 4. /api/file returns AST outline, deps, and multi-hop blast radius
+        fd = _get_json(f"{base}/api/file?path=core.py")
+        assert fd["path"] == "core.py"
+        assert "gateway.py" in fd["impact"]["direct_dependents"]
+        assert "tests/test_gateway.py" in fd["impact"]["affected_tests"]
+
+        # 5. Path-escape attempt must fail with HTTP 400
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(f"{base}/api/file?path=../escape.py", timeout=10)
+        assert exc_info.value.code == 400
+
+        # 6. /api/symbols & /api/impact
+        syms = _get_json(f"{base}/api/symbols?q=verify_jwt")
+        assert syms["count"] == 1
+        assert syms["symbols"][0]["name"] == "verify_jwt_signature"
+
+        imp = _get_json(f"{base}/api/impact?target=verify_jwt_signature")
+        assert imp["target_kind"] == "symbol"
+        assert "gateway.py" in imp["direct_dependents"]
+
+        # 7. /api/pack generates XML context bundle
+        pk = _get_json(f"{base}/api/pack?q=jwt&budget=4000&format=xml")
+        assert "<codelore_pack" in pk["content"]
+        assert pk["files_included"][0] == "core.py"
+
+        # 8. POST /api/mcp/call invokes MCP tools live
+        mcp_res = _post_json(
+            f"{base}/api/mcp/call",
+            {"name": "codelore_callers", "arguments": {"symbol": "verify_jwt_signature"}},
+        )
+        assert not mcp_res["isError"]
+        assert "gateway.py" in mcp_res["text"]
+
+        # 9. POST /api/setup writes .mcp.json safely inside workspace
+        setup_res = _post_json(
+            f"{base}/api/setup",
+            {"client": "claude", "use_python": True, "write": True},
+        )
+        assert (tmp_path / ".mcp.json").is_file()
+        assert setup_res["written_path"].endswith(".mcp.json")
+
+        # 10. POST /api/rescan picks up the newly written .mcp.json incrementally
+        rs = _post_json(f"{base}/api/rescan", {})
+        assert rs["total"] == 4 and rs["parsed"] == 1 and rs["cached"] == 3
+    finally:
+        server.shutdown()
+        server.server_close()
+        t.join(timeout=5)
+
+
+def test_ui_cli_parser_registered() -> None:
+    parser = build_parser()
+    args = parser.parse_args(["ui", ".", "--port", "9000", "--no-open"])
+    assert args.cmd == "ui"
+    assert args.port == 9000
+    assert args.no_open is True
