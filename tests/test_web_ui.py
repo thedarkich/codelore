@@ -69,13 +69,24 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
             assert "Codebase Observatory" in html
             assert "graphCanvas" in html
 
-        # 2. /api/overview returns graph nodes, edges, stats, and 10 MCP tools
+        # 2. /api/overview returns graph nodes, edges, stats, health summary, and 12 MCP tools
         ov = _get_json(f"{base}/api/overview")
         assert ov["stats"]["files"] == 3
         assert ov["stats"]["edges"] >= 2
-        assert len(ov["mcp_tools"]) == 10
+        assert ov["stats"]["health_score"] == 100
+        assert len(ov["mcp_tools"]) == 12
         node_ids = {n["id"] for n in ov["nodes"]}
         assert {"core.py", "gateway.py", "tests/test_gateway.py"} == node_ids
+
+        # 2b. /api/health & /api/trace endpoints
+        hl = _get_json(f"{base}/api/health")
+        assert hl["score"] == 100
+        assert "flowchart LR" in hl["architecture"]["mermaid"]
+
+        tr = _get_json(f"{base}/api/trace?source=tests/test_gateway.py&target=core.py")
+        assert tr["found"] is True
+        assert tr["hops"] == 2
+        assert tr["paths"][0] == ["tests/test_gateway.py", "gateway.py", "core.py"]
 
         # 3. /api/search runs inverted BM25F + PageRank
         sr = _get_json(f"{base}/api/search?q=verify+jwt+signature")
