@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="506" viewBox="0 0 1200 506"
+     role="img" aria-labelledby="cl-ar-t-light cl-ar-d-light">
+  <title id="cl-ar-t-light">codelore Three-Signal Grounded Retrieval &amp; Atomic Patch Architecture</title>
+  <desc id="cl-ar-d-light">Pipeline showing local AST sidecar extraction, 120-word semantic compression, optional embeddings, 3-signal hybrid ranking (lexical, cosine, import-graph PageRank), structured grounded prompt assembly, BYO local or cloud decoder, and atomic SEARCH/REPLACE patch apply with pytest fix loop.</desc>
+
+  <defs>
+    <pattern id="cl-dots-light" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#0284c7" opacity="0.14"/>
+    </pattern>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="504" rx="16" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+
+  <text x="40" y="42" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="17" font-weight="700" fill="#0369a1">FIG 2. THREE-SIGNAL HYBRID RETRIEVAL &amp; ATOMIC PATCH PIPELINE</text>
+  <text x="1160" y="42" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="15" fill="#57606a">JSON SIDECAR · ZERO VECTOR DB · CODELORE_OFFLINE=1</text>
+  <line x1="40" y1="58" x2="1160" y2="58" stroke="#e5e9ef" stroke-width="1.5"/>
+
+  <!-- Left Zone: Local Indexer -->
+  <rect x="40" y="78" width="424" height="398" rx="12" fill="#f6f8fb" stroke="#d0d7de" stroke-width="1.4"/>
+  <text x="60" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="600" fill="#57606a">INDEX TIME // LOCAL JSON SIDECAR (SHA-256 CACHE)</text>
+
+  <g transform="translate(60 122)">
+    <rect width="384" height="72" rx="9" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+    <text x="16" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#1f2328">14+ Language AST &amp; Outlines</text>
+    <text x="16" y="54" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" fill="#57606a">ast_engine.py · warm rescan ~2 ms/file</text>
+
+    <path d="M 192 72 L 192 94 M 187 88 L 192 94 L 197 88" fill="none" stroke="#57606a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <rect y="98" width="384" height="72" rx="9" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+    <text x="16" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#1f2328">120-Word Semantic Summaries</text>
+    <text x="16" y="152" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" fill="#57606a">semantic.py · qwen3:0.6b (local encoder)</text>
+
+    <path d="M 192 170 L 192 192 M 187 186 L 192 192 L 197 186" fill="none" stroke="#57606a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <rect y="196" width="384" height="68" rx="9" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+    <text x="16" y="225" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#1f2328">Optional Summary Embeddings</text>
+    <text x="16" y="248" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" fill="#57606a">embed.py · nomic-embed-text (50 ms/file)</text>
+
+    <rect y="280" width="384" height="56" rx="9" fill="#e6f4fe" stroke="#0284c7" stroke-width="1.4"/>
+    <text x="16" y="304" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" font-weight="700" fill="#0369a1">IMPORT GRAPH + SYMBOL MAP</text>
+    <text x="16" y="324" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#57606a">Cached next to workspace · zero Docker / DB</text>
+  </g>
+
+  <!-- Center Bezier Signal Routing -->
+  <line x1="504" y1="80" x2="504" y2="474" stroke="#0369a1" stroke-width="2" stroke-dasharray="6 5"/>
+  <path d="M 444 430 C 514 430, 498 158, 566 158" fill="none" stroke="#0369a1" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M 559 152 L 567 158 L 559 164" fill="none" stroke="#0369a1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="486" y="206" width="36" height="162" rx="6" fill="#e6f4fe" stroke="#0369a1" stroke-width="1.3"/>
+  <text x="504" y="287" text-anchor="middle" transform="rotate(-90 504 287)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="1" fill="#0369a1">HYBRID ROUTER</text>
+
+  <!-- Right Zone: Query, Grounded Prompt & Atomic Fix -->
+  <rect x="546" y="78" width="614" height="398" rx="12" fill="#f6f8fb" stroke="#0284c7" stroke-width="1.8"/>
+  <rect x="548" y="80" width="610" height="394" rx="11" fill="url(#cl-dots-light)"/>
+  <text x="568" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#0369a1">QUERY &amp; EDIT TIME // GROUNDED DECODER + ATOMIC APPLY</text>
+
+  <!-- 3-Signal Blend -->
+  <rect x="568" y="122" width="570" height="72" rx="9" fill="#ffffff" stroke="#0369a1" stroke-width="1.5"/>
+  <text x="586" y="150" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18.5" font-weight="700" fill="#1f2328">router.py · 3-Signal Adaptive Ranking</text>
+  <text x="586" y="176" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" fill="#57606a">Lexical (path×3 · sym×2) + Cosine Embed + PageRank (3.7 ms)</text>
+
+  <!-- Grounded Context -->
+  <rect x="568" y="210" width="570" height="62" rx="8" fill="#e6f4fe" stroke="#0284c7" stroke-width="1.2"/>
+  <text x="586" y="236" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f2328">Structured Grounded Prompt</text>
+  <text x="586" y="259" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" fill="#0369a1">&lt;project_map&gt; · &lt;ast_structure&gt; · &lt;semantic_logic&gt; · &lt;raw_source&gt;</text>
+
+  <!-- BYO Decoder -->
+  <rect x="568" y="286" width="570" height="62" rx="8" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+  <text x="586" y="312" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f2328">Local or Split-Backend Decoder (llm_client.py)</text>
+  <text x="586" y="335" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" fill="#57606a">Ollama qwen3:8b · vLLM · llama.cpp · OpenAI · Anthropic · Kimi</text>
+
+  <!-- Atomic Patch & Fix Loop -->
+  <g transform="translate(568 364)">
+    <rect x="0" y="0" width="278" height="92" rx="9" fill="#e8f5ee" stroke="#1a7f37" stroke-width="1.3"/>
+    <text x="16" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" font-weight="700" fill="#1a7f37">ATOMIC PATCH (patch.py)</text>
+    <text x="16" y="53" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#1f2328">All-or-Nothing SEARCH/REPLACE</text>
+    <text x="16" y="76" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" fill="#57606a">exact → ws → 85% fuzzy · sandboxed</text>
+
+    <rect x="292" y="0" width="278" height="92" rx="9" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+    <text x="308" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" font-weight="700" fill="#0369a1">CLI + TUI DESKTOP (gui.py)</text>
+    <text x="308" y="53" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#1f2328">/fix Loop + Stdlib Tkinter GUI</text>
+    <text x="308" y="76" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" fill="#57606a">apply → run pytest → iterate green</text>
+  </g>
+</svg>
