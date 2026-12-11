@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codelore"
-version = "2.2.0"
-description = "Local AI code intelligence, 14-tool zero-dep MCP server & offline Codebase Observatory: Living DeepWiki, CodeScene Hotspot Treemap & Temporal Coupling, BM25F + PageRank, cAST chunking, and atomic patches."
+version = "2.3.0"
+description = "Obsidian for Codebases — zero-dep local code vault, 14-tool MCP server, Local Graph & Backlinks, Lore Notes, Living DeepWiki, CodeScene Hotspot Treemap & temporal coupling, BM25F + PageRank (1.9ms), and cAST chunking."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [

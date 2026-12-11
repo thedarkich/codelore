@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="assets/hero.png" width="100%" alt="codelore v2.2.0 — Grounded Code Intelligence, 14-Tool Zero-Dependency MCP Server, Living DeepWiki & CodeScene Hotspot Treemap: 97.5% Recall@1, 100.0% Recall@3, 0.9834 MRR, 1.9ms p50">
+  <img src="assets/hero.png" width="100%" alt="codelore v2.3.0 — Obsidian for Codebases & 14-Tool Zero-Dependency MCP Server: Local Graph, Backlinks, Lore Notes, Living DeepWiki, CodeScene Hotspot Treemap & 1.9ms BM25F + PageRank">
 </p>
 
 <p align="center">
   <a href="#quickstart-30-seconds"><strong>Quickstart</strong></a>
   &nbsp;·&nbsp;
-  <a href="#observatory-ui">Observatory UI &amp; DeepWiki</a>
+  <a href="#observatory-ui">Obsidian Vault UI</a>
   &nbsp;·&nbsp;
   <a href="#add-to-your-ai-setup-mcp">14 MCP Tools</a>
   &nbsp;·&nbsp;
@@ -15,20 +15,24 @@
   &nbsp;·&nbsp;
   <a href="#usage">CLI &amp; Pack</a>
   &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v2.2.0 Changelog</a>
+  <a href="CHANGELOG.md">v2.3.0 Changelog</a>
 </p>
 
 ---
 
-Every codebase has a story: what each file does, how modules call each other, which files secretly change together in Git, and where an edit will break things. **codelore v2.2** combines the best of **DeepWiki**, **CodeScene**, **GitNexus**, **Repomix**, and **Serena MCP** into a single **pure Python 3.10+** package (only `requests`, **zero Docker, zero vector DB, zero LSP daemons, zero npm, 100% offline air-gap safe**).
+**codelore v2.3 is Obsidian for Codebases — built for both humans and AI agents.**
+
+Every codebase has a story: what each file does, how modules call each other, which files secretly change together in Git, and where an edit will break things. **codelore** combines the local-first knowledge-vault UX of **Obsidian** (Multi-Tab Workspace, Live **Local Graph**, **Backlinks & Outgoing Links**, **Hover Page Preview**, **★ Bookmarks**, **#Tags**, **Markdown Lore Notes with `[[wikilinks]]`**, **Physics Sliders & Time-Lapse**) with the best features of **DeepWiki**, **CodeScene**, **GitNexus**, **Repomix**, and **Serena MCP** — in a single **pure Python 3.10+** package (**zero Docker, zero vector DB, zero LSP daemons, zero npm, 100% offline air-gap safe**).
 
 ### Quickstart (30 Seconds)
 
 ```bash
 pip install codelore
-codelore ui .                   # launch the offline Codebase Observatory (Treemap, Layered, DeepWiki, Pack)
+codelore ui .                   # launch the offline Obsidian-style Code Vault (Graph, Local Graph, Lore Notes, Wiki, Pack)
 codelore setup claude --write   # or `cursor` / `codex` — wires all 14 MCP tools in one command
 ```
+
+- **Obsidian-Style 4-Pane Code Vault (`codelore ui .`)** — Browser-style multi-tab workspace, left Vault sidebar (`Files` / `★ Pins` / `# Tags`), right **Live Local Graph (depth 1–3) + Backlinks + Outgoing Links + AST Outline**, persistent Markdown **Lore Notes with clickable `[[file.py]]` wikilinks** (saved in `.codelore_cache/vault.json`), **Hover Page Preview** on every link, **Display & Physics Sliders + Layer Time-Lapse**, `Ctrl+O`/`Ctrl+K` Quick Switcher, and Dark/Light themes.
 
 - **Living DeepWiki & Guided Onboarding (`codelore wiki` / `Wiki` tab)** — Zero-LLM multi-page documentation generated from your AST + PageRank graph: guided **"Start Reading Here"** path, interactive clickable SVG architecture map, top public API cheat sheet, and instant grounded **Ask Codebase** answers.
 - **CodeScene-Style Behavioral Analysis (`codelore coupling` / `Health` tab)** — Single-pass `git log` analysis revealing **Hidden Temporal Coupling** (files that change together in commits with no static import), **Bus-Factor Knowledge Silos**, **Churn × Coupling Hotspots**, Tarjan circular dependencies, orphan modules, and a zero-dep **Secret Leak Guard** with automatic redaction in `codelore pack`.
@@ -95,45 +99,43 @@ Or paste manually into your MCP config (`mcp.json` / `.cursor/mcp.json` / `claud
 
 ## Observatory UI
 
-Run a full interactive **Codebase Observatory** locally in your browser with **zero extra dependencies** (pure Python stdlib `http.server` + single offline HTML/Canvas bundle — zero Node, zero npm, zero CDN):
+Launch a full **Obsidian-for-Codebases** local vault right in your browser with **zero extra dependencies** (pure Python stdlib `http.server` + single offline HTML5 Canvas/SVG bundle — zero Node, zero npm, zero CDN):
 
 ```bash
 codelore ui .
 ```
 
 <p align="center">
-  <img src="assets/observatory-treemap.png" width="100%" alt="codelore ui v2.2 — CodeScene-style Hotspot Treemap + Collapsible File Explorer Sidebar + 4 Zero-Hairball Layouts">
+  <img src="assets/observatory-ui.png" width="100%" alt="codelore ui v2.3 — Obsidian for Codebases: Multi-tab File Vault, Properties Frontmatter, Markdown Lore Notes with [[wikilinks]], Live Local Graph, Backlinks & Outgoing Links">
 </p>
 
 <table>
   <tr>
     <td width="50%">
-      <img src="assets/observatory-wiki.png" width="100%" alt="codelore ui — Living DeepWiki with Guided Start Here onboarding path and interactive SVG Architecture Map">
-      <p align="center"><sub><strong>Living DeepWiki (Zero-LLM)</strong> — Interactive SVG architecture map, guided "Start Here" reading path &amp; inline Ask Repo</sub></p>
+      <img src="assets/observatory-graph-forces.png" width="100%" alt="codelore ui — Global Graph with Obsidian Display & Physics Sliders (Repel Force, Link Distance, Text Fade, Time-Lapse Animate)">
+      <p align="center"><sub><strong>Global Graph + Physics &amp; Time-Lapse</strong> — Live Repel/Link/Fade sliders, Cluster Hulls, Local Graph &amp; Backlinks</sub></p>
     </td>
     <td width="50%">
-      <img src="assets/observatory-layered.png" width="100%" alt="codelore ui — Hierarchical Layered Architectural Tiers with Hotspot Heatmap overlay">
-      <p align="center"><sub><strong>Layered Architectural Tiers + Hotspots</strong> — SCC-condensed tiers (L0 Entrypoints → Core Primitives)</sub></p>
+      <img src="assets/observatory-treemap.png" width="100%" alt="codelore ui — CodeScene-style Hotspot Treemap inside the 4-pane Obsidian Vault">
+      <p align="center"><sub><strong>CodeScene Hotspot Treemap</strong> — Zero-hairball nested folder risk map + live Local Graph sidebar</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <img src="assets/observatory-health.png" width="100%" alt="codelore ui — Architecture Health Score, Hotspots, Temporal Coupling, Bus Factor & Secret Guard">
-      <p align="center"><sub><strong>Architecture Health &amp; Behavioral Risk</strong> — 0–100 score gauge, Churn × Coupling, Hidden Temporal Coupling &amp; Secret Guard</sub></p>
+      <img src="assets/observatory-light.png" width="100%" alt="codelore ui — Obsidian Minimal Light Vault Theme with Lore Notes, Backlinks & Local Graph">
+      <p align="center"><sub><strong>Obsidian Minimal Light Theme</strong> — Properties frontmatter, <code>[[wikilinks]]</code>, Backlinks &amp; Affected Tests</sub></p>
     </td>
     <td width="50%">
-      <img src="assets/observatory-pack.png" width="100%" alt="codelore ui — Repomix-killer Interactive Context Packer with Recipes, File Picker Checkboxes & Secret Shield">
-      <p align="center"><sub><strong>Interactive Context Packer</strong> — 1-click Recipes, File Picker Checkboxes, live token meter &amp; Secret Shield</sub></p>
+      <img src="assets/observatory-pack.png" width="100%" alt="codelore ui — Interactive Context Packer with Recipes, File Picker Checkboxes & Secret Shield">
+      <p align="center"><sub><strong>Interactive Context Packer</strong> — 1-click Recipes (incl. ★ Bookmarks), File Picker &amp; Secret Shield</sub></p>
     </td>
   </tr>
 </table>
 
-- **Collapsible File Explorer (`B`) & 4 Zero-Hairball Graph Layouts (`1`–`4`)** — Hover any file in the left Explorer to highlight its dependencies live, or switch instantaneously between **Constellation** (Cluster Hulls), **Layered Architecture** (Topological Tiers), **Radial Blast-Radius Rings**, and **CodeScene Hotspot Treemap**.
-- **5 Semantic Overlays + Minimap + 1-Click Export** — Toggle **Language**, **Hotspots**, **Cycles**, **Coupling (Hidden Git Co-Change)**, and **Orphans** on the canvas; export crisp 2× HiDPI PNGs or Mermaid diagrams.
-- **Living DeepWiki & Grounded "Ask Codebase" (`Wiki` & `Ask` tabs)** — Understand any new repository in 60 seconds via the guided reading order, interactive SVG architecture diagram, and instant zero-LLM grounded answers with matched symbols and syntax-highlighted cAST code chunks.
-- **Execution Flow Tracer & Behavioral Risk (`Trace` & `Health` tabs)** — Trace shortest call/import chains, isolate flows on the graph, and audit Tarjan cycles, Churn × Coupling hotspots, hidden temporal coupling, bus-factor silos, and secret leaks.
-- **Interactive Smart Context Packer & 14-Tool MCP Studio (`Pack` & `MCP` tabs)** — Hand-pick files or apply 1-click recipes with automatic credential redaction, write `.mcp.json` / `.cursor/mcp.json`, inspect `git diff` blast radius with copyable `pytest` commands, and test all 14 MCP tools with auto-filled example args.
-- **Global `Ctrl+K` Command Palette + `? Guide` + Dark/Light Themes** — Strictly bound to `127.0.0.1` (100% air-gap offline safe).
+- **Obsidian 4-Pane Vault UX** — Left slim Ribbon, collapsible Vault Sidebar (`Files`, `★ Pins`, `# Tags`), center **Multi-Tab Workspace**, and right **Live Local Graph (depth 1–3) + Backlinks + Outgoing Links + AST Outline** (`B` / `I` to toggle sidebars).
+- **Persistent Lore Notes, `[[wikilinks]]` & Hover Page Preview** — Attach Markdown notes to any source file (stored cleanly in `.codelore_cache/vault.json`), link modules with `[[file.py]]`, and hover over any file chip anywhere to open an instant **Hover Page Preview** card without leaving your tab.
+- **4 Zero-Hairball Layouts (`1`–`4`) + Physics Sliders & Time-Lapse (`⚙ Forces`)** — Switch between **Constellation**, **Layered Tiers**, **Radial Blast**, and **CodeScene Treemap**, tune **Repel Force / Link Distance / Text Fade** live, or replay your architecture growing tier-by-tier with **▶ Time-Lapse Animate**.
+- **Living DeepWiki, Grounded Ask, Flow Tracer, Health & 14-Tool MCP Studio** — Built right into the same tab bar with `Ctrl+O` / `Ctrl+K` Quick Switcher, `?` Shortcuts Guide, and Dark/Light themes (strictly bound to `127.0.0.1`).
 
 ---
 
@@ -187,7 +189,7 @@ Reproducible with zero LLM required (`python benchmarks/retrieval_benchmark.py`)
 
 ## Why codelore
 
-| Capability | **codelore v2.2** | DeepWiki | CodeScene | GitNexus | Serena MCP | Repomix |
+| Capability | **codelore v2.3** | DeepWiki | CodeScene | GitNexus | Serena MCP | Repomix |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | 100% local, zero Docker / zero npm / free | **Yes** | Cloud | Paid | No (Node) | Yes | No (Node) |
 | Zero per-language LSP daemon setup | **Yes** | Yes | Yes | Yes | No (LSP) | Yes |

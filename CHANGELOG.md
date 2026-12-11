@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-12
+
+### Added
+
+- **"Obsidian for Codebases" 4-Pane Local Vault UI (`codelore ui .`)** —
+  redesigned the offline Observatory into a true Obsidian-style local-first code
+  vault (`codelore/web_ui.py`, `codelore/web_ui_html.py`) with royal amethyst &
+  velvet charcoal dark/light themes:
+  - **Multi-Tab Workspace & File Code Documents** — open multiple files and
+    studio views as browser-style tabs with Properties frontmatter (`Language`,
+    `Arch Tier`, `Backlinks`, `Outgoing`, `Hotspot Risk`, `Blast Radius`).
+  - **Persistent Vault Bookmarks (`★ Pins`) & Markdown Lore Notes** — attach
+    persistent Markdown notes with clickable `[[file.py]]` wikilinks to any
+    source file and star key modules, persisted locally in
+    `.codelore_cache/vault.json` (`/api/vault`, `/api/vault/bookmark`,
+    `/api/vault/note`) without polluting git-tracked code.
+  - **Live Local Graph, Backlinks, Outgoing Links & AST Outline Sidebar** —
+    dedicated right Obsidian pane showing the active file's interactive
+    neighborhood graph (depth 1–3), incoming backlinks, outgoing imports,
+    affected tests, temporal coupling, and symbol outline.
+  - **Obsidian Hover Page Preview (`/api/preview`)** — hover any file link chip
+    anywhere in the vault to preview its docstring, Lore Note, backlink count,
+    symbols, and syntax-highlighted snippet without leaving your tab.
+  - **Graph Physics Controls & Time-Lapse Animate (`⚙ Forces`)** — live sliders
+    for `Repel Force`, `Link Distance`, `Text Fade Threshold`, `Show Arrows`,
+    `Show Tests`, and chronological layer-by-layer **Time-Lapse Animate**, plus
+    auto-extracted `#Tags` (`#python`, `#hotspot`, `#entrypoint`, `#has-lore-note`)
+    and `Ctrl+O` / `Ctrl+K` Quick Switcher.
+
 ## [2.2.0] - 2026-12-12
 
 ### Added
