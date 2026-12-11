@@ -10,6 +10,7 @@ Subcommands:
     callers       - find callers, subclasses, and imports of a symbol
     pack          - build a query-focused, token-budgeted context pack
     mcp           - start the zero-dep MCP stdio server (Claude Code / Cursor / Codex)
+    ui            - launch the zero-dep local Observatory web UI (graph, search, pack, MCP)
     status        - list available models on the configured backend
     chat          - start the interactive REPL (Phase 3+4)
     gui           - launch the desktop app
@@ -155,6 +156,13 @@ def _cmd_status(args: argparse.Namespace) -> int:
         return 0
     print("Start your model server (e.g. `ollama serve`), then retry.")
     return 1
+
+
+def _cmd_ui(args: argparse.Namespace) -> int:
+    from .web_ui import serve_ui
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    return serve_ui(ws, host=args.host, port=args.port, open_browser=not args.no_open)
 
 
 def _cmd_gui(args: argparse.Namespace) -> int:
@@ -469,6 +477,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write/merge into workspace .mcp.json or .cursor/mcp.json",
     )
     sp.set_defaults(fn=_cmd_setup)
+
+    sp = sub.add_parser("ui", help="Launch zero-dep local Observatory web UI (graph, search, impact, MCP)")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    sp.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765, auto-fallback if busy)")
+    sp.add_argument("--no-open", action="store_true", help="Do not auto-open the system browser")
+    sp.set_defaults(fn=_cmd_ui)
 
     sp = sub.add_parser("gui", help="Launch the desktop app (pick a folder, configure models)")
     sp.set_defaults(fn=_cmd_gui)

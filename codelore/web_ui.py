@@ -1,0 +1,524 @@
+"""Zero-dependency local web workbench (``codelore ui``).
+
+Serves an interactive Codebase Observatory over ``127.0.0.1`` using Python's
+standard library :mod:`http.server` — zero Node, zero npm, zero external CDN,
+100% air-gap safe.
+
+Endpoints (JSON API + self-contained single-page HTML):
+    GET  /              Observatory SPA (HTML/CSS/JS, offline-capable)
+    GET  /api/overview  Workspace stats, PageRank graph nodes/edges, file tree
+    GET  /api/search    Live inverted BM25F + PageRank search + cAST previews
+    GET  /api/file      AST skeleton, cAST chunks, dependencies, blast radius
+    GET  /api/symbols   Cross-file SymbolIndex search + callers
+    GET  /api/impact    Multi-hop blast-radius impact analysis
+    GET  /api/pack      Query-focused, token-budgeted context pack
+    GET  /api/diff      Git working-tree diff impact (when in a git repo)
+    POST /api/rescan    Incremental AST rescan
+    POST /api/mcp/call  Invoke any of the 10 MCP tools live against workspace
+    POST /api/setup     Generate or write .mcp.json / .cursor/mcp.json
+"""
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from . import __version__
+from .mcp_server import TOOLS_SPEC, MCPServer
+from .pack import pack_workspace
+from .router import CodeloreRouter, _is_test_path
+from .symbol_index import SymbolIndex
+from .web_ui_html import OBSERVATORY_HTML
+
+DEFAULT_UI_HOST = "127.0.0.1"
+DEFAULT_UI_PORT = 8765
+
+
+class ObservatoryState:
+    """Thread-safe workspace state backing the local Observatory HTTP API."""
+
+    def __init__(self, workspace: str | Path):
+        self.workspace = Path(workspace).resolve()
+        has_embed_cache = (self.workspace / ".codelore_cache" / "embeddings.json").is_file()
+        self.router = CodeloreRouter(self.workspace, enable_embeddings=has_embed_cache)
+        self.mcp = MCPServer(self.workspace)
+        self.mcp.router = self.router
+        self._lock = threading.RLock()
+        self._last_scan_ms = 0.0
+        self.rescan(force=False)
+
+    def rescan(self, force: bool = False) -> dict[str, Any]:
+        with self._lock:
+            t0 = time.perf_counter()
+            rep = self.router.ast.scan(force=force)
+            self._last_scan_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            self.mcp._indexed = True
+            return {
+                "parsed": rep.parsed,
+                "cached": rep.cached,
+                "errors": rep.errors,
+                "total": rep.total,
+                "scan_ms": self._last_scan_ms,
+            }
+
+    def overview(self) -> dict[str, Any]:
+        with self._lock:
+            skels = self.router.ast.all_skeletons()
+            import_graph = self.router._build_import_graph(skels)
+            idx = SymbolIndex.from_skeletons(skels)
+            ref_graph = idx.reference_graph()
+
+            combined: dict[str, set[str]] = {p: set(import_graph.get(p, ())) for p in skels}
+            for src, dsts in ref_graph.items():
+                if src in combined:
+                    combined[src].update(d for d in dsts if d in combined and d != src)
+
+            pr = self.router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(combined.values()) else {}
+            in_deg: dict[str, int] = dict.fromkeys(skels, 0)
+            for outs in combined.values():
+                for dst in outs:
+                    if dst in in_deg:
+                        in_deg[dst] += 1
+
+            lang_counts: dict[str, int] = {}
+            total_symbols = 0
+            total_bytes = 0
+            nodes: list[dict[str, Any]] = []
+
+            for rel in sorted(skels):
+                skel = skels[rel]
+                lang = str(skel.get("language") or "python")
+                lang_counts[lang] = lang_counts.get(lang, 0) + 1
+                size = int(skel.get("size") or 0)
+                total_bytes += size
+                n_cls = len(skel.get("classes") or [])
+                n_fn = len(skel.get("functions") or [])
+                n_m = sum(len(c.get("methods") or []) for c in (skel.get("classes") or []))
+                sym_count = n_cls + n_fn + n_m
+                total_symbols += sym_count
+                top_dir = rel.split("/", 1)[0] if "/" in rel else "."
+                nodes.append(
+                    {
+                        "id": rel,
+                        "label": rel.rsplit("/", 1)[-1],
+                        "dir": top_dir,
+                        "language": lang,
+                        "size": size,
+                        "symbols": sym_count,
+                        "classes": n_cls,
+                        "functions": n_fn + n_m,
+                        "pagerank": round(pr.get(rel, 0.0), 4),
+                        "in_degree": in_deg.get(rel, 0),
+                        "out_degree": len(combined.get(rel, ())),
+                        "is_test": _is_test_path(rel),
+                        "has_semantic": isinstance(skel.get("semantic"), dict),
+                        "doc": str(skel.get("module_doc") or "")[:160],
+                    }
+                )
+
+            edges: list[dict[str, Any]] = []
+            seen_edges: set[tuple[str, str]] = set()
+            for src, dsts in import_graph.items():
+                for dst in sorted(dsts):
+                    if dst in skels and src != dst:
+                        edges.append({"source": src, "target": dst, "kind": "import"})
+                        seen_edges.add((src, dst))
+            for src, dsts in ref_graph.items():
+                for dst in sorted(dsts):
+                    if dst in skels and src != dst and (src, dst) not in seen_edges:
+                        edges.append({"source": src, "target": dst, "kind": "call"})
+                        seen_edges.add((src, dst))
+
+            return {
+                "version": __version__,
+                "workspace": str(self.workspace),
+                "workspace_name": self.workspace.name,
+                "ranking_mode": self.router.ranking_mode,
+                "stats": {
+                    "files": len(skels),
+                    "edges": len(edges),
+                    "symbols": total_symbols,
+                    "bytes": total_bytes,
+                    "estimated_tokens": max(1, total_bytes // 4),
+                    "scan_ms": self._last_scan_ms,
+                },
+                "languages": dict(sorted(lang_counts.items(), key=lambda kv: (-kv[1], kv[0]))),
+                "mcp_tools": [{"name": t["name"], "description": t["description"]} for t in TOOLS_SPEC],
+                "nodes": nodes,
+                "edges": edges,
+            }
+
+    def search(self, query: str, top_k: int = 12) -> dict[str, Any]:
+        with self._lock:
+            q = query.strip()
+            t0 = time.perf_counter()
+            ranked = self.router.rank(q) if q else []
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            q_tokens = self.router._query_tokens(q, project_name=self.workspace.name.lower() or None)
+
+            items: list[dict[str, Any]] = []
+            for idx_pos, rf in enumerate(ranked[:top_k]):
+                chunk = ""
+                orig_chars = 0
+                if idx_pos < 5:
+                    p = self.workspace / rf.path
+                    try:
+                        raw = p.read_text(encoding="utf-8", errors="replace").lstrip("\ufeff")
+                        orig_chars = len(raw)
+                        chunk = (
+                            raw
+                            if len(raw) <= 2800
+                            else self.router._relevant_chunks(raw, q_tokens, 2800, skeleton=rf.skeleton)
+                        )
+                    except OSError:
+                        chunk = ""
+                items.append(
+                    {
+                        "path": rf.path,
+                        "language": str(rf.skeleton.get("language") or "python"),
+                        "score": round(rf.score, 4),
+                        "graph_score": round(rf.graph_score, 4) if rf.graph_score is not None else None,
+                        "embed_score": round(rf.embed_score, 4) if rf.embed_score is not None else None,
+                        "matches": rf.matches[:10],
+                        "doc": str(rf.skeleton.get("module_doc") or "")[:180],
+                        "summary": str(rf.semantic.get("summary") or "") if rf.semantic else "",
+                        "chunk": chunk,
+                        "orig_chars": orig_chars,
+                        "chunk_chars": len(chunk),
+                        "savings_pct": round((1.0 - len(chunk) / max(orig_chars, 1)) * 100.0, 1)
+                        if orig_chars > 0
+                        else 0.0,
+                    }
+                )
+            return {
+                "query": q,
+                "tokens": q_tokens,
+                "latency_ms": elapsed_ms,
+                "ranking_mode": self.router.ranking_mode,
+                "results": items,
+            }
+
+    def file_detail(self, relpath: str, query: str = "") -> dict[str, Any]:
+        with self._lock:
+            norm = relpath.strip().replace("\\", "/")
+            if not norm:
+                raise ValueError("path is required")
+            target = (self.workspace / norm).resolve()
+            try:
+                target.relative_to(self.workspace)
+            except ValueError as exc:
+                raise ValueError(f"path escapes workspace: {norm}") from exc
+            if not target.is_file():
+                raise FileNotFoundError(f"file not found: {norm}")
+
+            skels = self.router.ast.all_skeletons()
+            skel = skels.get(norm) or {}
+            graph = self.router._build_import_graph(skels)
+            idx = SymbolIndex.from_skeletons(skels)
+            deps = SymbolIndex.file_dependencies(norm, graph)
+            impact = idx.impact_analysis(norm, graph, max_depth=3)
+
+            raw = target.read_text(encoding="utf-8", errors="replace").lstrip("\ufeff")
+            q_tokens = self.router._query_tokens(query) if query.strip() else []
+            if len(raw) <= 6000:
+                excerpt = raw
+                truncated = False
+            elif q_tokens:
+                excerpt = self.router._relevant_chunks(raw, q_tokens, 6000, skeleton=skel)
+                truncated = True
+            else:
+                excerpt = raw[:6000]
+                truncated = True
+
+            symbols = [d.to_dict() for d in idx.by_path.get(norm, ())]
+            return {
+                "path": norm,
+                "language": str(skel.get("language") or "python"),
+                "lines": len(raw.splitlines()),
+                "chars": len(raw),
+                "module_doc": skel.get("module_doc"),
+                "semantic": skel.get("semantic"),
+                "symbols": symbols,
+                "deps": deps,
+                "impact": impact,
+                "excerpt": excerpt,
+                "truncated": truncated,
+            }
+
+    def symbols(self, query: str = "", kind: str | None = None, limit: int = 80) -> dict[str, Any]:
+        with self._lock:
+            skels = self.router.ast.all_skeletons()
+            idx = SymbolIndex.from_skeletons(skels)
+            q = query.strip()
+            if q:
+                defs = idx.find_symbol(q, exact=False, kind=kind or None, limit=limit)
+            else:
+                defs = [
+                    d
+                    for d in idx.definitions
+                    if (not kind or d.kind == kind) and d.kind not in ("variable", "key", "field")
+                ][:limit]
+            out: list[dict[str, Any]] = []
+            for d in defs:
+                row = d.to_dict()
+                row["caller_count"] = len(idx.find_callers(d.name, limit=50))
+                out.append(row)
+            return {"query": q, "count": len(out), "total_definitions": len(idx.definitions), "symbols": out}
+
+    def impact(self, target: str, depth: int = 3) -> dict[str, Any]:
+        with self._lock:
+            skels = self.router.ast.all_skeletons()
+            graph = self.router._build_import_graph(skels)
+            idx = SymbolIndex.from_skeletons(skels)
+            return idx.impact_analysis(target, graph, max_depth=max(1, min(5, depth)))
+
+    def pack(self, query: str = "", budget: int = 8000, fmt: str = "xml", top: int = 8) -> dict[str, Any]:
+        with self._lock:
+            res = pack_workspace(
+                self.workspace,
+                query=query,
+                budget_tokens=max(500, min(64_000, budget)),
+                max_files=max(1, min(25, top)),
+                fmt=fmt,
+                rescan=False,
+            )
+            return {
+                "format": res.fmt,
+                "query": res.query,
+                "files_included": res.files_included,
+                "total_workspace_files": res.total_workspace_files,
+                "estimated_tokens": res.estimated_tokens,
+                "workspace_tokens": res.workspace_tokens,
+                "compression_ratio": round(res.compression_ratio, 2),
+                "content": res.content,
+            }
+
+    def diff_context(self) -> dict[str, Any]:
+        with self._lock:
+            res = self.mcp.call_tool("codelore_diff_context", {})
+            if res.get("isError"):
+                return {"error": res["content"][0]["text"], "changed_files": []}
+            parsed: dict[str, Any] = json.loads(res["content"][0]["text"])
+            return parsed
+
+    def mcp_call(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            t0 = time.perf_counter()
+            res = self.mcp.call_tool(tool_name, arguments)
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            return {
+                "tool": tool_name,
+                "latency_ms": elapsed_ms,
+                "isError": bool(res.get("isError")),
+                "text": res["content"][0]["text"] if res.get("content") else "",
+            }
+
+    def setup_config(self, client: str, *, use_python: bool = False, write: bool = False) -> dict[str, Any]:
+        with self._lock:
+            ws = str(self.workspace)
+            command = sys.executable if use_python else "codelore"
+            cmd_args = ["-m", "codelore", "mcp", ws] if use_python else ["mcp", ws]
+            entry = {"command": command, "args": cmd_args}
+            snippet_json = json.dumps({"mcpServers": {"codelore": entry}}, indent=2)
+            cli_cmd = f'claude mcp add codelore -- "{command}" ' + " ".join(f'"{a}"' for a in cmd_args)
+            args_toml = ", ".join(json.dumps(a) for a in cmd_args)
+            snippet_toml = f"[mcp_servers.codelore]\ncommand = {json.dumps(command)}\nargs = [{args_toml}]\n"
+
+            written_path = ""
+            if write:
+                target_file = (
+                    self.workspace / ".cursor" / "mcp.json"
+                    if client == "cursor"
+                    else self.workspace / ".mcp.json"
+                )
+                existing: dict[str, Any] = {}
+                if target_file.is_file():
+                    try:
+                        loaded = json.loads(target_file.read_text(encoding="utf-8"))
+                        if isinstance(loaded, dict):
+                            existing = loaded
+                    except (OSError, json.JSONDecodeError):
+                        existing = {}
+                servers = existing.get("mcpServers")
+                if not isinstance(servers, dict):
+                    servers = {}
+                    existing["mcpServers"] = servers
+                servers["codelore"] = entry
+                target_file.parent.mkdir(parents=True, exist_ok=True)
+                target_file.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+                written_path = str(target_file)
+
+            return {
+                "client": client,
+                "use_python": use_python,
+                "command": command,
+                "args": cmd_args,
+                "json": snippet_json,
+                "toml": snippet_toml,
+                "claude_cli": cli_cmd,
+                "written_path": written_path,
+            }
+
+
+def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
+    class ObservatoryHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            # Keep terminal output quiet unless debugging
+            return
+
+        def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_html(self, html: str) -> None:
+            body = html.encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _read_json_body(self) -> dict[str, Any]:
+            raw_len = int(self.headers.get("Content-Length", "0") or 0)
+            if raw_len <= 0:
+                return {}
+            raw = self.rfile.read(min(raw_len, 1_000_000))
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("JSON body must be an object")
+            return data
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            qs = parse_qs(parsed.query)
+            route = parsed.path
+
+            def _param(name: str, default: str = "") -> str:
+                vals = qs.get(name)
+                return vals[0] if vals else default
+
+            try:
+                if route in ("/", "/index.html"):
+                    self._send_html(OBSERVATORY_HTML)
+                    return
+                if route == "/api/overview":
+                    self._send_json(state.overview())
+                    return
+                if route == "/api/search":
+                    top_k = max(1, min(30, int(_param("top", "12") or 12)))
+                    self._send_json(state.search(_param("q"), top_k=top_k))
+                    return
+                if route == "/api/file":
+                    self._send_json(state.file_detail(_param("path"), query=_param("q")))
+                    return
+                if route == "/api/symbols":
+                    limit = max(1, min(200, int(_param("limit", "80") or 80)))
+                    self._send_json(state.symbols(_param("q"), kind=_param("kind") or None, limit=limit))
+                    return
+                if route == "/api/impact":
+                    depth = max(1, min(5, int(_param("depth", "3") or 3)))
+                    self._send_json(state.impact(_param("target"), depth=depth))
+                    return
+                if route == "/api/pack":
+                    budget = int(_param("budget", "8000") or 8000)
+                    top = int(_param("top", "8") or 8)
+                    fmt = _param("format", "xml") or "xml"
+                    self._send_json(state.pack(_param("q"), budget=budget, fmt=fmt, top=top))
+                    return
+                if route == "/api/diff":
+                    self._send_json(state.diff_context())
+                    return
+                self._send_json({"error": f"not found: {route}"}, status=HTTPStatus.NOT_FOUND)
+            except FileNotFoundError as exc:
+                self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
+
+        def do_POST(self) -> None:
+            route = urlparse(self.path).path
+            try:
+                body = self._read_json_body()
+                if route == "/api/rescan":
+                    self._send_json(state.rescan(force=bool(body.get("force", False))))
+                    return
+                if route == "/api/mcp/call":
+                    tool = str(body.get("name") or "").strip()
+                    args = body.get("arguments") or {}
+                    if not tool or not isinstance(args, dict):
+                        raise ValueError("name (string) and arguments (object) are required")
+                    self._send_json(state.mcp_call(tool, args))
+                    return
+                if route == "/api/setup":
+                    client = str(body.get("client") or "claude").strip().lower()
+                    self._send_json(
+                        state.setup_config(
+                            client,
+                            use_python=bool(body.get("use_python", False)),
+                            write=bool(body.get("write", False)),
+                        )
+                    )
+                    return
+                self._send_json({"error": f"not found: {route}"}, status=HTTPStatus.NOT_FOUND)
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    return ObservatoryHandler
+
+
+def create_ui_server(
+    workspace: str | Path,
+    *,
+    host: str = DEFAULT_UI_HOST,
+    port: int = DEFAULT_UI_PORT,
+) -> tuple[ThreadingHTTPServer, ObservatoryState]:
+    """Create a bound localhost HTTP server for the Observatory UI."""
+    state = ObservatoryState(workspace)
+    handler = _make_handler(state)
+    try:
+        server = ThreadingHTTPServer((host, port), handler)
+    except OSError:
+        # Requested port busy: bind an ephemeral free localhost port automatically
+        server = ThreadingHTTPServer((host, 0), handler)
+    return server, state
+
+
+def serve_ui(
+    workspace: str | Path,
+    *,
+    host: str = DEFAULT_UI_HOST,
+    port: int = DEFAULT_UI_PORT,
+    open_browser: bool = True,
+) -> int:
+    """Launch ``codelore ui`` and block until Ctrl+C."""
+    server, state = create_ui_server(workspace, host=host, port=port)
+    actual_port = int(server.server_address[1])
+    url = f"http://{host}:{actual_port}/"
+    print(f"[codelore ui] Observatory v{__version__} -> {url}")
+    print(f"[codelore ui] workspace: {state.workspace}")
+    print("[codelore ui] press Ctrl+C to stop.")
+    if open_browser:
+        threading.Timer(0.25, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[codelore ui] stopped.")
+    finally:
+        server.server_close()
+    return 0

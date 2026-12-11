@@ -13,6 +13,7 @@ from .patch import FilePatch, Hunk, apply_patch, parse_patch
 from .router import CodeloreRouter, FixResult
 from .semantic import SemanticEngine, SemanticResult
 from .symbol_index import CallerRef, SymbolDef, SymbolIndex
+from .web_ui import create_ui_server, serve_ui
 
 try:  # optional module; degrades cleanly if embedding models absent
     from .embed import EmbeddingEngine  # noqa: F401
@@ -37,7 +38,9 @@ __all__ = [
     "SymbolDef",
     "SymbolIndex",
     "apply_patch",
+    "create_ui_server",
     "pack_workspace",
     "parse_patch",
+    "serve_ui",
     "__version__",
 ]
