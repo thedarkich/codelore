@@ -1,0 +1,71 @@
+{
+  "name": "codelore-vscode",
+  "displayName": "codelore — Obsidian for Codebases",
+  "description": "Local AST + PageRank Codebase Vault, Spatial Canvas, Blast-Radius status bar, and 15-tool MCP server for VS Code.",
+  "version": "2.4.0",
+  "publisher": "thedarkich",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thedarkich/codelore.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "mcp",
+    "ast",
+    "code-graph",
+    "obsidian",
+    "architecture",
+    "blast-radius"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "codelore.openVault",
+        "title": "codelore: Open Codebase Vault"
+      },
+      {
+        "command": "codelore.openActiveFileInVault",
+        "title": "codelore: Open Active File in Vault"
+      },
+      {
+        "command": "codelore.writeMcp",
+        "title": "codelore: Connect VS Code MCP (.vscode/mcp.json)"
+      },
+      {
+        "command": "codelore.prReport",
+        "title": "codelore: Show PR Blast-Radius & Health Report"
+      }
+    ],
+    "configuration": {
+      "title": "codelore",
+      "properties": {
+        "codelore.executable": {
+          "type": "string",
+          "default": "codelore",
+          "description": "Path to the codelore CLI binary (or 'python -m codelore')."
+        },
+        "codelore.port": {
+          "type": "number",
+          "default": 8765,
+          "description": "Preferred localhost port for the codelore Observatory server."
+        },
+        "codelore.showBlastStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show live blast-radius count for the active file in the VS Code status bar."
+        }
+      }
+    }
+  }
+}
