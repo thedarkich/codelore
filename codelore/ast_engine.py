@@ -12,6 +12,7 @@ Standard library only — pure Python 3.10+, Windows-native.
 from __future__ import annotations
 
 import ast
+import concurrent.futures
 import contextlib
 import fnmatch
 import hashlib
@@ -448,9 +449,14 @@ _BRACE_LANG_KEYWORDS = frozenset(
 
 # Polyglot import extractors (zero external deps)
 _JS_IMPORT_FROM_RE = re.compile(
-    r"""^\s*(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]""",
+    r"""^\s*(import|export)\s+(?:type\s+)?([\s\S]*?)\s+from\s+['"]([^'"]+)['"]""",
     re.MULTILINE,
 )
+_JS_SIDE_EFFECT_IMPORT_RE = re.compile(
+    r"""^\s*import\s+['"]([^'"]+)['"]""",
+    re.MULTILINE,
+)
+_JS_NAMED_BLOCK_RE = re.compile(r"\{([^}]*)\}")
 _JS_REQUIRE_RE = re.compile(r"""\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)""")
 _GO_SINGLE_IMPORT_RE = re.compile(r"""^\s*import\s+(?:[A-Za-z_.]\w*\s+)?"([^"]+)" """, re.MULTILINE | re.VERBOSE)
 _GO_BLOCK_IMPORT_RE = re.compile(r"""^\s*import\s*\(([\s\S]*?)\)""", re.MULTILINE)
@@ -691,29 +697,52 @@ def _try_treesitter_outline(skeleton: dict[str, Any], source: str, language: str
 def _extract_polyglot_imports(source: str, language: str) -> list[dict[str, Any]]:
     """Extract module import records for JS/TS, Go, Rust, Java/Kotlin, and C/C++."""
     imports: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str, str]] = set()
 
-    def _add(kind: str, module: str, name: str, pos: int) -> None:
+    def _add(kind: str, module: str, name: str, pos: int, alias: str = "") -> None:
         mod = module.strip()
         if not mod:
             return
-        key = (mod, name)
+        key = (mod, name, alias)
         if key in seen:
             return
         seen.add(key)
-        imports.append(
-            {
-                "kind": kind,
-                "module": mod,
-                "name": name,
-                "level": 0,
-                "line": source.count("\n", 0, pos) + 1,
-            }
-        )
+        rec: dict[str, Any] = {
+            "kind": kind,
+            "module": mod,
+            "name": name,
+            "level": 0,
+            "line": source.count("\n", 0, pos) + 1,
+        }
+        if alias and alias != name:
+            rec["alias"] = alias
+        imports.append(rec)
 
     if language in ("javascript", "typescript"):
         for m in _JS_IMPORT_FROM_RE.finditer(source):
-            _add("from", m.group(1), "", m.start(0))
+            kw = m.group(1)
+            clause = m.group(2)
+            mod = m.group(3)
+            kind = "reexport" if kw == "export" else "from"
+            named_m = _JS_NAMED_BLOCK_RE.search(clause)
+            added_named = False
+            if named_m:
+                for raw_item in named_m.group(1).split(","):
+                    cleaned = re.sub(r"^\s*type\s+", "", raw_item.strip())
+                    if not cleaned:
+                        continue
+                    if " as " in cleaned:
+                        orig, alias = (p.strip() for p in cleaned.split(" as ", 1))
+                        if orig:
+                            _add(kind, mod, orig, m.start(0), alias=alias)
+                            added_named = True
+                    else:
+                        _add(kind, mod, cleaned, m.start(0))
+                        added_named = True
+            if not added_named:
+                _add(kind, mod, "", m.start(0))
+        for m in _JS_SIDE_EFFECT_IMPORT_RE.finditer(source):
+            _add("import", m.group(1), "", m.start(0))
         for m in _JS_REQUIRE_RE.finditer(source):
             _add("import", m.group(1), "", m.start(0))
     elif language == "go":
@@ -1220,8 +1249,8 @@ class ASTEngine:
             out.append((src.relative_to(self.workspace).as_posix(), st.st_mtime, st.st_size))
         return out
 
-    def scan(self, force: bool = False) -> ScanReport:
-        """Scan workspace incrementally via SQLite WAL. Returns a :class:`ScanReport`."""
+    def scan(self, force: bool = False, *, workers: int = 0) -> ScanReport:
+        """Scan workspace incrementally via SQLite WAL (parallelized on large cold scans)."""
         store = self._get_store()
         store.sync_from_json_if_modified(self.cache_file, SCHEMA_VERSION)
         cached_version, headers = store.load_headers()
@@ -1232,34 +1261,51 @@ class ASTEngine:
         report = ScanReport(workspace=str(self.workspace), cache_path=str(self.sqlite_cache_file))
         now_ns = time.time_ns()
 
+        # Pass 1: fast stat check (skip untouched files >2s old with zero file open)
+        pending: list[tuple[Path, str, os.stat_result]] = []
         for src in self._iter_source_files():
             rel = src.relative_to(self.workspace).as_posix()
             seen.add(rel)
             try:
                 st = src.stat()
-                hdr = headers.get(rel)
-                # Fast-path (racy-git safe): skip opening untouched files older than 2s
-                # when (mtime_ns, size) match the stored header verbatim — zero JSON parse.
-                if (
-                    not force
-                    and not schema_stale
-                    and hdr is not None
-                    and hdr.schema == SCHEMA_VERSION
-                    and hdr.mtime_ns == st.st_mtime_ns
-                    and hdr.size == st.st_size
-                    and (now_ns - st.st_mtime_ns) > 2_000_000_000
-                ):
-                    report.cached += 1
-                    report.files.append(
-                        FileResult(
-                            path=rel,
-                            status="cached",
-                            hash=hdr.file_hash,
-                            symbol_count=hdr.symbol_count,
-                        )
+            except OSError as exc:
+                report.errors += 1
+                report.files.append(FileResult(path=rel, status="error", hash="", error=str(exc)))
+                continue
+            hdr = headers.get(rel)
+            if (
+                not force
+                and not schema_stale
+                and hdr is not None
+                and hdr.schema == SCHEMA_VERSION
+                and hdr.mtime_ns == st.st_mtime_ns
+                and hdr.size == st.st_size
+                and (now_ns - st.st_mtime_ns) > 2_000_000_000
+            ):
+                report.cached += 1
+                report.files.append(
+                    FileResult(
+                        path=rel,
+                        status="cached",
+                        hash=hdr.file_hash,
+                        symbol_count=hdr.symbol_count,
                     )
-                    continue
+                )
+                continue
+            pending.append((src, rel, st))
 
+        def _process_one(
+            item: tuple[Path, str, os.stat_result],
+        ) -> tuple[
+            str,
+            FileResult,
+            tuple[str, str, str, int, int, int, str] | None,
+            tuple[int, str] | None,
+            bool,
+        ]:
+            src, rel, st = item
+            hdr = headers.get(rel)
+            try:
                 raw = src.read_bytes()
                 file_hash = _hash_from_raw(str(src), st.st_mtime_ns, st.st_size, raw)
                 if (
@@ -1269,18 +1315,19 @@ class ASTEngine:
                     and hdr.file_hash == file_hash
                     and hdr.schema == SCHEMA_VERSION
                 ):
-                    if hdr.mtime_ns != st.st_mtime_ns:
-                        mtime_updates.append((st.st_mtime_ns, rel))
-                    report.cached += 1
-                    report.files.append(
+                    mt_upd = (st.st_mtime_ns, rel) if hdr.mtime_ns != st.st_mtime_ns else None
+                    return (
+                        "cached",
                         FileResult(
                             path=rel,
                             status="cached",
                             hash=file_hash,
                             symbol_count=hdr.symbol_count,
-                        )
+                        ),
+                        None,
+                        mt_upd,
+                        False,
                     )
-                    continue
 
                 try:
                     source = raw.decode("utf-8")
@@ -1288,8 +1335,6 @@ class ASTEngine:
                 except UnicodeDecodeError:
                     source = raw.decode("utf-8", errors="replace")
                     encoding_used = "utf-8-replace"
-                # Windows editors sometimes save a UTF-8 BOM; ast.parse treats
-                # U+FEFF as a syntax error - strip it before parsing.
                 source = source.lstrip("\ufeff")
                 ext = os.path.splitext(src.name)[1].lower()
                 language = LANGUAGE_EXTENSIONS[ext]
@@ -1304,42 +1349,73 @@ class ASTEngine:
                 )
                 skeleton["mtime_ns"] = st.st_mtime_ns
                 status = "error" if skeleton["parse_error"] else "parsed"
-                if status == "error":
-                    report.errors += 1
-                else:
-                    report.parsed += 1
-                if hdr is not None and hdr.file_hash == file_hash:
-                    # A forced re-parse of an unchanged file must preserve its
-                    # valid hash-matched semantic summary.
-                    prev_skel = store.get_skeleton(rel)
-                    if prev_skel and isinstance(prev_skel.get("semantic"), dict):
-                        skeleton["semantic"] = prev_skel["semantic"]
+                preserve_sem = hdr is not None and hdr.file_hash == file_hash
                 sym_count = self._symbol_count(skeleton)
-                upserts.append(
-                    (
-                        rel,
-                        SCHEMA_VERSION,
-                        file_hash,
-                        st.st_mtime_ns,
-                        st.st_size,
-                        sym_count,
-                        json.dumps(skeleton, ensure_ascii=False, separators=(",", ":")),
-                    )
+                row = (
+                    rel,
+                    SCHEMA_VERSION,
+                    file_hash,
+                    st.st_mtime_ns,
+                    st.st_size,
+                    sym_count,
+                    json.dumps(skeleton, ensure_ascii=False, separators=(",", ":")),
                 )
-                report.files.append(
+                return (
+                    status,
                     FileResult(
                         path=rel,
                         status=status,
                         hash=file_hash,
                         symbol_count=sym_count,
                         error=skeleton["parse_error"],
-                    )
+                    ),
+                    row,
+                    None,
+                    preserve_sem,
                 )
             except (OSError, UnicodeError, RecursionError, MemoryError) as exc:
-                # A parse-time crash (e.g. RecursionError from pathological nesting)
-                # must not abort the whole scan — record the failure and continue.
+                return (
+                    "error",
+                    FileResult(path=rel, status="error", hash="", error=str(exc)),
+                    None,
+                    None,
+                    False,
+                )
+
+        # Pass 2: overlap file I/O + AST parsing across worker threads on larger batches
+        max_workers = workers if workers > 0 else min(8, os.cpu_count() or 1)
+        if max_workers > 1 and len(pending) >= 64:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                outcomes = list(pool.map(_process_one, pending))
+        else:
+            outcomes = [_process_one(item) for item in pending]
+
+        for status, f_res, row, mt_upd, preserve_sem in outcomes:
+            if status == "cached":
+                report.cached += 1
+            elif status == "error":
                 report.errors += 1
-                report.files.append(FileResult(path=rel, status="error", hash="", error=str(exc)))
+            else:
+                report.parsed += 1
+            if mt_upd is not None:
+                mtime_updates.append(mt_upd)
+            if row is not None:
+                if preserve_sem:
+                    prev_skel = store.get_skeleton(row[0])
+                    if prev_skel and isinstance(prev_skel.get("semantic"), dict):
+                        skel_obj = json.loads(row[6])
+                        skel_obj["semantic"] = prev_skel["semantic"]
+                        row = (
+                            row[0],
+                            row[1],
+                            row[2],
+                            row[3],
+                            row[4],
+                            row[5],
+                            json.dumps(skel_obj, ensure_ascii=False, separators=(",", ":")),
+                        )
+                upserts.append(row)
+            report.files.append(f_res)
 
         # prune deleted files
         stale = [k for k in headers if k not in seen]

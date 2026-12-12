@@ -216,9 +216,11 @@ class SymbolIndex:
                 )
                 index._add_def(v_def)
 
-            # 4. Imports as symbol references
+            # 4. Imports as symbol references + alias map (import { orig as local } / from m import orig as local)
+            alias_map: dict[str, str] = {}
             for imp in skel.get("imports") or []:
                 imp_name = str(imp.get("name") or "").strip()
+                imp_alias = str(imp.get("alias") or imp.get("asname") or "").strip()
                 imp_line = _safe_int(imp.get("line"), 1)
                 if imp_name and imp_name != "*":
                     index._callers_by_name[imp_name].append(
@@ -229,23 +231,41 @@ class SymbolIndex:
                             kind="import",
                         )
                     )
+                    if imp_alias and imp_alias != imp_name:
+                        alias_map[imp_alias] = imp_name
 
-            # 5. File-level references (covers non-Python & module-level calls)
+            # Resolve aliased calls in functions/methods back to the original symbol name
+            if alias_map:
+                for d in index.by_path.get(relpath, ()):
+                    for callee in d.calls:
+                        orig_name = alias_map.get(callee)
+                        if orig_name:
+                            index._callers_by_name[orig_name].append(
+                                CallerRef(
+                                    path=relpath,
+                                    caller=d.qualname,
+                                    lineno=d.lineno,
+                                    kind="call",
+                                )
+                            )
+
+            # 5. File-level references & CST calls (covers non-Python & module-level calls)
             seen_call_in_file = {
                 callee
                 for d in index.by_path.get(relpath, [])
                 for callee in d.calls
             }
-            for ref in skel.get("references") or []:
+            for ref in list(skel.get("references") or []) + list(skel.get("calls") or []):
                 rname = str(ref)
                 if not rname or rname in seen_call_in_file:
                     continue
-                index._callers_by_name[rname].append(
+                target_name = alias_map.get(rname, rname)
+                index._callers_by_name[target_name].append(
                     CallerRef(
                         path=relpath,
                         caller="<module>",
                         lineno=1,
-                        kind="reference",
+                        kind="call" if rname in alias_map else "reference",
                     )
                 )
 
@@ -358,6 +378,10 @@ class SymbolIndex:
                 imp_targets = import_graph.get(ref.path, set())
                 if imp_targets & def_files:
                     return "high"
+                # 2-hop barrel re-export check (e.g. app.ts -> lib/index.ts -> lib/auth.ts)
+                for mid in imp_targets:
+                    if import_graph.get(mid, set()) & def_files:
+                        return "high"
                 if is_ambiguous:
                     # Same-name method in an unrelated module that doesn't import defining file
                     return "low"

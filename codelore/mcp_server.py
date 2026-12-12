@@ -18,6 +18,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -523,7 +524,13 @@ def tools_spec_for(toolset: str = "full") -> list[dict[str, Any]]:
 class MCPServer:
     """In-process MCP JSON-RPC 2.0 server backed by a single workspace router."""
 
-    def __init__(self, workspace: str | Path, *, toolset: str = "full"):
+    def __init__(
+        self,
+        workspace: str | Path,
+        *,
+        toolset: str = "full",
+        freshness_interval: float = 2.0,
+    ):
         self.workspace = Path(workspace).resolve()
         self.toolset = (toolset or "full").strip().lower()
         if self.toolset not in ("core", "full"):
@@ -531,14 +538,23 @@ class MCPServer:
         has_embed_cache = (self.workspace / ".codelore_cache" / "embeddings.json").is_file()
         self.router = CodeloreRouter(self.workspace, enable_embeddings=has_embed_cache)
         self._indexed = False
+        self._freshness_interval = max(0.0, float(freshness_interval))
+        self._last_freshness_check: float = 0.0
         self._cached_rev: int = -1
         self._cached_graph: dict[str, set[str]] | None = None
         self._cached_sym_index: SymbolIndex | None = None
 
     def _ensure_index(self, rescan: bool = False) -> None:
-        if rescan or not self._indexed or not self.router.ast.all_skeletons():
-            self.router.ast.scan()
+        now = time.monotonic()
+        stale_window = (
+            self._indexed
+            and self._freshness_interval >= 0.0
+            and (now - self._last_freshness_check) >= self._freshness_interval
+        )
+        if rescan or not self._indexed or stale_window or not self.router.ast.all_skeletons():
+            self.router.ast.scan(force=False)
             self._indexed = True
+            self._last_freshness_check = now
 
     def _graph_and_index(
         self, *, rescan: bool = False

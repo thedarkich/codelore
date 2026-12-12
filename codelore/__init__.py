@@ -3,7 +3,7 @@
 Hybrid Routing via Semantic Compression and AST Sidecars.
 """
 
-__version__ = "3.1.0"
+__version__ = "3.2.0"
 
 from .ast_engine import ASTEngine, parser_backend_info
 from .diagnostics import (

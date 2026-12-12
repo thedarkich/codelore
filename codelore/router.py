@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import json
 import math
+import operator
 import os
 import re
 import shlex
@@ -401,14 +402,27 @@ class _BM25FIndex:
                 cands.update(hits)
         return cands
 
+    def prepare_query(self, query_tokens: list[str]) -> tuple[list[tuple[str, str, float]], set[str]]:
+        """Pre-stem and pre-compute IDF once per query (eliminates O(N*Q) stemming)."""
+        terms: list[tuple[str, str, float]] = []
+        unique_stems: set[str] = set()
+        for tok in query_tokens:
+            stem = CodeloreRouter._stem_token(tok)
+            unique_stems.add(stem)
+            terms.append((tok, stem, self._idf(stem)))
+        return terms, unique_stems
+
     def score(
         self,
         relpath: str,
         query_tokens: list[str],
         query_bigrams: tuple[tuple[str, str], ...] = (),
+        *,
+        prepared_terms: list[tuple[str, str, float]] | None = None,
+        unique_q_stems: set[str] | None = None,
     ) -> tuple[float, list[str]]:
         """Compute BM25F + exact bonus + symbol co-occurrence + bigram proximity + coord."""
-        if not query_tokens:
+        if not query_tokens and not prepared_terms:
             return 0.0, []
         doc = self._docs.get(relpath)
         if doc is None:
@@ -416,16 +430,16 @@ class _BM25FIndex:
         exact_syms = self._exact_symbols[relpath]
         exact_files = self._exact_files[relpath]
 
+        if prepared_terms is None or unique_q_stems is None:
+            prepared_terms, unique_q_stems = self.prepare_query(query_tokens)
+
         total = 0.0
         matches: list[str] = []
         seen_matches: set[str] = set()
         matched_stems: set[str] = set()
-        unique_q_stems: set[str] = set()
+        avg_len = self._avg_len
 
-        for tok in query_tokens:
-            stem = CodeloreRouter._stem_token(tok)
-            unique_q_stems.add(stem)
-            idf = self._idf(stem)
+        for tok, stem, idf in prepared_terms:
             pseudo_tf = 0.0
 
             for fname, weight, b in _BM25F_FIELDS:
@@ -441,7 +455,7 @@ class _BM25FIndex:
                         continue
                     eff_tf = 0.72 * float(tf_stem)
 
-                norm = 1.0 - b + b * (flen / self._avg_len[fname])
+                norm = 1.0 - b + b * (flen / avg_len[fname])
                 pseudo_tf += weight * (eff_tf / norm)
                 tag = f"{fname}:{tok}"
                 if tag not in seen_matches:
@@ -1247,6 +1261,9 @@ class CodeloreRouter:
         out_edges: list[tuple[int, ...]] = [
             tuple(idx_of[d] for d in graph[k] if d in idx_of) for k in nodes
         ]
+        active_edges: list[tuple[int, float, tuple[int, ...]]] = [
+            (i, damping / len(outs), outs) for i, outs in enumerate(out_edges) if outs
+        ]
         dangling_idx = [i for i, outs in enumerate(out_edges) if not outs]
 
         raw_p = [max(0.0, personalization.get(k, 0.0)) for k in nodes]
@@ -1259,18 +1276,20 @@ class CodeloreRouter:
 
         ranks = [1.0 / n] * n
         one_minus_d = 1.0 - damping
+        sub = operator.sub
         for _ in range(iterations):
-            dangling_mass = damping * sum(ranks[i] for i in dangling_idx)
+            dangling_mass = damping * sum(ranks[i] for i in dangling_idx) if dangling_idx else 0.0
             base_scale = one_minus_d + dangling_mass
-            new = [base_scale * teleport[i] for i in range(n)]
-            for src, outs in enumerate(out_edges):
-                if outs:
-                    share = damping * ranks[src] / len(outs)
+            new = [base_scale * t for t in teleport]
+            for src, coeff, outs in active_edges:
+                r_src = ranks[src]
+                if r_src:
+                    share = coeff * r_src
                     for dst in outs:
                         new[dst] += share
-            delta = sum(abs(new[i] - ranks[i]) for i in range(n))
+            delta = sum(map(abs, map(sub, new, ranks)))
             ranks = new
-            if delta < 1e-5:
+            if delta < 1e-4:
                 break
         return {nodes[i]: ranks[i] for i in range(n)}
 
@@ -1359,11 +1378,18 @@ class CodeloreRouter:
             if q_stem_seq[i] != q_stem_seq[i + 1]
         )
 
-        # Only score candidate files present in the inverted posting lists
+        # Pre-stem & compute IDF once per query, then score only inverted-posting candidates
+        prepared_terms, unique_q_stems = bm25_index.prepare_query(tokens)
         candidates = bm25_index.candidate_paths(tokens)
         bm25_raw: dict[str, tuple[float, list[str]]] = {}
         for p in candidates:
-            sc, m = bm25_index.score(p, tokens, query_bigrams=q_bigrams)
+            sc, m = bm25_index.score(
+                p,
+                tokens,
+                query_bigrams=q_bigrams,
+                prepared_terms=prepared_terms,
+                unique_q_stems=unique_q_stems,
+            )
             if sc > 0.0 and not wants_tests and _is_test_path(p):
                 sc *= 0.55
             if sc > 0.0:
