@@ -820,26 +820,27 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
                     <option value="coupling">Overlay: Hidden Git Coupling</option>
                     <option value="orphans">Overlay: Orphan Modules</option>
                   </select>
+                  <label class="gs-check"><span>Show Index hub</span><input type="checkbox" id="toggleIndex" checked /></label>
                   <label class="gs-check"><span>Show test files</span><input type="checkbox" id="toggleTests" checked /></label>
-                  <label class="gs-check"><span>Directional arrows</span><input type="checkbox" id="toggleArrows" checked /></label>
+                  <label class="gs-check"><span>Directional arrows</span><input type="checkbox" id="toggleArrows" /></label>
                 </div>
                 <div class="gs-sec">
                   <div class="gs-title"><span>Display</span></div>
                   <div class="gs-row">
-                    <div style="display:flex;justify-content:space-between"><span>Text fade threshold</span><span id="valFade">0.48</span></div>
-                    <input type="range" id="slFade" min="0.2" max="1.2" step="0.06" value="0.48" />
+                    <div style="display:flex;justify-content:space-between"><span>Text fade threshold</span><span id="valFade">0.36</span></div>
+                    <input type="range" id="slFade" min="0.2" max="1.2" step="0.06" value="0.36" />
                   </div>
                   <button class="flat-btn sm" id="btnTimeLapse" style="justify-content:center">▶ Animate Layers</button>
                 </div>
                 <div class="gs-sec">
                   <div class="gs-title"><span>Forces</span></div>
                   <div class="gs-row">
-                    <div style="display:flex;justify-content:space-between"><span>Repel force</span><span id="valRepel">3000</span></div>
-                    <input type="range" id="slRepel" min="1000" max="6500" step="250" value="3000" />
+                    <div style="display:flex;justify-content:space-between"><span>Repel force</span><span id="valRepel">4800</span></div>
+                    <input type="range" id="slRepel" min="1500" max="8500" step="250" value="4800" />
                   </div>
                   <div class="gs-row">
-                    <div style="display:flex;justify-content:space-between"><span>Link distance</span><span id="valLink">150</span></div>
-                    <input type="range" id="slLink" min="70" max="280" step="10" value="150" />
+                    <div style="display:flex;justify-content:space-between"><span>Link distance</span><span id="valLink">155</span></div>
+                    <input type="range" id="slLink" min="70" max="280" step="10" value="155" />
                   </div>
                 </div>
               </div>
@@ -1190,10 +1191,11 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
     localGraphNodes: [],
     layout: 'constellation', overlay: 'language',
     filterText: '', activeTag: '',
-    showTests: true, showArrows: true,
-    repelForce: 3000, linkDist: 150, textFade: 0.48,
+    showTests: true, showArrows: false, showIndexHub: true,
+    repelForce: 4800, linkDist: 155, textFade: 0.36,
+    collapsedDirs: new Set(),
     timeLapseLayer: null,
-    hoveredId: null, impactSet: null, traceIsolation: null, egoDepth: 0,
+    hoveredId: null, graphFocusedId: null, impactSet: null, traceIsolation: null, egoDepth: 0,
     cam: { x: 0, y: 0, zoom: 1 }, camTarget: null,
     draggingNode: null, panning: false, panStart: { x: 0, y: 0, cx: 0, cy: 0 },
     simTicks: 0, lastTrace: null, lastPack: null, packChecked: new Set(),
@@ -1350,9 +1352,11 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
     renderRightDock(); renderLeftDock();
 
     if (focusOnly) {
+      S.graphFocusedId = relpath;
       if (S.layout === 'radial') { computeTargetPositions(); setTimeout(fitView, 160); } else drawGraph();
       return;
     }
+    if ($('rightDock').classList.contains('is-collapsed')) toggleRight();
 
     const id = 'file:' + relpath;
     if (!S.tabs.some(t => t.id === id)) {
@@ -1583,6 +1587,7 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
     const map = new Map();
     const add = (t, id) => { if (!map.has(t)) map.set(t, []); map.get(t).push(id); };
     for (const n of S.nodes) {
+      if (n.is_index) continue;
       add('#' + n.language, n.id);
       if (n.hotspot_score >= 55) add('#hotspot', n.id);
       if (n.layer === 0 && !n.is_test) add('#entrypoint', n.id);
@@ -1613,14 +1618,15 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
       }));
       return;
     } else {
-      const vis = visibleNodes(), byDir = new Map();
+      const vis = visibleNodes().filter(n => !n.is_index), byDir = new Map();
       for (const n of vis) { if (!byDir.has(n.dir)) byDir.set(n.dir, []); byDir.get(n.dir).push(n); }
       const dirs = [...byDir.keys()].sort((a, b) => (a === '.' ? -1 : b === '.' ? 1 : a.localeCompare(b)));
       const tagBar = S.activeTag ? `<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 6px 6px;font-size:11.5px;color:var(--accent-text)"><span>${esc(S.activeTag)}</span><button class="icon-btn" id="btnClrTag" style="height:20px">✕</button></div>` : '';
       body.innerHTML = tagBar + dirs.map(d => {
         const arr = byDir.get(d).sort((a, b) => b.pagerank - a.pagerank || a.label.localeCompare(b.label));
-        return `<div class="nav-folder-title"><span>▾ ${esc(d === '.' ? '(root)' : d)}</span><span style="font-weight:400;color:var(--text-faint)">${arr.length}</span></div>` +
-          arr.map(n => {
+        const closed = S.collapsedDirs.has(d) && !q;
+        return `<div class="nav-folder-title" data-fdir="${esc(d)}"><span>${closed ? '›' : '▾'} ${esc(d === '.' ? '(root)' : d)}</span><span style="font-weight:400;color:var(--text-faint)">${arr.length}</span></div>` +
+          (closed ? '' : arr.map(n => {
             const st = (S.vault.bookmarks || []).includes(n.id), noted = Boolean(S.vault.notes[n.id]);
             return `<div class="nav-file ${n.id === S.activeFile ? 'is-active' : ''}" data-open-file="${esc(n.id)}" data-preview="${esc(n.id)}">
               <span class="nav-file-name">${esc(n.label)}</span>
@@ -1630,8 +1636,13 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
                 <button class="nav-star ${st ? 'on' : ''}" data-star="${esc(n.id)}">${st ? '★' : '☆'}</button>
               </span>
             </div>`;
-          }).join('');
+          }).join(''));
       }).join('');
+      body.querySelectorAll('[data-fdir]').forEach(el => el.addEventListener('click', () => {
+        const d = el.dataset.fdir;
+        if (S.collapsedDirs.has(d)) S.collapsedDirs.delete(d); else S.collapsedDirs.add(d);
+        renderLeftDock();
+      }));
       const ct = $('btnClrTag'); if (ct) ct.addEventListener('click', () => { S.activeTag = ''; renderLeftDock(); drawGraph(); });
     }
     body.querySelectorAll('[data-open-file]').forEach(el => {
@@ -1794,6 +1805,7 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
     const tagSet = S.activeTag ? new Set((getTagsMap().get(S.activeTag) || [])) : null;
     const egoSet = S.egoDepth > 0 && S.activeFile ? egoNeighborhoodSet(S.activeFile, S.egoDepth) : null;
     return S.nodes.filter(n => {
+      if (n.is_index) return S.showIndexHub && S.layout === 'constellation' && !q && !tagSet && !egoSet;
       if (!S.showTests && n.is_test) return false;
       if (tagSet && !tagSet.has(n.id)) return false;
       if (egoSet && !egoSet.has(n.id)) return false;
@@ -1813,7 +1825,7 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
 
   function heatColor(s) { return s >= 75 ? '#f87171' : s >= 48 ? '#fb923c' : s >= 25 ? '#eab308' : '#525b6e'; }
   function getFocusNeighborhood() {
-    const focus = S.hoveredId || S.activeFile;
+    const focus = S.hoveredId || S.graphFocusedId;
     if (!focus) return null;
     const set = new Set([focus]);
     for (const e of S.edges) { if (e.source === focus) set.add(e.target); if (e.target === focus) set.add(e.source); }
@@ -1821,15 +1833,14 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
   }
 
   function nodeColor(n, focusInfo, isLight) {
-    if (S.overlay === 'hotspots') return heatColor(n.hotspot_score || 0);
-    if (S.overlay === 'cycles') return n.in_cycle ? '#f87171' : (isLight ? '#cbd5e1' : '#323742');
-    if (S.overlay === 'orphans') return n.is_orphan ? '#38bdf8' : (isLight ? '#cbd5e1' : '#323742');
-    if (S.overlay === 'coupling') return S.couplings.some(c => c.file_a === n.id || c.file_b === n.id) ? '#38bdf8' : (isLight ? '#cbd5e1' : '#323742');
+    if (S.overlay === 'hotspots') return n.is_index ? (isLight ? '#475569' : '#c5cbd6') : heatColor(n.hotspot_score || 0);
+    if (S.overlay === 'cycles') return n.in_cycle ? '#f87171' : (isLight ? '#cbd5e1' : '#3a404d');
+    if (S.overlay === 'orphans') return n.is_orphan ? '#38bdf8' : (isLight ? '#cbd5e1' : '#3a404d');
+    if (S.overlay === 'coupling') return S.couplings.some(c => c.file_a === n.id || c.file_b === n.id) ? '#38bdf8' : (isLight ? '#cbd5e1' : '#3a404d');
     if (focusInfo && n.id === focusInfo.focus) return isLight ? '#0284c7' : '#38bdf8';
     if (S.layout === 'treemap') return LANG_DOT[n.language] || '#38bdf8';
-    // Calm Obsidian Minimal node palette: neutral slate by default, ice-sapphire on hubs/focus
-    if (n.in_degree >= 5) return isLight ? '#0369a1' : '#7dd3fc';
-    return isLight ? '#64748b' : '#7a8294';
+    if (n.is_index) return isLight ? '#475569' : '#b8c0cc';
+    return isLight ? '#717a8a' : '#9aa2b0';
   }
 
   function setLayout(name) {
@@ -1860,21 +1871,53 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
       [0, 1, 2, 3].forEach(r => rings[r].forEach((n, i) => { const rad = [0, 175, 315, 455][r]; if (r === 0) { n.tx = 0; n.ty = 0; } else { const a = (i / Math.max(1, rings[r].length)) * Math.PI * 2 - Math.PI / 2; n.tx = Math.cos(a) * rad; n.ty = Math.sin(a) * rad; } if (!Number.isFinite(n.x)) { n.x = n.tx; n.y = n.ty; } }));
       S.simTicks = 28; return;
     }
-    const dirs = [...new Set(vis.map(n => n.dir))].sort(), da = new Map();
-    dirs.forEach((d, i) => da.set(d, (i / Math.max(1, dirs.length)) * Math.PI * 2));
-    const sp = Math.max(165, Math.sqrt(vis.length) * 66);
-    vis.forEach((n, i) => { if (!Number.isFinite(n.x)) { const a = (da.get(n.dir) || 0) + ((i % 11) - 5) * 0.16, r = dirs.length > 1 ? sp * 0.56 + ((i % 7) - 3) * 26 : sp * 0.35; n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0; } });
-    runForceSteps(vis, 95); S.simTicks = 30;
+    // Golden-angle spherical constellation placement around center Index hub (zero initial clumps!)
+    const golden = 2.399963229728653;
+    const ordered = vis.slice().sort((a, b) => (b.is_index ? 1 : 0) - (a.is_index ? 1 : 0) || (b.in_degree + b.out_degree) - (a.in_degree + a.out_degree));
+    ordered.forEach((n, i) => {
+      if (n.is_index) { n.x = 0; n.y = 0; n.vx = 0; n.vy = 0; return; }
+      if (!Number.isFinite(n.x)) {
+        const a = i * golden, rad = 82 + Math.sqrt(i) * 86;
+        n.x = Math.cos(a) * rad; n.y = Math.sin(a) * rad; n.vx = 0; n.vy = 0;
+      }
+    });
+    runForceSteps(vis, 210); S.simTicks = 24;
   }
 
   function runForceSteps(vis, steps) {
     const idSet = new Set(vis.map(n => n.id)), ve = S.edges.filter(e => idSet.has(e.source) && idSet.has(e.target));
-    const dirs = [...new Set(vis.map(n => n.dir))].sort(), dc = new Map(), ringR = dirs.length > 1 ? Math.max(210, Math.sqrt(vis.length) * 58) : 0;
-    dirs.forEach((d, i) => { const a = (i / Math.max(1, dirs.length)) * Math.PI * 2 - Math.PI / 2; dc.set(d, { x: Math.cos(a) * ringR, y: Math.sin(a) * ringR }); });
     for (let s = 0; s < steps; s++) {
-      for (let i = 0; i < vis.length; i++) { const a = vis[i]; for (let j = i + 1; j < vis.length; j++) { const b = vis[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.01, d = Math.sqrt(d2), sep = a.r + b.r + 52; let f = S.repelForce / d2; if (d < sep) f += (sep - d) * 0.22; const fx = (dx / d) * f, fy = (dy / d) * f; a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy; } }
-      for (const e of ve) { const a = S.nodeMap.get(e.source), b = S.nodeMap.get(e.target); if (!a || !b) continue; const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, f = (d - (a.dir === b.dir ? S.linkDist * 0.85 : S.linkDist * 1.3)) * 0.012; a.vx += (dx / d) * f; a.vy += (dy / d) * f; b.vx -= (dx / d) * f; b.vy -= (dy / d) * f; }
-      for (const n of vis) { const c = dc.get(n.dir) || { x: 0, y: 0 }; n.vx = (n.vx + (c.x - n.x) * 0.014) * 0.82; n.vy = (n.vy + (c.y - n.y) * 0.014) * 0.82; if (S.draggingNode !== n && !n.pinned) { n.x += Math.max(-24, Math.min(24, n.vx)); n.y += Math.max(-24, Math.min(24, n.vy)); } }
+      // Pairwise repulsion + spacious label-clearing collision cushion
+      for (let i = 0; i < vis.length; i++) {
+        const a = vis[i];
+        for (let j = i + 1; j < vis.length; j++) {
+          const b = vis[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.01, d = Math.sqrt(d2);
+          const minSep = a.r + b.r + 88;
+          let f = (S.repelForce * 1.45) / d2;
+          if (d < minSep) f += (minSep - d) * 0.28;
+          const fx = (dx / d) * f, fy = (dy / d) * f;
+          a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy;
+        }
+      }
+      // Delicate spring links pulling connected modules into organic radial neighborhoods
+      for (const e of ve) {
+        const a = S.nodeMap.get(e.source), b = S.nodeMap.get(e.target); if (!a || !b) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+        const targetD = e.kind === 'index' ? S.linkDist * 1.45 : S.linkDist;
+        const k = e.kind === 'index' ? 0.0055 : 0.011;
+        const f = (d - targetD) * k;
+        a.vx += (dx / d) * f; a.vy += (dy / d) * f; b.vx -= (dx / d) * f; b.vy -= (dy / d) * f;
+      }
+      // Uniform gentle radial gravity toward (0,0) -> balanced circular constellation
+      for (const n of vis) {
+        if (n.is_index) { n.x *= 0.85; n.y *= 0.85; n.vx = 0; n.vy = 0; continue; }
+        n.vx = (n.vx - n.x * 0.018) * 0.80;
+        n.vy = (n.vy - n.y * 0.018) * 0.80;
+        if (S.draggingNode !== n && !n.pinned) {
+          n.x += Math.max(-22, Math.min(22, n.vx));
+          n.y += Math.max(-22, Math.min(22, n.vy));
+        }
+      }
     }
   }
 
@@ -1922,7 +1965,7 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
     const rect = canvas.parentElement.getBoundingClientRect();
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const n of vis) { minX = Math.min(minX, n.x - 45); maxX = Math.max(maxX, n.x + 45); minY = Math.min(minY, n.y - 35); maxY = Math.max(maxY, n.y + 35); }
-    const z = Math.max(0.28, Math.min(1.5, Math.min((rect.width - 80) / Math.max(120, maxX - minX), (rect.height - 110) / Math.max(120, maxY - minY)) * 0.92));
+    const z = Math.max(0.28, Math.min(1.5, Math.min((rect.width - 56) / Math.max(120, maxX - minX), (rect.height - 72) / Math.max(120, maxY - minY)) * 0.96));
     S.cam.zoom = z; S.cam.x = rect.width / 2 - ((minX + maxX) / 2) * z; S.cam.y = rect.height / 2 - ((minY + maxY) / 2) * z;
     $('zoomLabel').textContent = Math.round(z * 100) + '%'; drawGraph();
   }
@@ -1955,25 +1998,25 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
       }
     }
 
-    // Delicate Obsidian Hairline Edges (Illuminates focused neighborhood in ice-sapphire!)
+    // Ultra-fine spiderweb threads at rest; crisp Ice-Sapphire ONLY on hover/focus
     for (const e of S.edges) {
       if (!visSet.has(e.source) || !visSet.has(e.target)) continue;
       const a = S.nodeMap.get(e.source), b = S.nodeMap.get(e.target); if (!a || !b) continue;
       const key = e.source + '->' + e.target;
       const isTrace = S.traceIsolation && S.traceIsolation.edges.has(key);
       const isFocus = focusInfo && (e.source === focusInfo.focus || e.target === focusInfo.focus);
-      let stroke = isLight ? 'rgba(15,23,42,0.13)' : 'rgba(255,255,255,0.10)', lw = 0.85;
-      if (S.traceIsolation) { stroke = isTrace ? '#38bdf8' : 'rgba(148,163,184,0.03)'; lw = isTrace ? 2 : 0.6; }
-      else if (S.overlay === 'cycles') { stroke = e.in_cycle ? '#f87171' : 'rgba(148,163,184,0.04)'; lw = e.in_cycle ? 2 : 0.6; }
-      else if (focusInfo) { stroke = isFocus ? (isLight ? '#0284c7' : '#38bdf8') : (isLight ? 'rgba(15,23,42,0.04)' : 'rgba(255,255,255,0.03)'); lw = isFocus ? 1.5 : 0.6; }
+      let stroke = isLight ? 'rgba(15,23,42,0.10)' : 'rgba(255,255,255,0.085)', lw = e.kind === 'index' ? 0.55 : 0.72;
+      if (S.traceIsolation) { stroke = isTrace ? '#38bdf8' : 'rgba(148,163,184,0.025)'; lw = isTrace ? 1.8 : 0.5; }
+      else if (S.overlay === 'cycles') { stroke = e.in_cycle ? '#f87171' : 'rgba(148,163,184,0.035)'; lw = e.in_cycle ? 1.8 : 0.5; }
+      else if (focusInfo) { stroke = isFocus ? (isLight ? '#0284c7' : '#38bdf8') : (isLight ? 'rgba(15,23,42,0.035)' : 'rgba(255,255,255,0.025)'); lw = isFocus ? 1.35 : 0.5; }
 
       ctx.strokeStyle = stroke; ctx.lineWidth = lw / Math.sqrt(S.cam.zoom);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
       if (S.showArrows && (isFocus || isTrace || (S.overlay === 'cycles' && e.in_cycle))) {
         const ang = Math.atan2(b.y - a.y, b.x - a.x), ax = b.x - Math.cos(ang) * (b.r + 4), ay = b.y - Math.sin(ang) * (b.r + 4);
         ctx.fillStyle = stroke; ctx.beginPath(); ctx.moveTo(ax, ay);
-        ctx.lineTo(ax - Math.cos(ang - 0.4) * 6.5, ay - Math.sin(ang - 0.4) * 6.5);
-        ctx.lineTo(ax - Math.cos(ang + 0.4) * 6.5, ay - Math.sin(ang + 0.4) * 6.5);
+        ctx.lineTo(ax - Math.cos(ang - 0.4) * 6, ay - Math.sin(ang - 0.4) * 6);
+        ctx.lineTo(ax - Math.cos(ang + 0.4) * 6, ay - Math.sin(ang + 0.4) * 6);
         ctx.closePath(); ctx.fill();
       }
     }
@@ -1982,27 +2025,28 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
       for (const c of S.couplings) {
         if (!visSet.has(c.file_a) || !visSet.has(c.file_b)) continue;
         const a = S.nodeMap.get(c.file_a), b = S.nodeMap.get(c.file_b); if (!a || !b) continue;
-        ctx.save(); ctx.strokeStyle = '#38bdf8'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.6 / Math.sqrt(S.cam.zoom);
+        ctx.save(); ctx.strokeStyle = '#38bdf8'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5 / Math.sqrt(S.cam.zoom);
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.restore();
       }
     }
 
-    // Crisp Minimalist Obsidian Nodes + Clean Unboxed Typography
+    // Calm Silver-Slate Degree-Scaled Nodes + Clean Small Typography
     for (const n of vis) {
       const inFocus = !focusInfo || focusInfo.set.has(n.id);
       const isMain = focusInfo && n.id === focusInfo.focus;
-      const alpha = S.traceIsolation ? (S.traceIsolation.nodes.has(n.id) ? 1 : 0.12) : (inFocus ? 1 : 0.16);
+      const alpha = S.traceIsolation ? (S.traceIsolation.nodes.has(n.id) ? 1 : 0.14) : (inFocus ? 1 : 0.18);
       const col = nodeColor(n, focusInfo, isLight);
       ctx.save(); ctx.globalAlpha = alpha;
       ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
       ctx.fillStyle = col; ctx.fill();
-      if (isMain) { ctx.strokeStyle = isLight ? '#0f172a' : '#ffffff'; ctx.lineWidth = 1.8 / Math.sqrt(S.cam.zoom); ctx.stroke(); }
+      if (isMain) { ctx.strokeStyle = isLight ? '#0f172a' : '#e2e8f0'; ctx.lineWidth = 1.5 / Math.sqrt(S.cam.zoom); ctx.stroke(); }
 
-      if (S.cam.zoom >= S.textFade || isMain || (focusInfo && inFocus)) {
-        ctx.font = `${isMain ? 600 : 400} 11px ui-sans-serif, system-ui`;
+      if (S.cam.zoom >= S.textFade || n.is_index || isMain || (focusInfo && inFocus)) {
+        const fs = n.is_index ? 11.5 : 10.2;
+        ctx.font = `${(isMain || n.is_index) ? 600 : 400} ${fs}px -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillStyle = isMain ? (isLight ? '#0f172a' : '#ffffff') : (isLight ? '#475569' : '#9ca3b5');
-        ctx.fillText(n.label, n.x, n.y + n.r + 13);
+        ctx.fillStyle = isMain ? (isLight ? '#0f172a' : '#ffffff') : (isLight ? '#475569' : 'rgba(218,222,230,0.82)');
+        ctx.fillText(n.label, n.x, n.y + n.r + 12.5);
       }
       ctx.restore();
     }
@@ -2041,9 +2085,9 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
     if (e.button !== 0) return;
     S.camTarget = null;
     const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, hit = hitNode(sx, sy);
-    if (S.layout === 'treemap') { if (hit) openFileTab(hit.id, { focusOnly: !e.shiftKey, inSplit: e.ctrlKey || e.metaKey }); return; }
+    if (S.layout === 'treemap') { if (hit && !hit.is_index) openFileTab(hit.id, { focusOnly: !e.shiftKey, inSplit: e.ctrlKey || e.metaKey }); return; }
     if (hit) { S.draggingNode = hit; S._dragMoved = false; }
-    else { S.panning = true; S.panStart = { x: sx, y: sy, cx: S.cam.x, cy: S.cam.y }; }
+    else { S.graphFocusedId = null; S.panning = true; S.panStart = { x: sx, y: sy, cx: S.cam.x, cy: S.cam.y }; drawGraph(); }
   });
   canvas.addEventListener('contextmenu', e => {
     e.preventDefault();
@@ -2059,14 +2103,14 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
       { label: hit.pinned ? 'Unpin Node Position' : 'Pin Node Position', run: () => { hit.pinned = !hit.pinned; drawGraph(); toast(hit.pinned ? 'Pinned node' : 'Unpinned node'); } }
     ]);
   });
-  canvas.addEventListener('dblclick', e => { const r = canvas.getBoundingClientRect(), hit = hitNode(e.clientX - r.left, e.clientY - r.top); if (hit) openFileTab(hit.id); });
+  canvas.addEventListener('dblclick', e => { const r = canvas.getBoundingClientRect(), hit = hitNode(e.clientX - r.left, e.clientY - r.top); if (hit) { if (hit.is_index) openViewTab('wiki'); else openFileTab(hit.id); } });
   window.addEventListener('mousemove', e => {
     const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     if (S.draggingNode) { const w = screenToWorld(sx, sy); S.draggingNode.x = S.draggingNode.tx = w.x; S.draggingNode.y = S.draggingNode.ty = w.y; S.draggingNode.pinned = true; S._dragMoved = true; drawGraph(); return; }
     if (S.panning) { S.cam.x = S.panStart.cx + (sx - S.panStart.x); S.cam.y = S.panStart.cy + (sy - S.panStart.y); drawGraph(); return; }
     if (e.target === canvas) { const hit = hitNode(sx, sy), prev = S.hoveredId; S.hoveredId = hit ? hit.id : null; canvas.style.cursor = hit ? 'pointer' : (S.layout === 'treemap' ? 'default' : 'grab'); if (prev !== S.hoveredId) drawGraph(); }
   });
-  window.addEventListener('mouseup', () => { if (S.draggingNode && !S._dragMoved) { openFileTab(S.draggingNode.id, { focusOnly: true }); flyToNode(S.draggingNode.id); } S.draggingNode = null; S.panning = false; });
+  window.addEventListener('mouseup', () => { if (S.draggingNode && !S._dragMoved) { if (S.draggingNode.is_index) openViewTab('wiki'); else { openFileTab(S.draggingNode.id, { focusOnly: true }); flyToNode(S.draggingNode.id); } } S.draggingNode = null; S.panning = false; });
   canvas.addEventListener('wheel', e => {
     if (S.layout === 'treemap') return; e.preventDefault(); S.camTarget = null;
     const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, b = screenToWorld(sx, sy);
@@ -2085,6 +2129,7 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
   $('btnGraphGear').addEventListener('click', () => $('graphSettings').classList.toggle('open'));
   $('btnCloseGear').addEventListener('click', () => $('graphSettings').classList.remove('open'));
   $('selOverlay').addEventListener('change', e => { S.overlay = e.target.value; drawGraph(); });
+  $('toggleIndex').addEventListener('change', e => { S.showIndexHub = e.target.checked; computeTargetPositions(); fitView(); });
   $('toggleTests').addEventListener('change', e => { S.showTests = e.target.checked; renderLeftDock(); computeTargetPositions(); fitView(); });
   $('toggleArrows').addEventListener('change', e => { S.showArrows = e.target.checked; drawGraph(); });
   $('slFade').addEventListener('input', e => { S.textFade = Number(e.target.value); $('valFade').textContent = e.target.value; drawGraph(); });
@@ -2959,7 +3004,7 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
   }
 
   function renderPackPicker() {
-    $('packFilePicker').innerHTML = S.nodes.slice().sort((a, b) => (a.is_test - b.is_test) || (b.pagerank - a.pagerank)).map(n => `<label style="display:flex;align-items:center;gap:6px;padding:3px 4px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);cursor:pointer"><input type="checkbox" data-pf="${esc(n.id)}" ${S.packChecked.has(n.id) ? 'checked' : ''} /><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n.id)}</span></label>`).join('');
+    $('packFilePicker').innerHTML = S.nodes.filter(n => !n.is_index).slice().sort((a, b) => (a.is_test - b.is_test) || (b.pagerank - a.pagerank)).map(n => `<label style="display:flex;align-items:center;gap:6px;padding:3px 4px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);cursor:pointer"><input type="checkbox" data-pf="${esc(n.id)}" ${S.packChecked.has(n.id) ? 'checked' : ''} /><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n.id)}</span></label>`).join('');
     $('packFilePicker').querySelectorAll('[data-pf]').forEach(cb => cb.addEventListener('change', () => { if (cb.checked) S.packChecked.add(cb.dataset.pf); else S.packChecked.delete(cb.dataset.pf); }));
   }
   document.querySelectorAll('[data-recipe]').forEach(b => b.addEventListener('click', () => {
@@ -3089,7 +3134,7 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
       { label: 'Open MCP & Git Diff', hint: 'View', run: () => openViewTab('mcp') },
       { label: 'Toggle Dark / Light Theme', hint: 'Theme', run: () => $('btnTheme').click() }
     ];
-    const files = S.nodes.map(n => ({ label: n.id, hint: (S.vault.bookmarks || []).includes(n.id) ? '★' : n.language, run: split => openFileTab(n.id, { inSplit: split }) }));
+    const files = S.nodes.filter(n => !n.is_index).map(n => ({ label: n.id, hint: (S.vault.bookmarks || []).includes(n.id) ? '★' : n.language, run: split => openFileTab(n.id, { inSplit: split }) }));
     const pool = S.promptMode === 'files' ? files : [...cmds, ...files];
     S.promptItems = pool.filter(it => !low || it.label.toLowerCase().includes(low)).slice(0, 14);
     S.promptIdx = 0;
@@ -3153,21 +3198,35 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
     S.overview = ov; S.vault = vault; S.couplings = ov.temporal_coupling || [];
     $('mcpToolSelect').innerHTML = ov.mcp_tools.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join('');
     $('fileDatalist').innerHTML = ov.nodes.map(n => `<option value="${esc(n.id)}"></option>`).join('');
-    S.nodes = ov.nodes.map(n => ({ ...n, r: Math.max(5.5, Math.min(16, 5.5 + Math.sqrt(n.in_degree + 1) * 2.5 + (n.pagerank || 0) * 18)), x: NaN, y: NaN, vx: 0, vy: 0 }));
-    S.edges = ov.edges; S.nodeMap = new Map(S.nodes.map(n => [n.id, n]));
+    // Build file nodes (compact degree-scaled spheres) + central Workspace Index hub node
+    const fileNodes = ov.nodes.map(n => ({ ...n, r: Math.max(3.8, Math.min(9.5, 3.8 + Math.sqrt(n.in_degree + n.out_degree) * 0.95 + (n.pagerank || 0) * 14)), x: NaN, y: NaN, vx: 0, vy: 0 }));
+    const indexNode = { id: '__index__', label: 'Index', dir: '.', language: 'index', is_index: true, is_test: false, layer: 0, in_degree: fileNodes.length, out_degree: fileNodes.length, pagerank: 1, hotspot_score: 0, symbols: ov.stats.symbols, size: 0, r: 13.5, x: 0, y: 0, vx: 0, vy: 0 };
+    const indexEdges = fileNodes
+      .filter(n => !n.is_test || (n.in_degree + n.out_degree) === 0)
+      .map(n => ({ source: '__index__', target: n.id, kind: 'index', in_cycle: false }));
+    S.nodes = [indexNode, ...fileNodes];
+    S.edges = [...ov.edges, ...indexEdges];
+    S.nodeMap = new Map(S.nodes.map(n => [n.id, n]));
     fillMcpPreset(ov.mcp_tools[0] ? ov.mcp_tools[0].name : 'codelore_map');
 
-    const topHubs = ov.nodes.filter(n => !n.is_test).slice().sort((a, b) => b.pagerank - a.pagerank || b.in_degree - a.in_degree).slice(0, 6);
+    const topHubs = fileNodes.filter(n => !n.is_test).slice().sort((a, b) => b.pagerank - a.pagerank || b.in_degree - a.in_degree).slice(0, 6);
     $('searchQuickRow').innerHTML = '<span>Try:</span>' + topHubs.map(n => { const q = n.label.replace(/\.[^.]+$/, '').replace(/_/g, ' '); return `<a class="wikilink" data-sq="${esc(q)}">${esc(q)}</a>`; }).join('');
     $('searchQuickRow').querySelectorAll('[data-sq]').forEach(a => a.addEventListener('click', () => { $('searchInput').value = a.dataset.sq; runSearch(); }));
-
-    renderTabBar(); renderLeftDock(); renderPackPicker(); updateStatusBar();
-    resizeCanvas(); computeTargetPositions(); fitView();
 
     const qp = new URLSearchParams(window.location.search);
     if (qp.get('theme') === 'light') document.documentElement.setAttribute('data-theme', 'light');
     if (qp.get('gear') === '1') $('graphSettings').classList.add('open');
-    const reqFile = qp.get('file'), reqSplit = qp.get('split'), reqSel = qp.get('select') || (topHubs[0] && topHubs[0].id);
+    const reqFile = qp.get('file'), reqSplit = qp.get('split'), reqSel = qp.get('select'), reqView = qp.get('view');
+
+    // Keep Right Dock collapsed on initial full-bleed Global Graph (auto-opens when opening a file!)
+    if (!reqFile && (!reqView || reqView === 'graph')) {
+      $('rightDock').classList.add('is-collapsed');
+      $('resizeRight').classList.add('hidden');
+    }
+
+    renderTabBar(); renderLeftDock(); renderPackPicker(); updateStatusBar();
+    resizeCanvas(); computeTargetPositions(); fitView();
+
     if (reqFile && S.nodeMap.has(reqFile)) await openFileTab(reqFile);
     else if (reqSel && S.nodeMap.has(reqSel)) await openFileTab(reqSel, { focusOnly: true });
     if (reqSplit && S.nodeMap.has(reqSplit)) await openFileTab(reqSplit, { inSplit: true });
@@ -3180,7 +3239,6 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
     }
     const reqOverlay = qp.get('overlay');
     if (reqOverlay) { S.overlay = reqOverlay; $('selOverlay').value = reqOverlay; drawGraph(); }
-    const reqView = qp.get('view');
     if (reqView && VIEW_TITLES[reqView]) openViewTab(reqView);
   }
 
