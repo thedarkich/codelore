@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-12
+
+### Added
+
+- **Git-Tracked Markdown Lore Vault + Stale-Lore Detection (`codelore/vault.py`, `codelore/review.py`)** —
+  - Moved persistent Human <-> AI Lore Notes out of gitignored `.codelore_cache/vault.json` into per-file Git-tracked Markdown files under **`.codelore/notes/<relpath>.md`** (with YAML frontmatter: `path`, `source_sha`, `updated_at`) and **`.codelore/bookmarks.json`**, so architectural invariants are committed, diffed, and reviewed in PRs.
+  - Added one-shot transparent auto-migration from legacy `.codelore_cache/vault.json` and strict workspace path-traversal guards.
+  - Added deterministic **stale-lore detection** (`check_lore_staleness`, `codelore lore list` `[STALE]` indicator, and `stale_lore` findings inside `codelore review`) that flags notes whenever the underlying source file's SHA-256 fingerprint changes or the file is deleted.
+- **Observatory UI Security Hardening (`codelore/web_ui.py`, `codelore/static/*`)** —
+  - Defends `codelore ui` against **DNS rebinding** (validating `Host` headers strictly against localhost/bound host on every request) and **CSRF / cross-origin prompt injection** (validating `Origin` headers + requiring a per-server random `X-Codelore-Token` header on all `POST` write endpoints, automatically injected via `<meta name="codelore-token">`).
+  - Added `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` response headers.
+- **`uvx codelore-mcp` Entry Point & Essential CLI Ergonomics (`pyproject.toml`, `codelore/__main__.py`)** —
+  - Added the `codelore-mcp` console script (`uvx codelore-mcp` starts the MCP stdio server directly; `uvx codelore-mcp ui .` / `search` / `--version` delegates cleanly to the full CLI).
+  - Added `codelore --version` / `-V` and first-class `codelore search <query> [workspace]` CLI command.
+- **Pure Vault Naming + MCP Registry Manifest (`server.json`, `CONTRIBUTING.md`)** —
+  - Standardized vault export naming (`export-vault`, `codelore_export_vault`, `POST /api/export-vault`, `export_vault`, `.codelore_vault`) while keeping backward-compatible aliases (`export-obsidian`, `codelore_export_obsidian`, `/api/export-obsidian`, `export_obsidian_vault`).
+  - Added official Model Context Protocol Registry `server.json` (`io.github.thedarkich/codelore`) and `CONTRIBUTING.md`.
+
 ## [3.3.0] - 2026-12-12
 
 ### Added

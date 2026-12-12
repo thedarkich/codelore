@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" alt="codelore v3.3.0 — The local knowledge graph for your codebase and AI agents" width="100%" />
+  <img src="assets/hero.png" alt="codelore v3.4.0 — The local knowledge graph for your codebase and AI agents" width="100%" />
 </p>
 
 <p align="center">
@@ -11,7 +11,7 @@
   <a href="https://pypi.org/project/codelore-mcp/"><img src="https://img.shields.io/pypi/v/codelore-mcp?label=PyPI&color=38bdf8&labelColor=0f172a" alt="PyPI codelore-mcp" /></a>
   <img src="https://img.shields.io/badge/python-3.10%E2%80%933.14-3b82f6?style=flat&labelColor=0f172a" alt="Python 3.10–3.14" />
   <img src="https://img.shields.io/badge/mypy--strict-0%20errors-34d399?style=flat&labelColor=0f172a" alt="mypy strict 0 errors" />
-  <img src="https://img.shields.io/badge/tests-195%20unit%20%2B%20Playwright%20E2E-818cf8?style=flat&labelColor=0f172a" alt="195 unit tests + Playwright E2E" />
+  <img src="https://img.shields.io/badge/tests-201%20unit%20%2B%20Playwright%20E2E-818cf8?style=flat&labelColor=0f172a" alt="201 unit tests + Playwright E2E" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-94a3b8?style=flat&labelColor=0f172a" alt="MIT License" /></a>
 </p>
 
@@ -26,28 +26,27 @@
 
 ---
 
-AI coding agents burn context windows grepping blind and re-discovering the same architectural gotchas every session. **codelore** turns any local repository into a fast, zero-cloud structural graph and persistent knowledge vault — backed by **parallel SQLite WAL + FTS5**, **PageRank**, **live Markdown `[[wikilinks]]`**, and a **full MCP server** that plugs directly into Claude Code, Cursor, Codex, Windsurf, and VS Code.
+AI coding agents burn context windows grepping blind and re-discovering the same architectural gotchas every session. **codelore** turns any local repository into a fast, zero-cloud structural graph and Git-tracked knowledge vault — backed by **parallel SQLite WAL + FTS5**, **PageRank**, **Markdown Lore Notes (`.codelore/notes/`) with stale-lore detection**, and a **full MCP server** that plugs directly into Claude Code, Cursor, Codex, Windsurf, and VS Code.
 
 ## ⚡ Quickstart
 
 ```bash
-# Install from PyPI (add [treesitter] for multi-language CST parsing)
+# Install from PyPI (or run zero-install via `uvx codelore-mcp`)
 pip install codelore-mcp
 
 # 1. Open the interactive Observatory UI (Barnes-Hut Graph, Spatial Canvas, Live Lore Vault)
 codelore ui .
 
-# 2. Wire MCP into Claude Code, Cursor, Codex, Windsurf, VS Code, Cline, Zed…
+# 2. Search your codebase in <10 ms or wire MCP into Claude Code, Cursor, Codex, Windsurf, VS Code…
+codelore search "pagerank routing"
 codelore setup claude --toolset core --write
 
-# 3. Install a local pre-push AST-diff PR guard hook
+# 3. Install a local pre-push AST-diff PR guard hook & check changes before opening a PR
 codelore install-hooks
-
-# 4. Run zero-LLM AST-diff blast radius & risk review before opening a PR
 codelore review --strict
 ```
 
-> **Prebuilt Artifacts:** Grab the ready-to-install `.whl` package or native VS Code extension (`codelore-vscode.vsix`) from [**Release v3.3.0**](https://github.com/thedarkich/codelore/releases/tag/v3.3.0).
+> **Zero-Install MCP (`uvx`) & Prebuilt Artifacts:** Run `uvx codelore-mcp --toolset core` directly in any MCP client, or grab the `.whl` / native VS Code extension (`codelore-vscode.vsix`) from [**GitHub Releases**](https://github.com/thedarkich/codelore/releases).
 
 ---
 
@@ -140,8 +139,8 @@ Run `codelore ui .` to explore your codebase visually with zero build step and z
       Multi-core <code>ThreadPoolExecutor</code> scanning with incremental <code>mtime</code> + SHA-256 skipping. Sub-10 ms FTS5 BM25 search at 2,002 files — zero daemons, zero vector databases.
     </td>
     <td width="33.3%" valign="top">
-      <h4>🧠 Shared Human ↔ AI Lore</h4>
-      Write invariants in Observatory or let agents persist learnings via <code>codelore_lore</code>. Saved as file-attached Markdown with <code>[[wikilinks]]</code> in <code>.codelore_cache/vault.json</code> and injected into search &amp; packs.
+      <h4>🧠 Git-Tracked Lore &amp; Staleness</h4>
+      Write invariants in Observatory or via <code>codelore_lore</code>. Saved as one Markdown file per source under <code>.codelore/notes/&lt;path&gt;.md</code> with SHA-256 fingerprints so stale notes get flagged in PR reviews.
     </td>
     <td width="33.3%" valign="top">
       <h4>🔌 Full MCP Protocol Server</h4>
@@ -158,8 +157,8 @@ Run `codelore ui .` to explore your codebase visually with zero build step and z
       Auto-resolves nested <code>tsconfig.json</code>, <code>package.json</code>, <code>go.mod</code>, and Python packages for cross-workspace import graphs and scoped navigation.
     </td>
     <td width="33.3%" valign="top">
-      <h4>🔒 100% Local &amp; Multi-Language</h4>
-      Zero cloud API keys required. Native Python <code>ast</code>, fast regex fallbacks, and optional <code>tree-sitter</code> CST parsing for TypeScript, JS, Go, Rust, Java, and C++.
+      <h4>🔒 Local-First &amp; Hardened UI</h4>
+      Zero cloud API keys. Observatory enforces strict localhost <code>Host</code>, <code>Origin</code>, and per-session <code>X-Codelore-Token</code> checks against DNS rebinding and CSRF. Optional <code>tree-sitter</code> CST for TS, JS, Go, Rust, Java &amp; C++.
     </td>
   </tr>
 </table>
@@ -245,23 +244,23 @@ Configure any major AI coding client in one command. Add `--toolset core` to exp
 | `codelore_callers` | Find callers, subclasses, imports, and cross-file references |
 | `codelore_read_chunks` | Read AST-boundary-complete code chunks targeted to a query/symbol |
 | `codelore_impact` | Multi-hop blast-radius impact analysis &amp; affected tests |
-| `codelore_lore` | List, read, or write persistent Human ↔ AI Lore Notes (`vault.json`) |
+| `codelore_lore` | List, read, or write Git-tracked Markdown Lore Notes (`.codelore/notes/`) |
 | `codelore_patch` | Atomically apply SEARCH/REPLACE patch hunks with fuzzy alignment |
 
 #### Extended Toolset (10 Additional Tools)
-`codelore_deps`, `codelore_pack`, `codelore_diff_context`, `codelore_health`, `codelore_trace`, `codelore_wiki`, `codelore_coupling`, `codelore_pr_report`, `codelore_review`, `codelore_export_obsidian`.
+`codelore_deps`, `codelore_pack`, `codelore_diff_context`, `codelore_health`, `codelore_trace`, `codelore_wiki`, `codelore_coupling`, `codelore_pr_report`, `codelore_review`, `codelore_export_vault`.
 
 #### MCP Resources &amp; Prompts
-- **Resources:** `codelore://map` (ranked repo map) · `codelore://lore` (persistent Lore Notes JSON) · `codelore://health` (architecture diagnostics JSON)
+- **Resources:** `codelore://map` (ranked repo map) · `codelore://lore` (Git-tracked Lore Notes + staleness JSON) · `codelore://health` (architecture diagnostics JSON)
 - **Prompts:** `investigate_bug` · `pre_pr_review` · `onboard_repo`
 
-#### Manual MCP JSON Entry
+#### Manual MCP JSON Entry (`uvx` or installed `codelore`)
 ```json
 {
   "mcpServers": {
     "codelore": {
-      "command": "codelore",
-      "args": ["mcp", ".", "--toolset", "core"]
+      "command": "uvx",
+      "args": ["codelore-mcp", "--toolset", "core"]
     }
   }
 }
@@ -305,7 +304,7 @@ jobs:
 
 ### How codelore Compares
 
-| Capability | **codelore v3.3** | Aider RepoMap | Repomix | Cloud IDE Indexing |
+| Capability | **codelore v3.4** | Aider RepoMap | Repomix | Cloud IDE Indexing |
 | :--- | :---: | :---: | :---: | :---: |
 | **100% Local & Offline (Zero Cloud / Vector DB)** | ✅ | ✅ | ✅ | ❌ |
 | **Parallel SQLite WAL + FTS5 Incremental Store** | ✅ | ❌ | ❌ | Cloud |
@@ -333,32 +332,35 @@ offline = true
 
 #### Key CLI Commands
 ```bash
-codelore ui .                                     # Launch Observatory Web UI
-codelore find . CodeloreRouter                    # Locate symbol definitions across languages
+codelore --version                                   # Print installed codelore version
+codelore ui .                                        # Launch hardened Observatory Web UI
+codelore search "pagerank routing"                   # Hybrid SQLite FTS5 + PageRank search
+codelore find . CodeloreRouter                       # Locate symbol definitions across languages
 codelore pack . -q "pagerank routing" --budget 4000  # Token-budgeted cAST context pack
-codelore review --base main --strict              # AST-diff blast radius & breaking-signature check
-codelore health .                                 # Circular deps, dead code & secret guard audit
-codelore export-vault . -o ./vault                # Export portable Markdown + JSON Canvas vault
-codelore chat .                                   # Interactive local codebase REPL
+codelore review --base main --strict                 # AST-diff blast radius, breaking sigs & stale lore
+codelore health .                                    # Circular deps, dead code & secret guard audit
+codelore export-vault . -o ./vault                   # Export portable Markdown + JSON Canvas vault
+codelore chat .                                      # Interactive local codebase REPL
 ```
 
-#### Repository Layout (`v3.3.0` — 22 Strict-Typed Modules)
+#### Repository Layout (`v3.4.0` — 22 Strict-Typed Modules)
 ```text
 codelore/
 ├── ast_engine.py       # Parallel AST + optional tree-sitter CST indexer
 ├── storage.py          # Zero-daemon SQLite WAL + FTS5 incremental store
 ├── router.py           # Hybrid RRF retrieval (BM25 + PageRank + PPR + Lore)
 ├── symbol_index.py     # Cross-file symbol table, callers & call graphs
-├── vault.py            # .codelore_cache/vault.json persistent Lore Notes & bookmarks
-├── review.py           # AST-diff PR risk scoring & affected test mapping
+├── vault.py            # Git-tracked .codelore/notes/<path>.md Lore Vault & staleness
+├── review.py           # AST-diff PR risk scoring, breaking sigs & stale-lore checks
 ├── diagnostics.py      # Circular deps, dead code, git hotspots & secret guard
 ├── mcp_server.py       # Full MCP server (18 tools, 3 resources, 3 prompts)
-├── integrations.py     # 10-client auto-setup & Git post-commit/checkout hooks
-├── web_ui.py           # Local Observatory HTTP + live-reload server
+├── integrations.py     # 10-client auto-setup, vault export & Git review hooks
+├── web_ui.py           # Hardened localhost Observatory server (Host/Origin/Token)
 ├── static/             # Modular Observatory frontend (graph, canvas, editor, bases)
 └── pack.py / repl.py   # Token-budgeted prompt packer & interactive CLI REPL
+server.json             # Official Model Context Protocol Registry manifest
 vscode-extension/       # Native VS Code sidebar & inline Lore extension (.vsix)
-tests/                  # 195 unit tests + tree-sitter CST + Playwright Chromium E2E
+tests/                  # 201 unit tests + tree-sitter CST + Playwright Chromium E2E
 benchmarks/             # Real OSS commit localization & 5,002-file scale suite
 ```
 
@@ -375,5 +377,5 @@ pytest tests/ -q
 ---
 
 <p align="center">
-  <sub>Built by <a href="https://github.com/thedarkich">Nauan Darkhan</a> &nbsp;·&nbsp; <a href="https://github.com/thedarkich/codelore/releases/tag/v3.3.0">Release v3.3.0</a> &nbsp;·&nbsp; <a href="LICENSE">MIT License</a></sub>
+  <sub>Built by <a href="https://github.com/thedarkich">Nauan Darkhan</a> &nbsp;·&nbsp; <a href="https://pypi.org/project/codelore-mcp/">PyPI codelore-mcp</a> &nbsp;·&nbsp; <a href="CONTRIBUTING.md">Contributing</a> &nbsp;·&nbsp; <a href="LICENSE">MIT License</a></sub>
 </p>

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.thedarkich/codelore",
+  "description": "Local codebase knowledge vault, SQLite WAL + FTS5 graph search, Git-tracked Lore Notes, AST-diff PR guard & 18-tool MCP server.",
+  "repository": {
+    "url": "https://github.com/thedarkich/codelore",
+    "source": "github"
+  },
+  "version": "3.4.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "codelore-mcp",
+      "version": "3.4.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--toolset",
+          "description": "MCP tool profile: 'core' (8 surgical tools, ~58% fewer schema tokens) or 'full' (all 18 tools).",
+          "default": "core",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}
