@@ -8,7 +8,7 @@
 
 **codelore** is a Windows-native, local, Python 3.10+ framework for AI-assisted code analysis & generation. It routes user queries through **two deterministic sidecars** (AST structure + encoder semantic summaries) before handing a structured prompt to a local Ollama **decoder** (default `qwen3:8b`). No vector DBs, no Docker, no cloud APIs.
 
-**Current version:** `3.1.0` (MIT licensed).
+**Current version:** `3.2.0` (MIT licensed).
 
 Ranking is a three-signal blend: **BM25F** (field-weighted over path, defined
 symbols, docstrings/signatures, semantic summaries, and imports/calls, with

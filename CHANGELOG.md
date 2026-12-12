@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-12
+
+### Added
+
+- **14×–23× Faster Parallel Cold Scan + Profile-Guided BM25F & PageRank Acceleration (`codelore/ast_engine.py`, `codelore/router.py`)** —
+  - Parallelized `ASTEngine.scan()` file I/O & parsing via stdlib `ThreadPoolExecutor` (single-threaded SQLite WAL batch commit for zero lock contention):
+    - **502 files:** `235.7 ms` cold scan (`6.9×` faster), `33.2 ms` 1-file rescan, `5.95 ms` search p50.
+    - **2,002 files:** `1,083.8 ms` cold scan (`23.2×` faster vs v2.6), `112.1 ms` 1-file rescan, `20.87 ms` search p50.
+    - **5,002 files:** `4,692.2 ms` cold scan (`13.9×` faster vs v3.1), `289.1 ms` 1-file rescan, `36.1 ms` import graph.
+  - Pre-stemmed & pre-IDF'd query terms once per query in `_BM25FIndex.prepare_query()` (eliminating `O(N*Q)` redundant stemming) and accelerated `_pagerank()` with pre-scaled active edges and C-level `operator.sub` delta checks.
+- **Aliased Imports, 2-Hop Barrel Re-Exports & MCP Disk Auto-Freshness (`codelore/ast_engine.py`, `codelore/symbol_index.py`, `codelore/mcp_server.py`)** —
+  - Resolves `import { verifyJwt as checkToken } from './lib'` and `export { verifyJwt } from './auth'` / `export * from './auth'` so aliased calls and barrel-reexported callers resolve to the real defining file with `confidence="high"`.
+  - Added debounced disk auto-freshness (2.0s) in `MCPServer._ensure_index()` so external edits made by Claude Code, Cursor, or editors are picked up automatically on the next MCP tool call via incremental SQLite WAL.
+- **Real-World OSS Git-Commit Localization Benchmark + CI Job (`benchmarks/oss_benchmark.py`, `.github/workflows/ci.yml`)** —
+  - Objective SWE-bench-style evaluator mining real historical commits from `pallets/flask`, `pallets/click`, and `psf/requests` (zero hand-crafted queries) comparing `codelore` against a naive token-overlap baseline on every CI run.
+- **Observatory UI v3.2 Polish + Expanded Playwright E2E Suite (`codelore/static/app.js`, `tests/test_ui_e2e.py`)** —
+  - Added 1-click **Copy Prompt** button in the file document header (emits grounded prompt with AST symbols, blast radius & Lore Note).
+  - Expanded headless Chromium Playwright E2E CI to also verify Split-Right Dual Pane, `Ctrl+K` Command Palette, and live `/api/poll` auto-sync when new files appear on disk.
+
 ## [3.1.0] - 2026-12-12
 
 ### Added

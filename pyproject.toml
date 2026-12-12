@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codelore"
-version = "3.1.0"
-description = "Local Codebase Knowledge Vault & MCP Server — SQLite WAL sidecar (5K+ files), Shared Human <-> AI Lore Memory, real tree-sitter + tsconfig/go.mod graph, lean core|full MCP profiles, Barnes-Hut UI & Zero-LLM PR Reviewer."
+version = "3.2.0"
+description = "Local Codebase Knowledge Vault & MCP Server — Parallel SQLite WAL (5K files in 4.7s), Shared Human <-> AI Lore Memory, CI-verified tree-sitter CST + aliases/barrels, Core/Full MCP, OSS Commit Benchmark & Playwright-tested UI."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [
