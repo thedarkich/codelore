@@ -319,7 +319,7 @@ def auto_architecture_canvas(
     )[:max_nodes]
     ranked_set = set(ranked)
 
-    # Place nodes cleanly in up to 3 compact architectural columns for crisp readability
+    # Place nodes cleanly in up to 3 compact architectural columns with subtle Group frames
     sorted_layers = sorted({int(layers.get(p, 0)) for p in ranked})
     max_cols = min(3, max(1, len(sorted_layers)))
     col_buckets: dict[int, list[str]] = {}
@@ -329,14 +329,32 @@ def auto_architecture_canvas(
         col = min(max_cols - 1, (idx_pos * max_cols) // max(1, len(sorted_layers)))
         col_buckets.setdefault(col, []).append(p)
 
+    col_names = ["Entrypoints & Surface", "Orchestration & Analysis", "Core Engines & Data"]
     nodes: list[dict[str, Any]] = []
     id_map: dict[str, str] = {}
-    col_x = 40
+    pos_map: dict[str, tuple[int, int]] = {}
+    col_x = 44
     for col in sorted(col_buckets):
-        row_y = 40
-        for rel in col_buckets[col]:
-            nid = f"file_{len(nodes) + 1}"
+        items = col_buckets[col]
+        # Subtle architectural group frame behind each column (JSON Canvas 1.0 `group`)
+        grp_h = 56 + len(items) * 130
+        if len(col_buckets) > 1 and len(items) >= 2:
+            nodes.append(
+                {
+                    "id": f"grp_{col + 1}",
+                    "type": "group",
+                    "label": col_names[col] if col < len(col_names) else f"Tier Group {col + 1}",
+                    "x": col_x - 20,
+                    "y": 14,
+                    "width": 284,
+                    "height": grp_h,
+                }
+            )
+        row_y = 58
+        for rel in items:
+            nid = f"file_{len(id_map) + 1}"
             id_map[rel] = nid
+            pos_map[rel] = (col_x, row_y)
             sk = skeletons[rel]
             doc = str(sk.get("module_doc") or "").strip().splitlines()
             nodes.append(
@@ -346,26 +364,34 @@ def auto_architecture_canvas(
                     "file": rel,
                     "x": col_x,
                     "y": row_y,
-                    "width": 236,
-                    "height": 100,
+                    "width": 244,
+                    "height": 106,
                     "label": rel.rsplit("/", 1)[-1],
                     "subtitle": doc[0][:84] if doc else str(sk.get("language") or "code"),
                 }
             )
-            row_y += 126
-        col_x += 310
+            row_y += 130
+        col_x += 344
 
     edges: list[dict[str, Any]] = []
     for src in ranked:
+        sx, sy = pos_map[src]
         for dst in sorted(import_graph.get(src, ())):
             if dst in ranked_set and src != dst:
+                dx, dy = pos_map[dst]
+                if sx == dx:
+                    from_side, to_side = ("bottom", "top") if sy < dy else ("top", "bottom")
+                elif sx < dx:
+                    from_side, to_side = "right", "left"
+                else:
+                    from_side, to_side = "left", "right"
                 edges.append(
                     {
                         "id": f"e_{len(edges) + 1}",
                         "fromNode": id_map[src],
                         "toNode": id_map[dst],
-                        "fromSide": "right",
-                        "toSide": "left",
+                        "fromSide": from_side,
+                        "toSide": to_side,
                     }
                 )
 

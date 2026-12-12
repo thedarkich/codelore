@@ -777,7 +777,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true", help="Output structured JSON")
     sp.set_defaults(fn=_cmd_review)
 
-    sp = sub.add_parser("export-obsidian", help="Export repo as a native Obsidian Vault (.md + YAML + .canvas)")
+    sp = sub.add_parser(
+        "export-obsidian",
+        aliases=["export-vault"],
+        help="Export repo as a portable Markdown Knowledge Vault (.md + YAML + JSON Canvas 1.0)",
+    )
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
     sp.add_argument("-o", "--output", default=None, help="Target vault directory (default: .codelore_obsidian_vault)")
     sp.add_argument("--json", action="store_true", help="Output structured JSON")
