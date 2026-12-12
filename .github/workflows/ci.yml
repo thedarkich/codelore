@@ -34,8 +34,8 @@ jobs:
       - name: Lint (ruff)
         run: ruff check .
 
-      - name: Type-check (mypy, non-blocking)
-        run: mypy codelore || true
+      - name: Type-check (mypy --strict)
+        run: mypy codelore
 
       - name: Test (mock-only; integration auto-skips without Ollama)
         run: pytest -v --tb=short
