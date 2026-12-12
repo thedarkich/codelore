@@ -677,6 +677,13 @@
   }
 
   function nodeColor(n, focusInfo, isLight) {
+    if (S.overlay === 'diff') {
+      const df = S.diffOverlay;
+      if (df && df.changed.has(n.id)) return '#f87171';
+      if (df && df.deps.has(n.id)) return '#fb923c';
+      if (df && df.tests.has(n.id)) return '#4ade80';
+      return isLight ? '#cbd5e1' : '#3a404d';
+    }
     if (S.overlay === 'hotspots') return n.is_index ? (isLight ? '#475569' : '#c5cbd6') : heatColor(n.hotspot_score || 0);
     if (S.overlay === 'cycles') return n.in_cycle ? '#f87171' : (isLight ? '#cbd5e1' : '#3a404d');
     if (S.overlay === 'orphans') return n.is_orphan ? '#38bdf8' : (isLight ? '#cbd5e1' : '#3a404d');
@@ -1056,7 +1063,21 @@
   document.querySelectorAll('[data-layout]').forEach(b => b.addEventListener('click', () => setLayout(b.dataset.layout)));
   $('btnGraphGear').addEventListener('click', () => $('graphSettings').classList.toggle('open'));
   $('btnCloseGear').addEventListener('click', () => $('graphSettings').classList.remove('open'));
-  $('selOverlay').addEventListener('change', e => { S.overlay = e.target.value; drawGraph(); });
+  $('selOverlay').addEventListener('change', async e => {
+    S.overlay = e.target.value;
+    if (S.overlay === 'diff') {
+      try {
+        const d = await api('/api/diff');
+        S.diffOverlay = {
+          changed: new Set(d.changed_files || []),
+          deps: new Set(d.all_direct_dependents || []),
+          tests: new Set(d.recommended_tests || [])
+        };
+        toast(`Git Diff Blast: ${S.diffOverlay.changed.size} changed · ${S.diffOverlay.deps.size} dependents`);
+      } catch (_) { S.diffOverlay = { changed: new Set(), deps: new Set(), tests: new Set() }; }
+    }
+    drawGraph();
+  });
   $('toggleIndex').addEventListener('change', e => { S.showIndexHub = e.target.checked; computeTargetPositions(); fitView(); });
   $('toggleTests').addEventListener('change', e => { S.showTests = e.target.checked; renderLeftDock(); computeTargetPositions(); fitView(); });
   $('toggleArrows').addEventListener('change', e => { S.showArrows = e.target.checked; drawGraph(); });
