@@ -262,12 +262,12 @@ def compute_layers(nodes: Iterable[str], graph: dict[str, set[str]]) -> dict[str
     q: deque[int] = deque(sorted(cid for cid, deg in dag_in.items() if deg == 0))
     remaining_in = dict(dag_in)
     while q:
-        u = q.popleft()
-        for v in sorted(dag_out[u]):
-            comp_depth[v] = max(comp_depth[v], comp_depth[u] + 1)
-            remaining_in[v] -= 1
-            if remaining_in[v] == 0:
-                q.append(v)
+        cid_u = q.popleft()
+        for cid_v in sorted(dag_out[cid_u]):
+            comp_depth[cid_v] = max(comp_depth[cid_v], comp_depth[cid_u] + 1)
+            remaining_in[cid_v] -= 1
+            if remaining_in[cid_v] == 0:
+                q.append(cid_v)
 
     return {n: comp_depth[comp_of[n]] for n in node_list}
 
