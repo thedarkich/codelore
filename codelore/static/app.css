@@ -58,7 +58,7 @@ html, body {
 ::-webkit-scrollbar-thumb { background: rgba(139, 146, 161, 0.22); border-radius: 99px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(139, 146, 161, 0.42); }
 
-/* Master Obsidian Workspace Frame */
+/* Master Workspace Frame */
 .workspace {
   display: grid;
   grid-template-rows: 38px 1fr 22px;
@@ -149,7 +149,7 @@ html, body {
 }
 .mod-right-split.is-collapsed { width: 0 !important; display: none; }
 
-/* Real Draggable Obsidian Resize Handles */
+/* Draggable Resize Handles */
 .resize-handle {
   width: 1px; flex-shrink: 0; background: var(--divider);
   cursor: col-resize; position: relative; z-index: 15;
@@ -178,7 +178,7 @@ html, body {
 .dock-search { padding: 7px 8px; border-bottom: 1px solid var(--divider); }
 .dock-body { flex: 1; overflow-y: auto; padding: 6px 6px 16px; }
 
-/* Clean Native File Explorer Tree (Obsidian Minimal style) */
+/* Clean Native File Explorer Tree */
 .nav-folder-title {
   display: flex; align-items: center; justify-content: space-between;
   padding: 4px 6px; margin-top: 4px; border-radius: 4px;
@@ -213,7 +213,7 @@ html, body {
 }
 .workspace-leaf.secondary-leaf.open { display: flex; }
 
-/* Quiet Obsidian Leaf View Header (Back/Forward + Breadcrumbs + Action Icons) */
+/* Quiet Leaf View Header (Back/Forward + Breadcrumbs + Action Icons) */
 .view-header {
   height: 36px; flex-shrink: 0; padding: 0 12px;
   border-bottom: 1px solid var(--divider);
@@ -263,7 +263,7 @@ html, body {
   border: 1px solid var(--divider-strong); color: var(--text-faint);
 }
 
-/* Minimal Obsidian Graph Canvas (Flat matte, zero neon background noise) */
+/* Minimal Graph Canvas (Flat matte, zero background noise) */
 .graph-stage { position: relative; width: 100%; height: 100%; background: var(--bg-primary); }
 #graphCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
 #graphCanvas:active { cursor: grabbing; }
@@ -308,7 +308,7 @@ html, body {
 }
 .trace-strip.show { display: flex; }
 
-/* BORDERLESS OBSIDIAN READING / CODE DOCUMENT (Zero-Box Metaphor!) */
+/* BORDERLESS READING / CODE DOCUMENT (Zero-Box Metaphor) */
 .doc-canvas {
   max-width: 780px; margin: 0 auto; padding: 30px 36px 72px;
 }
@@ -318,7 +318,7 @@ html, body {
 }
 .doc-lead { font-size: 13.5px; color: var(--text-muted); margin: 0 0 22px; line-height: 1.6; }
 
-/* Authentic Obsidian YAML Properties Table */
+/* YAML Properties Table */
 .props-block {
   margin-bottom: 24px; border-top: 1px solid var(--divider); border-bottom: 1px solid var(--divider);
   padding: 10px 0;
@@ -332,7 +332,7 @@ html, body {
 .props-table td.pk { width: 148px; color: var(--text-muted); font-family: var(--font-mono); font-size: 11.5px; }
 .props-table td.pv { color: var(--text-normal); font-variant-numeric: tabular-nums; }
 
-/* Seamless Inline Obsidian Lore Note (Zero loud card box!) */
+/* Seamless Inline Lore Note (Zero loud card box) */
 .lore-inline {
   margin-bottom: 26px; padding-left: 14px; border-left: 2px solid var(--divider-strong);
 }
@@ -427,7 +427,7 @@ pre.code {
 .pack-split { display: grid; grid-template-columns: 236px 1fr; gap: 16px; margin-top: 14px; }
 @media (max-width: 860px) { .pack-split { grid-template-columns: 1fr; } }
 
-/* Obsidian JSON Canvas 1.0 Spatial Whiteboard (Flat Matte Minimal) */
+/* JSON Canvas 1.0 Spatial Whiteboard (Flat Matte Minimal) */
 .canvas-stage {
   position: relative; width: 100%; height: 100%; overflow: hidden; cursor: grab;
   background-color: var(--bg-primary);
@@ -560,7 +560,7 @@ pre.code {
 }
 .ws-tab.drag-over { border-left: 2px solid var(--accent); }
 
-/* Obsidian Bases Table Controls */
+/* Vault Bases Table Controls */
 .bases-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   flex-wrap: wrap; margin-bottom: 12px;
@@ -613,7 +613,7 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
 .sb-select option { background: var(--bg-secondary); color: var(--text-normal); }
 .detected-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; align-items: center; }
 
-/* Obsidian Native Bottom Status Bar (22px) */
+/* Bottom Status Bar (22px) */
 .statusbar {
   grid-column: 1 / 3; grid-row: 3;
   background: var(--bg-secondary); border-top: 1px solid var(--divider);

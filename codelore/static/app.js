@@ -40,7 +40,18 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function toast(msg) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2000); }
-  async function api(url, opts) { const r = await fetch(url, opts); const d = await r.json(); if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`); return d; }
+  const SESSION_TOKEN = (document.querySelector('meta[name="codelore-token"]')?.getAttribute('content') || '').trim();
+  async function api(url, opts) {
+    const o = opts ? { ...opts } : {};
+    const method = String(o.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD' && SESSION_TOKEN && SESSION_TOKEN !== '__CODELORE_TOKEN__') {
+      o.headers = { ...(o.headers || {}), 'X-Codelore-Token': SESSION_TOKEN };
+    }
+    const r = await fetch(url, o);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    return d;
+  }
 
   // Single-pass syntax highlighter
   const TOK_RE = /(#[^\n]*|\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(["]{3}[\s\S]*?["]{3}|[']{3}[\s\S]*?[']{3}|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(def|class|async|await|return|import|from|as|if|elif|else|for|while|try|except|finally|with|yield|raise|lambda|pass|break|continue|in|not|and|or|is|None|True|False|function|const|let|var|export|default|interface|type|struct|impl|pub|fn|func|package|match)\b|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_][A-Za-z0-9_]*)(?=\s*\()/g;
@@ -59,7 +70,7 @@
   }
 
   // -----------------------------------------------------------------------
-  // REAL DRAGGABLE RESIZE HANDLES (Obsidian Native Ergonomics)
+  // REAL DRAGGABLE RESIZE HANDLES
   // -----------------------------------------------------------------------
   function bindResize(handleEl, cssVar, isRight) {
     handleEl.addEventListener('mousedown', e => {
@@ -617,7 +628,7 @@
   document.querySelectorAll('[data-rtab]').forEach(b => b.addEventListener('click', () => { S.rightTab = b.dataset.rtab; document.querySelectorAll('[data-rtab]').forEach(x => x.classList.toggle('is-active', x === b)); renderRightDock(); }));
 
   // -----------------------------------------------------------------------
-  // MINIMAL OBSIDIAN GLOBAL GRAPH ENGINE (Hover Dimming, Crisp Lines, 4 Layouts)
+  // MINIMAL GLOBAL GRAPH ENGINE (Hover Dimming, Crisp Lines, 4 Layouts)
   // -----------------------------------------------------------------------
   const canvas = $('graphCanvas'), ctx = canvas.getContext('2d');
   function resizeCanvas() {
@@ -1703,7 +1714,7 @@
   $('btnCFit').addEventListener('click', fitCanvas);
 
   // -----------------------------------------------------------------------
-  // OBSIDIAN BASES (QUERYABLE PROPERTY DATABASE)
+  // VAULT BASES (QUERYABLE PROPERTY DATABASE)
   // -----------------------------------------------------------------------
   function filteredBasesRows() {
     const q = S.basesFilter.trim().toLowerCase(), v = S.basesView;
@@ -1852,9 +1863,9 @@
   $('reviewBaseRef').addEventListener('keydown', e => { if (e.key === 'Enter') loadReview(); });
   $('btnCopyReview').addEventListener('click', async () => { if (!S.lastReview) await loadReview(); await navigator.clipboard.writeText(S.lastReview.markdown || ''); toast('PR Review Markdown copied'); });
 
-  async function triggerObsidianExport() {
-    const res = await api('/api/export-obsidian', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ output_dir: '.codelore_obsidian_vault' }) });
-    toast(`Exported ${res.notes_written} notes + Architecture.canvas to .codelore_obsidian_vault`);
+  async function triggerVaultExport() {
+    const res = await api('/api/export-vault', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ output_dir: '.codelore_vault' }) });
+    toast(`Exported ${res.notes_written} notes + Architecture.canvas to .codelore_vault`);
   }
 
   // -----------------------------------------------------------------------
@@ -1880,7 +1891,7 @@
       </tbody></table>
     `;
     $('btnWMer').addEventListener('click', async () => { await navigator.clipboard.writeText(w.mermaid); toast('Mermaid copied'); });
-    $('btnWObs').addEventListener('click', triggerObsidianExport);
+    $('btnWObs').addEventListener('click', triggerVaultExport);
     $('btnWDl').addEventListener('click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([w.markdown], { type: 'text/markdown' })); a.download = `${w.workspace_name}-wiki.md`; a.click(); });
     $('wikiBody').querySelectorAll('[data-open-file]').forEach(el => el.addEventListener('click', () => openFileTab(el.dataset.openFile)));
     bindHoverPreview($('wikiBody'));
@@ -1993,7 +2004,7 @@
       codelore_patch: { path: f, search: '', replace: '', dry_run: true },
       codelore_pr_report: { fail_on_secrets: false, fail_on_cycles: false, min_health: 0 },
       codelore_review: { base_ref: '', strict: false, format: 'markdown' },
-      codelore_export_obsidian: { output_dir: '.codelore_obsidian_vault' },
+      codelore_export_vault: { output_dir: '.codelore_vault' },
       codelore_lore: { action: 'list' }
     };
     $('mcpToolArgs').value = JSON.stringify(p[name] || {});
@@ -2074,7 +2085,7 @@
       { label: 'Open Spatial Canvas (JSON Canvas 1.0)', hint: 'C', run: () => openViewTab('canvas') },
       { label: 'Open Vault Bases (Property Database)', hint: 'D', run: () => openViewTab('bases') },
       { label: 'Open Deterministic PR Review', hint: 'R', run: () => openViewTab('review') },
-      { label: 'Export Portable Markdown Vault (.md + .canvas)', hint: 'Action', run: triggerObsidianExport },
+      { label: 'Export Portable Markdown Vault (.md + .canvas)', hint: 'Action', run: triggerVaultExport },
       { label: 'Open Active File in IDE', hint: S.ideScheme, run: () => openInIde(S.activeFileDetail && S.activeFileDetail.abs_path, 1) },
       { label: 'Keyboard & Canvas Shortcuts', hint: '?', run: () => $('helpModal').classList.add('open') },
       { label: 'Open Living DeepWiki', hint: 'View', run: () => openViewTab('wiki') },
