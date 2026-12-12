@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" width="100%" alt="codelore v3.2.0 — Local Codebase Knowledge Vault & MCP Server: Parallel SQLite WAL (5K files in 4.7s), Real OSS Commit Benchmark, Shared Human <-> AI Lore Memory, CI-verified tree-sitter CST + aliases/barrels, Core/Full MCP & Playwright-tested UI">
+  <img src="assets/hero.png" width="100%" alt="codelore v3.3.0 — Local Codebase Knowledge Vault & Full MCP Server: Parallel SQLite WAL + FTS5, Nested Monorepos, AST-Diff Breaking-Signature Guard, MCP Resources & Prompts, Real OSS Benchmarks & Playwright-tested UI">
 </p>
 
 <p align="center">
@@ -7,20 +7,20 @@
   &nbsp;·&nbsp;
   <a href="#observatory-ui">Spatial Canvas &amp; Vault</a>
   &nbsp;·&nbsp;
-  <a href="#add-to-your-ai-setup-mcp">10 Clients &amp; Core/Full MCP</a>
+  <a href="#add-to-your-ai-setup-mcp">10 Clients &amp; Full MCP</a>
   &nbsp;·&nbsp;
-  <a href="#github-actions-pr-blast-radius-gate">PR Reviewer &amp; CI Gate</a>
+  <a href="#github-actions-pr-blast-radius-gate">AST-Diff Review &amp; Hooks</a>
   &nbsp;·&nbsp;
   <a href="#the-numbers">Benchmarks</a>
   &nbsp;·&nbsp;
   <a href="#why-codelore">vs Competitors</a>
   &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v3.2.0 Changelog</a>
+  <a href="CHANGELOG.md">v3.3.0 Changelog</a>
 </p>
 
 ---
 
-**codelore v3.2 is a local-first Codebase Knowledge Vault & MCP Server — indexing 5,000+ polyglot files cold in 4.7s via parallel SQLite WAL, with Shared Human <-> AI Lore Memory, automatic MCP disk freshness, CI-verified `tree-sitter` CST, and real OSS Git-commit benchmarks.**
+**codelore v3.3 is a local-first Codebase Knowledge Vault & Full MCP Server (Tools + Resources + Prompts) — powered by Parallel SQLite WAL + FTS5, Nested Monorepo Aliases, AST-Diff Breaking-Signature Review, and Real OSS Benchmarks.**
 
 Every codebase has architectural truth that lives half in code and half in engineers' heads. **codelore v3.1** closes the **Human <-> AI Memory Loop**: architectural Lore Notes you write in the interactive **Codebase Vault** (or via `codelore lore`) are automatically injected into AI search hits (`codelore_search`), context packs (`codelore pack`), and exposed via **MCP Tool #18 (`codelore_lore`)**. Under the hood, v3.1 stores skeletons incrementally in **stdlib SQLite WAL** (`33.7 ms` 1-file rescan @ 502 files, `113.4 ms` @ 2,002 files, `282.7 ms` @ 5,002 files), caches `SymbolIndex` by revision, offers lean **`--toolset core`** (8 surgical tools, ~58% fewer tool-schema tokens) vs **`--toolset full`** (18 tools), ships a **CI-verified `tree-sitter` CST backend**, runs **headless Chromium Playwright E2E tests** in CI on split `codelore/static/` assets, enforces **blocking `mypy --strict`**, and builds an installable **`.vsix`** on every release — all in pure **Python 3.10+** (**zero Docker, zero vector DB, zero LSP daemons, zero npm at runtime, 100% offline air-gap safe**).
 
@@ -36,7 +36,9 @@ codelore ui .                                           # launch the Local Codeb
 codelore setup detect                                   # auto-detect installed CLIs/editors (VS Code, Claude, Cursor, Codex, Gemini...)
 codelore setup vscode --toolset core --write            # lean 8-tool MCP profile (~58% fewer schema tokens; or omit for full 18)
 codelore lore set billing.py "Use integer cents only"   # shared Human <-> AI note injected into search & packs
-codelore review .                                       # deterministic zero-LLM pre-PR review (secrets, co-changes, scope-aware callers)
+codelore review .                                       # deterministic AST-diff pre-PR review (breaking signatures, secrets, co-changes)
+codelore install-hooks .                                # install local git pre-push guard running zero-LLM review in <200ms
+codelore export-report . -o codelore-report.html        # single-file shareable HTML architecture & health report
 codelore export-vault .                                 # export any repo into a portable Markdown + YAML + JSON Canvas 1.0 vault
 codelore install-ci .                                   # drop .github/workflows/codelore-pr.yml PR review & secret gate into any repo
 ```
@@ -196,15 +198,15 @@ Reproducible with zero LLM required (`python benchmarks/retrieval_benchmark.py`)
 | **500-file monorepo scale** (Py/TS/Go/Rust) | R@1 / R@3 / p50 | — | **94.4% / 100.0% / 9.2 ms** | **Sub-10ms @ 500 files** |
 | **cAST Chunking** (500-line Py & TS) | Valid Python syntax / Edit late-fn | False / False | **True / True** | **95.0% token savings** |
 
-### 1B. Polyglot Scale Benchmark (`500`, `2,000` & `5,000` Files — Parallel SQLite WAL via `benchmarks/scale_benchmark.py`)
+### 1B. Polyglot Scale Benchmark (`500`, `2,000` & `5,000` Files — Parallel SQLite WAL + FTS5 via `benchmarks/scale_benchmark.py`)
 
-Measured on Windows 11 (Python 3.14, parallel `ThreadPoolExecutor` + stdlib SQLite WAL + pre-stemmed BM25F + C-loop PageRank, Python + TypeScript `@core/*` aliases + `go.mod` packages):
+Measured on Windows 11 (Python 3.14, parallel `ThreadPoolExecutor` + stdlib SQLite WAL + compiled-C FTS5 BM25 pre-filtering + C-loop PageRank, Python + TypeScript `@core/*` aliases + `go.mod` packages):
 
 | Workspace Size | Resolved Import Edges | Cold Scan (Parallel) | 1-File Incremental Rescan | Import Graph Build | Search p50 | Search p95 |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **502 files** | 497 | **235.7 ms** | **33.2 ms** | **1.9 ms** | **5.95 ms** | 7.91 ms |
-| **2,002 files** | 1,997 | **1,083.8 ms** | **112.1 ms** | **9.2 ms** | **20.87 ms** | 42.60 ms |
-| **5,002 files** | 4,997 | **4,692.2 ms** | **289.1 ms** | **36.1 ms** | **68.36 ms** | 75.44 ms |
+| **502 files** | 497 | **454.4 ms** | **34.2 ms** | **2.9 ms** | **5.97 ms** | 13.51 ms |
+| **2,002 files** | 1,997 | **1.77 s** | **112.7 ms** | **12.7 ms** | **9.23 ms** | 25.50 ms |
+| **5,002 files** | 4,997 | **5.15 s** | **274.2 ms** | **42.8 ms** | **32.89 ms** | 50.11 ms |
 
 ### 1C. Real-World OSS Git-Commit Localization Benchmark (`benchmarks/oss_benchmark.py` — Verified Live in CI)
 
@@ -239,7 +241,7 @@ Zero synthetic repos and zero hand-written queries: every CI run shallow-clones 
 
 ## Why codelore
 
-| Capability | **codelore v3.2** | DeepWiki | CodeScene | GitNexus | Serena MCP | Repomix |
+| Capability | **codelore v3.3** | DeepWiki | CodeScene | GitNexus | Serena MCP | Repomix |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | 100% local, zero Docker / zero npm / free | **Yes** | Cloud | Paid | No (Node) | Yes | No (Node) |
 | Zero per-language LSP daemon setup (+ optional `tree-sitter`) | **Yes** | Yes | Yes | Yes | No (LSP) | Yes |

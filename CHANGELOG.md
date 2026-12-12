@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-12
+
+### Added
+
+- **SQLite FTS5 Compiled-C Search + Config/Error-Literal Indexing (`codelore/storage.py`, `codelore/ast_engine.py`, `codelore/router.py`)** —
+  - Added an incremental `fts_files` SQLite FTS5 virtual table synced atomically inside `apply_delta()` WAL transactions, pre-filtering large (>1,200-file) workspaces in compiled C before fine-grained BM25F + PageRank scoring.
+  - Extracted uppercase config keys (`SESSION_COOKIE_DOMAIN`, `SERVER_NAME`), raised exception classes, and error strings into `skeleton["literals"]` and weighted them in BM25F to boost real-world bug localization.
+- **Nested Monorepo Config Resolution (`codelore/router.py`)** —
+  - Resolves every TypeScript/JavaScript and Go file against its **nearest ancestor `tsconfig.json` / `jsconfig.json` / `go.mod`** (supporting Turborepo, pnpm, Nx, and multi-module Go monorepos where multiple packages define their own `@/*` aliases).
+- **AST-Diff Breaking-Signature Detector & Local Git Hooks (`codelore/review.py`, `codelore/integrations.py`, `codelore install-hooks`)** —
+  - Compares base-ref AST skeletons against working-tree skeletons in `codelore review` to deterministically flag **deleted public symbols**, **added required parameters**, and **removed/renamed parameters** that break untouched cross-file callers (`CRITICAL` / `BLOCK` verdict).
+  - Added `codelore install-hooks` to install a local `.git/hooks/pre-push` or `pre-commit` zero-LLM review guard.
+- **Full MCP Spec Compliance: Resources & Prompts (`codelore/mcp_server.py`)** —
+  - Advertises `resources` & `prompts` capabilities alongside `tools`, exposing `codelore://map`, `codelore://lore`, `codelore://health` via `resources/list` + `resources/read` and native slash prompts (`investigate_bug`, `pre_pr_review`, `onboard_repo`) via `prompts/list` + `prompts/get`.
+- **Live Git-Diff Blast Overlay + Shareable Standalone HTML Report (`codelore/static/*`, `codelore export-report`)** —
+  - Added **Git Diff Blast** overlay on the Global Graph lighting up modified files (crimson), direct 1-hop dependents (amber), and impacted tests (emerald).
+  - Added `codelore export-report` to generate a single-file, zero-dependency interactive HTML architecture & health report shareable in PRs, Slack, or Confluence.
+
 ## [3.2.0] - 2026-12-12
 
 ### Added
