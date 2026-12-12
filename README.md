@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/thedarkich/codelore/actions/workflows/ci.yml"><img src="https://github.com/thedarkich/codelore/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/thedarkich/codelore/releases/tag/v3.3.0"><img src="https://img.shields.io/badge/release-v3.3.0-38bdf8?style=flat&labelColor=0f172a" alt="Release v3.3.0" /></a>
+  <a href="https://pypi.org/project/codelore-mcp/"><img src="https://img.shields.io/pypi/v/codelore-mcp?label=PyPI&color=38bdf8&labelColor=0f172a" alt="PyPI codelore-mcp" /></a>
   <img src="https://img.shields.io/badge/python-3.10%E2%80%933.14-3b82f6?style=flat&labelColor=0f172a" alt="Python 3.10–3.14" />
   <img src="https://img.shields.io/badge/mypy--strict-0%20errors-34d399?style=flat&labelColor=0f172a" alt="mypy strict 0 errors" />
   <img src="https://img.shields.io/badge/tests-195%20unit%20%2B%20Playwright%20E2E-818cf8?style=flat&labelColor=0f172a" alt="195 unit tests + Playwright E2E" />
@@ -31,8 +31,8 @@ AI coding agents burn context windows grepping blind and re-discovering the same
 ## ⚡ Quickstart
 
 ```bash
-# Install from GitHub (add [treesitter] for multi-language CST parsing)
-pip install "git+https://github.com/thedarkich/codelore.git"
+# Install from PyPI (add [treesitter] for multi-language CST parsing)
+pip install codelore-mcp
 
 # 1. Open the interactive Observatory UI (Barnes-Hut Graph, Spatial Canvas, Live Lore Vault)
 codelore ui .
@@ -299,7 +299,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install "git+https://github.com/thedarkich/codelore.git"
+      - run: pip install codelore-mcp
       - run: codelore review --base origin/${{ github.base_ref }} --markdown --fail-on high
 ```
 
