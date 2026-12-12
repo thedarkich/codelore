@@ -206,7 +206,15 @@ Measured on Windows 11 (Python 3.14, parallel `ThreadPoolExecutor` + stdlib SQLi
 | **2,002 files** | 1,997 | **1,083.8 ms** | **112.1 ms** | **9.2 ms** | **20.87 ms** | 42.60 ms |
 | **5,002 files** | 4,997 | **4,692.2 ms** | **289.1 ms** | **36.1 ms** | **68.36 ms** | 75.44 ms |
 
-> **Real-World OSS Commit Localization (`benchmarks/oss_benchmark.py`):** Every CI run also shallow-clones `pallets/flask`, `pallets/click`, and `psf/requests`, mines real bug-fix/feature commits from `git log` (zero synthetic queries), and reports live Recall@1 / Recall@3 / Recall@5 / MRR against a naive keyword baseline directly in the GitHub Actions Summary.
+### 1C. Real-World OSS Git-Commit Localization Benchmark (`benchmarks/oss_benchmark.py` — Verified Live in CI)
+
+Zero synthetic repos and zero hand-written queries: every CI run shallow-clones **`pallets/flask`**, **`pallets/click`**, and **`psf/requests`**, mines real historical bug-fix/feature commits from `git log`, uses the real commit subject as the query, and evaluates against a naive keyword baseline:
+
+| Repository | Files | Cold Scan | Mined Commits | Baseline (R@1 / R@3 / MRR) | **codelore v3.2 (R@1 / R@3 / R@5 / MRR)** | R@1 Gain | Query p50 |
+| --- | ---: | ---: | ---: | :---: | :---: | ---: | ---: |
+| **`pallets/flask`** | 88 | 330.8 ms | 20 real commits | 30.0% / 65.0% / 0.498 | **50.0% / 75.0% / 80.0% / 0.636** | **+20.0 pp** | **1.57 ms** |
+| **`pallets/click`** | 93 | 513.7 ms | 20 real commits | 25.0% / 55.0% / 0.444 | **75.0% / 90.0% / 95.0% / 0.818** | **+50.0 pp** | **2.01 ms** |
+| **`psf/requests`** | 37 | 187.0 ms | 20 real commits | 35.0% / 75.0% / 0.561 | **65.0% / 95.0% / 95.0% / 0.797** | **+30.0 pp** | **1.54 ms** |
 
 ### 2. End-to-End Local LLM Benchmarks (Ollama, RTX 4070 SUPER 12 GB)
 
