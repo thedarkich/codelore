@@ -32,7 +32,7 @@
     <text x="53" y="235" font-size="10.5" fill="#475569">Py · TS · JS · Go · Rust · C++</text>
     <rect x="41" y="254" width="226" height="44" rx="8" fill="#f1f5f9" stroke="#e2e8f0"/>
     <text x="53" y="273" font-size="12" font-weight="700" fill="#0f172a">Nested Monorepos</text>
-    <text x="53" y="289" font-size="10.5" fill="#475569">Scoped packages via codelore.toml</text>
+    <text x="53" y="289" font-size="10.5" fill="#475569">Auto-detected tsconfig / go.mod</text>
     <rect x="41" y="308" width="226" height="44" rx="8" fill="#f1f5f9" stroke="#e2e8f0"/>
     <text x="53" y="327" font-size="12" font-weight="700" fill="#0f172a">Incremental Diff</text>
     <text x="53" y="343" font-size="10.5" fill="#475569">mtime + SHA-256 skip unchanged</text>
@@ -50,14 +50,14 @@
     <text x="337" y="165" font-size="12" font-weight="700" fill="#0f172a">SQLite WAL + FTS5</text>
     <text x="337" y="181" font-size="10.5" fill="#475569">Zero-daemon BM25 index (storage.py)</text>
     <rect x="325" y="200" width="226" height="44" rx="8" fill="#f1f5f9" stroke="#e2e8f0"/>
-    <text x="337" y="219" font-size="12" font-weight="700" fill="#0f172a">Markdown Lore Vault</text>
-    <text x="337" y="235" font-size="10.5" fill="#475569">.codelore/notes/ + [[wikilinks]]</text>
+    <text x="337" y="219" font-size="12" font-weight="700" fill="#0f172a">Shared Lore Vault</text>
+    <text x="337" y="235" font-size="10.5" fill="#475569">.codelore_cache/vault.json + wikilinks</text>
     <rect x="325" y="254" width="226" height="44" rx="8" fill="#f1f5f9" stroke="#e2e8f0"/>
-    <text x="337" y="273" font-size="12" font-weight="700" fill="#0f172a">Git-Shared Memory</text>
-    <text x="337" y="289" font-size="10.5" fill="#475569">Commit invariants with your code</text>
+    <text x="337" y="273" font-size="12" font-weight="700" fill="#0f172a">Portable Vault Export</text>
+    <text x="337" y="289" font-size="10.5" fill="#475569">codelore export-vault -&gt; .md + .canvas</text>
     <rect x="325" y="308" width="226" height="44" rx="8" fill="#f1f5f9" stroke="#e2e8f0"/>
-    <text x="337" y="327" font-size="12" font-weight="700" fill="#0f172a">Git Auto-Refresh</text>
-    <text x="337" y="343" font-size="10.5" fill="#475569">post-commit &amp; post-checkout hooks</text>
+    <text x="337" y="327" font-size="12" font-weight="700" fill="#0f172a">Git Guard Hooks</text>
+    <text x="337" y="343" font-size="10.5" fill="#475569">pre-push &amp; pre-commit review hooks</text>
 
   <line x1="569" y1="234" x2="586" y2="234" stroke="#0284c7" stroke-width="2" stroke-linecap="round"/>
   <polygon points="590,234 582,229 582,239" fill="#0284c7"/>
@@ -100,8 +100,8 @@
     <text x="905" y="273" font-size="12" font-weight="700" fill="#0f172a">VS Code Extension</text>
     <text x="905" y="289" font-size="10.5" fill="#475569">Native sidebar &amp; inline lore (.vsix)</text>
     <rect x="893" y="308" width="226" height="44" rx="8" fill="#f1f5f9" stroke="#e2e8f0"/>
-    <text x="905" y="327" font-size="12" font-weight="700" fill="#0f172a">CLI, REPL &amp; CI Gate</text>
-    <text x="905" y="343" font-size="10.5" fill="#475569">codelore review --fail-on high</text>
+    <text x="905" y="327" font-size="12" font-weight="700" fill="#0f172a">CLI, Chat &amp; CI Gate</text>
+    <text x="905" y="343" font-size="10.5" fill="#475569">codelore review --strict</text>
 
 
   <!-- Bottom Feedback Loop Bar -->
@@ -112,5 +112,5 @@
 
   <rect x="44" y="405" width="146" height="24" rx="12" fill="#f1f5f9" stroke="#4f46e5" stroke-opacity="0.45"/>
   <text x="117" y="421" font-size="11" font-weight="700" fill="#4f46e5" text-anchor="middle">SHARED LORE LOOP</text>
-  <text x="206" y="421" font-size="12" fill="#475569">Agents write invariants via <tspan fill="#0f172a" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">remember_lore</tspan> or humans edit in Observatory → stored in <tspan fill="#0f172a" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">.codelore/notes/</tspan> → auto-injected into future queries &amp; PR reviews.</text>
+  <text x="206" y="421" font-size="12" fill="#475569">Agents persist invariants via <tspan fill="#0f172a" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">codelore_lore</tspan> or humans edit in Observatory → saved in <tspan fill="#0f172a" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">.codelore_cache/vault.json</tspan> → injected into search &amp; packs.</text>
 </svg>
