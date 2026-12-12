@@ -216,12 +216,28 @@
       const starred = (S.vault.bookmarks || []).includes(tab.path);
       $('viewHeaderActions').innerHTML = `
         <button class="icon-btn ${starred ? 'is-active' : ''}" id="vhStar" title="Bookmark">${starred ? '★' : '☆'}</button>
+        <button class="icon-btn" id="vhPrompt" title="Copy grounded AI prompt with AST symbols, blast radius &amp; Lore Note">Copy Prompt</button>
         <button class="icon-btn" id="vhIde" title="Open in ${esc(S.ideScheme)}">Open in IDE</button>
         <button class="icon-btn" id="vhGraph" title="Focus in Graph">Graph</button>
         <button class="icon-btn" id="vhTrace" title="Trace Flow">Trace</button>
         <button class="icon-btn" id="vhPack" title="Pack Focus">Pack</button>
       `;
       $('vhStar').addEventListener('click', () => toggleBookmark(tab.path));
+      $('vhPrompt').addEventListener('click', async () => {
+        const fd = S.activeFileDetail || {};
+        const syms = (fd.symbols || []).filter(s => s.kind !== 'variable' && s.kind !== 'key').slice(0, 12).map(s => `${s.qualname}:${s.lineno}`);
+        const deps = (fd.impact && fd.impact.direct_dependents) || [];
+        const note = (S.vault.notes && S.vault.notes[tab.path]) || '';
+        const lines = [
+          `Focus file: \`${tab.path}\` (${fd.language || 'code'}, ${fd.lines || 0} lines)`,
+          syms.length ? `Key symbols: ${syms.join(', ')}` : '',
+          deps.length ? `Direct dependents (blast radius): ${deps.slice(0, 8).join(', ')}` : '',
+          note ? `Lore Note (invariant): ${note}` : '',
+          `Use codelore_read_chunks(path="${tab.path}") and codelore_impact(target="${tab.path}") before editing.`
+        ].filter(Boolean);
+        await navigator.clipboard.writeText(lines.join('\n'));
+        toast('Copied grounded AI prompt');
+      });
       $('vhIde').addEventListener('click', () => openInIde(S.activeFileDetail && S.activeFileDetail.abs_path, 1));
       $('vhGraph').addEventListener('click', () => { openViewTab('graph'); setLayout('radial'); });
       $('vhTrace').addEventListener('click', () => { $('traceSrc').value = tab.path; $('traceDst').value = ''; openViewTab('trace'); runTrace(); });
