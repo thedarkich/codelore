@@ -370,3 +370,155 @@ def test_aliased_imports_barrel_reexports_and_mcp_auto_freshness(tmp_path: Path)
     assert payload["definitions"][0]["path"] == "newly_added.py"
 
 
+def test_sqlite_fts5_config_literals_and_nested_monorepo(tmp_path: Path) -> None:
+    # 1. Config keys & error literals indexed in both SQLite FTS5 and BM25F
+    (tmp_path / "cookies.py").write_text(
+        'def resolve_cookie_domain(cfg: dict) -> str:\n'
+        '    dom = cfg["SESSION_COOKIE_DOMAIN"]\n'
+        '    if not dom:\n'
+        '        raise InvalidCookieDomainError("Cookie domain cannot contain port")\n'
+        '    return dom\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "other.py").write_text("def unrelated_helper() -> int:\n    return 1\n", encoding="utf-8")
+
+    # 2. Nested monorepo: two separate tsconfig.json files both defining "@/*"
+    (tmp_path / "apps" / "web" / "src").mkdir(parents=True)
+    (tmp_path / "apps" / "web" / "tsconfig.json").write_text(
+        '{"compilerOptions": {"baseUrl": ".", "paths": {"@/*": ["src/*"]}}}',
+        encoding="utf-8",
+    )
+    (tmp_path / "apps" / "web" / "src" / "auth.ts").write_text(
+        "export const webAuth = () => true;\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "apps" / "web" / "src" / "page.ts").write_text(
+        "import { webAuth } from '@/auth';\nexport const render = () => webAuth();\n",
+        encoding="utf-8",
+    )
+
+    (tmp_path / "packages" / "ui" / "src").mkdir(parents=True)
+    (tmp_path / "packages" / "ui" / "tsconfig.json").write_text(
+        '{"compilerOptions": {"baseUrl": ".", "paths": {"@/*": ["src/*"]}}}',
+        encoding="utf-8",
+    )
+    (tmp_path / "packages" / "ui" / "src" / "auth.ts").write_text(
+        "export const uiAuth = () => false;\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "packages" / "ui" / "src" / "btn.ts").write_text(
+        "import { uiAuth } from '@/auth';\nexport const Btn = () => uiAuth();\n",
+        encoding="utf-8",
+    )
+
+    # Nested Go module under services/pay/go.mod
+    (tmp_path / "services" / "pay" / "ledger").mkdir(parents=True)
+    (tmp_path / "services" / "pay" / "go.mod").write_text(
+        "module github.com/acme/pay\n\ngo 1.22\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "services" / "pay" / "ledger" / "ledger.go").write_text(
+        "package ledger\nfunc Post() {}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "services" / "pay" / "main.go").write_text(
+        'package main\nimport "github.com/acme/pay/ledger"\nfunc main() { ledger.Post() }\n',
+        encoding="utf-8",
+    )
+
+    router = CodeloreRouter(tmp_path, enable_embeddings=False)
+    router.ast.scan(force=True)
+    skels = router.ast.all_skeletons()
+
+    assert "SESSION_COOKIE_DOMAIN" in skels["cookies.py"].get("literals", [])
+    fts_hits = router.ast.fts_candidates(["SESSION_COOKIE_DOMAIN"])
+    assert fts_hits and fts_hits[0][0] == "cookies.py"
+    ranked = router.rank("SESSION_COOKIE_DOMAIN InvalidCookieDomainError")
+    assert ranked[0].path == "cookies.py"
+
+    graph = router._build_import_graph(skels)
+    assert "apps/web/src/auth.ts" in graph["apps/web/src/page.ts"]
+    assert "packages/ui/src/auth.ts" not in graph["apps/web/src/page.ts"]
+    assert "packages/ui/src/auth.ts" in graph["packages/ui/src/btn.ts"]
+    assert "services/pay/ledger/ledger.go" in graph["services/pay/main.go"]
+
+
+def test_breaking_ast_signature_detector_hooks_report_and_mcp_resources_prompts(tmp_path: Path) -> None:
+    import shutil
+    import subprocess
+
+    from codelore.integrations import export_standalone_report, install_git_hooks
+    from codelore.review import review_changes
+
+    (tmp_path / "billing.py").write_text(
+        "def charge_card(amount_cents: int) -> bool:\n    return amount_cents > 0\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "checkout.py").write_text(
+        "from billing import charge_card\n\ndef pay() -> bool:\n    return charge_card(500)\n",
+        encoding="utf-8",
+    )
+
+    # 1. MCP Resources & Prompts protocol compliance
+    srv = MCPServer(tmp_path)
+    init_resp = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert init_resp is not None
+    caps = init_resp["result"]["capabilities"]
+    assert "resources" in caps and "prompts" in caps
+
+    res_list = srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "resources/list"})
+    assert res_list is not None
+    uris = {r["uri"] for r in res_list["result"]["resources"]}
+    assert {"codelore://map", "codelore://lore", "codelore://health"} == uris
+
+    res_map = srv.handle_message(
+        {"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "codelore://map"}}
+    )
+    assert res_map is not None
+    assert "charge_card" in res_map["result"]["contents"][0]["text"]
+
+    pr_list = srv.handle_message({"jsonrpc": "2.0", "id": 4, "method": "prompts/list"})
+    assert pr_list is not None
+    pnames = {p["name"] for p in pr_list["result"]["prompts"]}
+    assert {"investigate_bug", "pre_pr_review", "onboard_repo"} == pnames
+
+    pr_get = srv.handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "prompts/get",
+            "params": {"name": "investigate_bug", "arguments": {"query": "charge_card"}},
+        }
+    )
+    assert pr_get is not None
+    assert "billing.py" in pr_get["result"]["messages"][0]["content"]["text"]
+
+    # 2. Standalone shareable HTML report
+    rep = export_standalone_report(tmp_path, tmp_path / "arch.html")
+    assert Path(rep["output_file"]).is_file()
+    html_out = (tmp_path / "arch.html").read_text(encoding="utf-8")
+    assert "billing.py" in html_out and "Architecture &amp; Health Report" in html_out
+
+    # 3. Git hooks + AST-diff breaking-signature detection (when git is on PATH)
+    if shutil.which("git") is None:
+        return
+    subprocess.run(["git", "-C", str(tmp_path), "init"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.email", "t@example.com"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "Tester"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "billing.py", "checkout.py"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-m", "initial billing"], check=True, capture_output=True)
+
+    hook_path = install_git_hooks(tmp_path, hook="pre-push", strict=True)
+    assert hook_path.is_file() and "codelore review . --strict" in hook_path.read_text(encoding="utf-8")
+
+    # Introduce a breaking required parameter without updating checkout.py
+    (tmp_path / "billing.py").write_text(
+        "def charge_card(amount_cents: int, currency: str) -> bool:\n    return amount_cents > 0 and bool(currency)\n",
+        encoding="utf-8",
+    )
+    rev = review_changes(tmp_path)
+    assert rev["verdict"] == "BLOCK"
+    assert any(f["category"] == "breaking_api" and f["severity"] == "critical" for f in rev["findings"])
+
+
+
