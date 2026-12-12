@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-12
+
+### Added
+
+- **Next-Gen Interactive Spatial Canvas v3 (`Canvas` tab + `codelore/integrations.py`)**:
+  - **4-Side Magnetic Drag-to-Connect Ports** (`top`, `right`, `bottom`, `left`) with live dashed Bezier rubber-band wire preview and automatic optimal port routing (`bottom->top` for intra-column links, `right->left` across architectural tiers).
+  - **Auto-Grouped Architectural Columns** (`Entrypoints & Surface`, `Orchestration & Analysis`, `Core Engines & Data`) with **Group-Carries-Children** dragging.
+  - **`Shift+Drag` Rubber-Band Multi-Select Marquee + Multi-Card Drag + `22px` Magnetic Grid Snap** + Floating Selection Action Bar (`+ Neighbors`, `Group`, `Color`, `Delete`).
+  - **50-Step Undo / Redo Stack (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`)**, **Double-Click Edge Label Editing** (JSON Canvas 1.0 `label` spec), and **Live Interactive Minimap** (bottom-left).
+  - **Drag-and-Drop Files from Left Explorer Sidebar Straight onto Canvas** with automatic import-edge wiring, plus **Right-Click Context Menu** (`Expand Connected Neighbors`, `Open Split Right`, `Wrap Selected in Group`, `Duplicate`, `Delete`) and double-click empty-canvas Quick-Add menu.
+- **Next-Gen Global Graph & Code Document Interactions**:
+  - Global Graph adds **Right-Click Node Context Menu**, **Pinned Dragged Nodes**, smooth **Camera Fly-To** easing, and 1-click **`All` / `1-hop` / `2-hop` Ego-Graph Filter**.
+  - Code Document view adds **Line-Numbered Click-to-IDE Jump**, **In-File Live Line Filter**, **Live-Preview Markdown Lore Notes** (click to edit, `Ctrl+Enter` to save, inline bold/code/`[[wikilinks]]`), **Drag-to-Reorder Workspace Tabs + Middle-Click Close**, and a **`?` Keyboard & Canvas Shortcuts Guide**.
+  - Added `codelore export-vault` CLI alias alongside `codelore export-obsidian`.
+
 ## [2.5.0] - 2026-12-12
 
 ### Added

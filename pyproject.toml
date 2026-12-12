@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codelore"
-version = "2.5.0"
-description = "Obsidian for Codebases — zero-dep local code vault, Obsidian Bases property DB, JSON Canvas 1.0 whiteboard, native Obsidian Vault exporter, deterministic zero-LLM PR reviewer, 17-tool MCP server for 10 editors & CLIs, and 1.9ms BM25F + PageRank."
+version = "2.6.0"
+description = "Local Codebase Knowledge Vault & 17-Tool MCP Server — interactive Spatial Canvas (JSON Canvas 1.0), Vault Bases, Live Graph, Deterministic Zero-LLM PR Reviewer, VS Code extension, 10 AI CLIs, and 1.9ms BM25F + PageRank."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [
