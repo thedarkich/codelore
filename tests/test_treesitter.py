@@ -22,7 +22,7 @@ if not _INFO["tree_sitter_available"] and not _REQUIRE:
 
 def test_treesitter_backend_active_and_extracts_polyglot_cst(tmp_path: Path) -> None:
     info = parser_backend_info()
-    assert info["tree_sitter_available"] is True
+    assert info["tree_sitter_available"] is True, f"tree-sitter unavailable: {info}"
     assert info["polyglot"].startswith("tree-sitter")
 
     # Multi-byte UTF-8 comment tests UTF-8 byte-offset slicing safety
