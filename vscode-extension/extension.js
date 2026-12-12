@@ -1,5 +1,5 @@
 // Thin zero-dependency VS Code extension for codelore (v2.4.0)
-// Spawns `codelore ui --no-open`, embeds the Minimal-Obsidian Vault inside VS Code,
+// Spawns `codelore ui --no-open`, embeds the local Codebase Knowledge Vault inside VS Code,
 // shows a live Blast-Radius status bar for the active file, and writes .vscode/mcp.json.
 'use strict';
 
@@ -206,20 +206,20 @@ function activate(context) {
         vscode.window.showErrorMessage(`codelore review failed: ${err.message}`);
       }
     }),
-    vscode.commands.registerCommand('codelore.exportObsidian', async () => {
+    vscode.commands.registerCommand('codelore.exportVault', async () => {
       const cwd = getWorkspaceRoot();
       if (!cwd) {
         vscode.window.showWarningMessage('codelore: Open a folder or workspace first.');
         return;
       }
       try {
-        const raw = await runCli(['export-obsidian', cwd, '--json'], cwd);
+        const raw = await runCli(['export-vault', cwd, '--json'], cwd);
         const res = JSON.parse(raw);
         vscode.window.showInformationMessage(
-          `codelore: Exported ${res.notes_written} Obsidian notes + Architecture.canvas to ${res.output_dir}`
+          `codelore: Exported ${res.notes_written} notes + Architecture.canvas to ${res.output_dir}`
         );
       } catch (err) {
-        vscode.window.showErrorMessage(`codelore export-obsidian failed: ${err.message}`);
+        vscode.window.showErrorMessage(`codelore export-vault failed: ${err.message}`);
       }
     }),
     vscode.window.onDidChangeActiveTextEditor((ed) => scheduleBlastUpdate(ed))

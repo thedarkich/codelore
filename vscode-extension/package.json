@@ -2,7 +2,7 @@
   "name": "codelore-vscode",
   "displayName": "codelore — Local Codebase Knowledge Vault",
   "description": "Local AST + PageRank Codebase Vault (SQLite WAL), Shared Lore Memory, Spatial Canvas, Vault Bases, Zero-LLM PR Reviewer, Blast-Radius status bar, and core/full MCP server for VS Code.",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "publisher": "thedarkich",
   "license": "MIT",
   "repository": {
@@ -20,7 +20,7 @@
     "mcp",
     "ast",
     "code-graph",
-    "obsidian",
+    "knowledge-vault",
     "architecture",
     "blast-radius"
   ],
@@ -51,7 +51,7 @@
         "title": "codelore: Run Pre-PR Self-Review (Zero-LLM)"
       },
       {
-        "command": "codelore.exportObsidian",
+        "command": "codelore.exportVault",
         "title": "codelore: Export Markdown Knowledge Vault (.md + .canvas)"
       }
     ],
