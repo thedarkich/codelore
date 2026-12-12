@@ -14,6 +14,7 @@ Run:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import statistics
@@ -131,10 +132,8 @@ def benchmark_size(file_count: int) -> dict[str, object]:
         past = time.time() - 10.0
         for p in ws.rglob("*"):
             if p.is_file():
-                try:
+                with contextlib.suppress(OSError):
                     os.utime(p, (past, past))
-                except OSError:
-                    pass
 
         router = CodeloreRouter(ws, enable_embeddings=False)
 
