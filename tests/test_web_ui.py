@@ -72,12 +72,12 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
             assert "canvasStage" in html
             assert "localGraphCanvas" in html
 
-        # 2. /api/overview returns graph nodes, edges, stats, health summary, and 17 MCP tools
+        # 2. /api/overview returns graph nodes, edges, stats, health summary, and 18 MCP tools
         ov = _get_json(f"{base}/api/overview")
         assert ov["stats"]["files"] == 3
         assert ov["stats"]["edges"] >= 2
         assert ov["stats"]["health_score"] == 100
-        assert len(ov["mcp_tools"]) == 17
+        assert len(ov["mcp_tools"]) == 18
         node_ids = {n["id"] for n in ov["nodes"]}
         assert {"core.py", "gateway.py", "tests/test_gateway.py"} == node_ids
 
