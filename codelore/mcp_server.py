@@ -992,7 +992,11 @@ class MCPServer:
                 "id": req_id,
                 "result": {
                     "protocolVersion": client_proto,
-                    "capabilities": {"tools": {}},
+                    "capabilities": {
+                        "tools": {},
+                        "resources": {},
+                        "prompts": {},
+                    },
                     "serverInfo": {"name": "codelore", "version": __version__},
                 },
             }
@@ -1028,6 +1032,142 @@ class MCPServer:
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": self.call_tool(tool_name, tool_args),
+            }
+
+        if method == "resources/list":
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "resources": [
+                        {
+                            "uri": "codelore://map",
+                            "name": "Repository Symbol Map",
+                            "description": "PageRank-prioritized project symbol map across all indexed languages.",
+                            "mimeType": "text/plain",
+                        },
+                        {
+                            "uri": "codelore://lore",
+                            "name": "Shared Human <-> AI Lore Notes",
+                            "description": "Persistent architectural invariants and bookmarks from .codelore_cache/vault.json.",
+                            "mimeType": "application/json",
+                        },
+                        {
+                            "uri": "codelore://health",
+                            "name": "Architecture Health Audit",
+                            "description": "Zero-LLM 0-100 health score, cycles, hotspots, orphans, and secret findings.",
+                            "mimeType": "application/json",
+                        },
+                    ]
+                },
+            }
+
+        if method == "resources/read":
+            uri = str(params.get("uri") or "") if isinstance(params, dict) else ""
+            if uri == "codelore://map":
+                text = self._tool_map({"budget_chars": 8000})
+                mime = "text/plain"
+            elif uri == "codelore://lore":
+                text = self._tool_lore({"action": "list"})
+                mime = "application/json"
+            elif uri == "codelore://health":
+                text = self._tool_health({"include_secrets": True})
+                mime = "application/json"
+            else:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32602, "message": f"Unknown resource URI: {uri}"},
+                }
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"contents": [{"uri": uri, "mimeType": mime, "text": text}]},
+            }
+
+        if method == "prompts/list":
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "prompts": [
+                        {
+                            "name": "investigate_bug",
+                            "description": "Grounded bug investigation with BM25F+PageRank candidate files and attached Lore Notes.",
+                            "arguments": [
+                                {
+                                    "name": "query",
+                                    "description": "Bug symptom, error message, or feature area to investigate.",
+                                    "required": True,
+                                }
+                            ],
+                        },
+                        {
+                            "name": "pre_pr_review",
+                            "description": "Deterministic zero-LLM pre-PR review including AST breaking-signature checks & missing co-changes.",
+                            "arguments": [
+                                {
+                                    "name": "base_ref",
+                                    "description": "Optional git base ref (default: working tree + staged).",
+                                    "required": False,
+                                }
+                            ],
+                        },
+                        {
+                            "name": "onboard_repo",
+                            "description": "Generate the Living DeepWiki 'Start Here' reading path and architectural overview.",
+                            "arguments": [],
+                        },
+                    ]
+                },
+            }
+
+        if method == "prompts/get":
+            p_name = str(params.get("name") or "") if isinstance(params, dict) else ""
+            p_args = params.get("arguments") if isinstance(params, dict) and isinstance(params.get("arguments"), dict) else {}
+            if p_name == "investigate_bug":
+                q = str(p_args.get("query") or "").strip()
+                if not q:
+                    return {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": {"code": -32602, "message": "query argument is required"},
+                    }
+                hits_json = self._tool_search({"query": q, "top_k": 5})
+                prompt_txt = (
+                    f"Investigate the following issue using codelore's ranked candidates and Lore Notes:\n\n"
+                    f"Query: {q}\n\nRanked files:\n```json\n{hits_json}\n```\n\n"
+                    f"Use `codelore_read_chunks` and `codelore_callers` to confirm root cause before proposing a patch."
+                )
+            elif p_name == "pre_pr_review":
+                base_ref = str(p_args.get("base_ref") or "")
+                md = self._tool_review({"base_ref": base_ref, "format": "markdown"})
+                prompt_txt = (
+                    "Review these deterministic pre-PR findings (secrets, AST breaking signatures, "
+                    "missing temporal co-changes, and test gaps) and advise how to resolve every critical/warning item:\n\n"
+                    + md
+                )
+            elif p_name == "onboard_repo":
+                wiki_md = self._tool_wiki({"format": "markdown"})
+                prompt_txt = (
+                    "Use this deterministic codelore Living DeepWiki to guide onboarding and explain the codebase architecture:\n\n"
+                    + wiki_md[:12000]
+                )
+            else:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32602, "message": f"Unknown prompt: {p_name}"},
+                }
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "description": f"codelore prompt: {p_name}",
+                    "messages": [
+                        {"role": "user", "content": {"type": "text", "text": prompt_txt}}
+                    ],
+                },
             }
 
         if req_id is None:

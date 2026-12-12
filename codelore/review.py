@@ -12,12 +12,14 @@ without calling any LLM or external service, flagging high-signal risks:
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
+from .ast_engine import LANGUAGE_EXTENSIONS, extract_skeleton_for_language
 from .diagnostics import (
     architecture_health,
     git_history_analysis,
@@ -30,6 +32,159 @@ _HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 _DEF_RE = re.compile(
     r"^\s*(?:async\s+def|def|class|export\s+(?:async\s+)?function|export\s+class|func|pub\s+fn|pub\s+struct)\s+([A-Za-z_][A-Za-z0-9_]*)"
 )
+
+
+def _parse_sig_params(sig: str) -> tuple[list[str], int, bool]:
+    """Parse ``(a: int, b: str = 'x', *args)`` -> ``(param_names, required_count, has_varargs)``."""
+    raw = sig.strip()
+    if raw.startswith("("):
+        # Extract matching outer paren content
+        depth = 0
+        end_idx = -1
+        for i, ch in enumerate(raw):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    end_idx = i
+                    break
+        inner = raw[1:end_idx] if end_idx > 0 else raw[1:]
+    else:
+        inner = raw
+
+    parts: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    for ch in inner:
+        if ch in "([{":
+            depth += 1
+            buf.append(ch)
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif ch == "," and depth == 0:
+            parts.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+
+    names: list[str] = []
+    req_count = 0
+    has_varargs = False
+    for p in parts:
+        if not p or p in ("/", "*"):
+            continue
+        if p.startswith("*") or p.startswith("..."):
+            has_varargs = True
+            continue
+        has_default = "=" in p or "?:" in p or p.endswith("?")
+        head = p.split("=", 1)[0].split(":", 1)[0].strip().rstrip("?")
+        if not head or head in ("self", "cls"):
+            continue
+        names.append(head)
+        if not has_default:
+            req_count += 1
+    return names, req_count, has_varargs
+
+
+def _public_sig_map(skel: dict[str, Any]) -> dict[str, tuple[str, list[str], int, bool, int]]:
+    """Map public function/method qualname -> ``(raw_sig, param_names, req_count, has_varargs, line)``."""
+    out: dict[str, tuple[str, list[str], int, bool, int]] = {}
+    for fn in skel.get("functions") or ():
+        name = str(fn.get("name") or "")
+        if not name or name.startswith("_"):
+            continue
+        sig = str(fn.get("signature") or "()")
+        names, req, var = _parse_sig_params(sig)
+        out[name] = (sig, names, req, var, int(fn.get("lineno") or fn.get("line") or 1))
+    for cls in skel.get("classes") or ():
+        cname = str(cls.get("name") or "")
+        if not cname or cname.startswith("_"):
+            continue
+        for m in cls.get("methods") or ():
+            mname = str(m.get("name") or "")
+            if not mname or mname.startswith("_"):
+                continue
+            sig = str(m.get("signature") or "()")
+            names, req, var = _parse_sig_params(sig)
+            out[f"{cname}.{mname}"] = (sig, names, req, var, int(m.get("lineno") or m.get("line") or 1))
+    return out
+
+
+def _detect_breaking_ast_changes(
+    ws: Path,
+    rel: str,
+    cur_skel: dict[str, Any],
+    base_ref: str,
+) -> list[dict[str, Any]]:
+    """Compare base-ref AST signatures against current working-tree AST signatures."""
+    ext = os.path.splitext(rel)[1].lower()
+    lang = LANGUAGE_EXTENSIONS.get(ext)
+    if not lang:
+        return []
+    ref = base_ref.strip() or "HEAD"
+    base_src = _run_git(ws, ["show", f"{ref}:{rel}"])
+    if not base_src:
+        return []
+    base_skel = extract_skeleton_for_language(
+        source=base_src,
+        relpath=rel,
+        file_hash="base",
+        mtime=0.0,
+        size=len(base_src),
+        language=lang,
+    )
+    if base_skel.get("parse_error"):
+        return []
+
+    base_map = _public_sig_map(base_skel)
+    cur_map = _public_sig_map(cur_skel)
+    breaks: list[dict[str, Any]] = []
+    for qname, (b_sig, b_names, b_req, _b_var, b_line) in base_map.items():
+        if qname not in cur_map:
+            breaks.append(
+                {
+                    "kind": "deleted_symbol",
+                    "symbol": qname,
+                    "short_name": qname.split(".")[-1],
+                    "line": b_line,
+                    "old_sig": b_sig,
+                    "new_sig": "(removed)",
+                    "reason": f"Public symbol `{qname}` was deleted",
+                }
+            )
+            continue
+        c_sig, c_names, c_req, c_var, c_line = cur_map[qname]
+        removed_params = [p for p in b_names if p not in c_names]
+        if c_req > b_req:
+            breaks.append(
+                {
+                    "kind": "breaking_signature",
+                    "symbol": qname,
+                    "short_name": qname.split(".")[-1],
+                    "line": c_line,
+                    "old_sig": b_sig,
+                    "new_sig": c_sig,
+                    "reason": f"Added required parameter(s): {b_sig} -> {c_sig}",
+                }
+            )
+        elif removed_params and not c_var:
+            breaks.append(
+                {
+                    "kind": "breaking_signature",
+                    "symbol": qname,
+                    "short_name": qname.split(".")[-1],
+                    "line": c_line,
+                    "old_sig": b_sig,
+                    "new_sig": c_sig,
+                    "reason": f"Removed/renamed parameter(s) {', '.join(removed_params)}: {b_sig} -> {c_sig}",
+                }
+            )
+    return breaks
 
 
 def _run_git(workspace: Path, args: list[str], timeout: int = 15) -> str:
@@ -200,7 +355,46 @@ def review_changes(
                 }
             )
 
-        # Detect modified/removed public symbol definitions with external callers not touched in diff
+        # 2a. AST-diff breaking-signature & deleted-symbol detection (CRITICAL when external callers exist)
+        ast_breaks = _detect_breaking_ast_changes(ws, rel, skels[rel], base_ref)
+        reported_break_syms: set[str] = set()
+        for br in ast_breaks:
+            sym_q = str(br["symbol"])
+            short_n = str(br["short_name"])
+            callers = idx.find_callers(
+                sym_q,
+                defined_in=rel,
+                import_graph=graph,
+                exclude_ambiguous=True,
+            )
+            ext_callers = sorted(
+                {c.path for c in callers if c.path != rel and c.path not in changed_set}
+            )
+            if ext_callers:
+                reported_break_syms.add(short_n)
+                breaking_risks.append(
+                    {
+                        "symbol": sym_q,
+                        "path": rel,
+                        "kind": br["kind"],
+                        "old_sig": br["old_sig"],
+                        "new_sig": br["new_sig"],
+                        "untouched_callers": ext_callers[:8],
+                        "caller_count": len(ext_callers),
+                    }
+                )
+                findings.append(
+                    {
+                        "severity": "critical",
+                        "category": "breaking_api",
+                        "path": rel,
+                        "line": int(br["line"]),
+                        "title": f"Breaking API change on `{sym_q}` ({len(ext_callers)} broken caller file(s))",
+                        "detail": f"{br['reason']}. Untouched callers: {', '.join(ext_callers[:5])}",
+                    }
+                )
+
+        # 2b. Detect modified public symbol definitions with external callers not touched in diff
         touched_defs: set[str] = set()
         for line in parsed[rel]["removed"]:
             m = _DEF_RE.match(line)
@@ -211,7 +405,7 @@ def review_changes(
             if m and not m.group(1).startswith("_"):
                 touched_defs.add(m.group(1))
 
-        for sym_name in sorted(touched_defs):
+        for sym_name in sorted(touched_defs - reported_break_syms):
             callers = idx.find_callers(
                 sym_name,
                 defined_in=rel,

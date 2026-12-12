@@ -287,6 +287,73 @@ def _extract_class(node: ast.ClassDef) -> dict[str, Any]:
     }
 
 
+_CONFIG_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]{3,40}$")
+_POLY_CONFIG_KEY_RE = re.compile(r"""['"]([A-Z][A-Z0-9_]{3,40})['"]""")
+_POLY_ERROR_STR_RE = re.compile(
+    r"""(?:throw\s+new\s+\w+|errors\.New|fmt\.Errorf|panic!)\s*\(\s*['"]([^'"\n]{6,80})['"]"""
+)
+MAX_LITERALS_PER_FILE = 64
+
+
+def _extract_python_literals(tree: ast.AST) -> list[str]:
+    """Extract uppercase config keys, raised exception names, and error message strings."""
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def _add(val: str) -> None:
+        cleaned = " ".join(val.strip().split())
+        if len(cleaned) < 4 or cleaned in seen or len(found) >= MAX_LITERALS_PER_FILE:
+            return
+        seen.add(cleaned)
+        found.append(cleaned[:90])
+
+    for node in ast.walk(tree):
+        if len(found) >= MAX_LITERALS_PER_FILE:
+            break
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            s = node.value.strip()
+            if _CONFIG_KEY_RE.match(s):
+                _add(s)
+        elif isinstance(node, ast.Raise) and node.exc is not None:
+            exc = node.exc
+            if isinstance(exc, ast.Call):
+                if isinstance(exc.func, ast.Name):
+                    _add(exc.func.id)
+                elif isinstance(exc.func, ast.Attribute):
+                    _add(exc.func.attr)
+                for arg in exc.args[:2]:
+                    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                        _add(arg.value)
+            elif isinstance(exc, ast.Name):
+                _add(exc.id)
+        elif isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+            s = node.slice.value.strip()
+            if 4 <= len(s) <= 40 and ("_" in s or s.isupper()):
+                _add(s)
+    return found
+
+
+def _extract_polyglot_literals(source: str) -> list[str]:
+    """Extract uppercase config keys & thrown error strings for non-Python files."""
+    found: list[str] = []
+    seen: set[str] = set()
+    for m in _POLY_CONFIG_KEY_RE.finditer(source):
+        v = m.group(1)
+        if v not in seen:
+            seen.add(v)
+            found.append(v)
+            if len(found) >= MAX_LITERALS_PER_FILE:
+                return found
+    for m in _POLY_ERROR_STR_RE.finditer(source):
+        v = " ".join(m.group(1).strip().split())
+        if len(v) >= 6 and v not in seen:
+            seen.add(v)
+            found.append(v[:90])
+            if len(found) >= MAX_LITERALS_PER_FILE:
+                return found
+    return found
+
+
 def extract_skeleton(
     source: str,
     relpath: str,
@@ -339,6 +406,9 @@ def extract_skeleton(
                 }
             )
     skeleton["references"] = _extract_calls(tree, limit=MAX_REFS_PER_FILE)
+    literals = _extract_python_literals(tree)
+    if literals:
+        skeleton["literals"] = literals
     return skeleton
 
 
@@ -825,6 +895,9 @@ def _generic_outline(
     skeleton: dict[str, Any], source: str, relpath: str, language: str
 ) -> None:
     """Deterministic brace-language outline: optional tree-sitter CST or builtin outline."""
+    literals = _extract_polyglot_literals(source)
+    if literals:
+        skeleton["literals"] = literals
     if _try_treesitter_outline(skeleton, source, language):
         return
     skeleton["imports"] = _extract_polyglot_imports(source, language)
@@ -1189,6 +1262,15 @@ class ASTEngine:
         store = self._get_store()
         store.sync_from_json_if_modified(self.cache_file, SCHEMA_VERSION)
         return store.revision()
+
+    def fts_candidates(self, query_tokens: list[str], *, limit: int = 300) -> list[tuple[str, float]]:
+        """Query compiled-C SQLite FTS5 index for top candidate files."""
+        if not self.sqlite_cache_file.is_file():
+            return []
+        store = self._get_store()
+        if not store.fts5_enabled:
+            return []
+        return store.fts_search(query_tokens, limit=limit)
 
     def _is_gitignored(self, rel_posix: str, name: str) -> bool:
         for pat in self._gitignore_patterns:

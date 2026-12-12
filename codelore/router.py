@@ -178,6 +178,7 @@ _BM25F_FIELDS: tuple[tuple[str, float, float], ...] = (
     ("symbols", 3.4, 0.50),
     ("docs", 2.2, 0.60),
     ("semantic", 2.0, 0.50),
+    ("literals", 1.9, 0.55),
     ("refs", 0.7, 0.70),
 )
 
@@ -327,17 +328,21 @@ class _BM25FIndex:
 
             raw_semantic = skel.get("semantic")
             sem_text = str(raw_semantic.get("summary", "")) if isinstance(raw_semantic, dict) else ""
+            lit_text = " ".join(str(x) for x in (skel.get("literals") or ()) if x)
 
             for text_piece in doc_raws:
                 self._add_bigrams_from_seq(CodeloreRouter._split_identifier(text_piece), bigrams)
             if sem_text:
                 self._add_bigrams_from_seq(CodeloreRouter._split_identifier(sem_text), bigrams)
+            if lit_text:
+                self._add_bigrams_from_seq(CodeloreRouter._split_identifier(lit_text), bigrams)
 
             field_map: dict[str, tuple[Counter[str], Counter[str], int]] = {
                 "path": path_tokens,
                 "symbols": self._tokenize_field(" ".join(sym_raws), include_whole=True),
                 "docs": self._tokenize_field(" ".join(doc_raws), include_whole=False),
                 "semantic": self._tokenize_field(sem_text, include_whole=False),
+                "literals": self._tokenize_field(lit_text, include_whole=True),
                 "refs": self._tokenize_field(" ".join(ref_raws), include_whole=True),
             }
             self._docs[relpath] = field_map
@@ -1063,46 +1068,81 @@ class CodeloreRouter:
                 prefix = prefix.rsplit(".", 1)[0] if "." in prefix else ""
             return None
 
-        # Load workspace polyglot configs (tsconfig/jsconfig paths + go.mod module prefix)
-        ts_base_url = ""
-        ts_path_aliases: list[tuple[str, list[str]]] = []
-        for cfg_name in ("tsconfig.json", "jsconfig.json"):
-            cfg_file = self.ast.workspace / cfg_name
-            if not cfg_file.is_file():
-                continue
+        # Load nested monorepo polyglot configs (nearest-ancestor tsconfig/jsconfig + go.mod)
+        ts_configs_by_dir: dict[str, tuple[str, list[tuple[str, list[str]]]]] = {}
+
+        def _parse_ts_cfg(cfg_path: Path) -> tuple[str, list[tuple[str, list[str]]]] | None:
             try:
-                raw_cfg = cfg_file.read_text(encoding="utf-8", errors="replace")
-                # Strip JSONC // and /* */ comments + trailing commas cleanly
+                raw_cfg = cfg_path.read_text(encoding="utf-8", errors="replace")
                 no_blk = re.sub(r"/\*[\s\S]*?\*/", "", raw_cfg)
                 no_ln = re.sub(r"(?m)^\s*//.*$", "", no_blk)
                 no_trail = re.sub(r",\s*([}\]])", r"\1", no_ln)
                 parsed_cfg = json.loads(no_trail)
-                if isinstance(parsed_cfg, dict):
-                    co = parsed_cfg.get("compilerOptions")
-                    if isinstance(co, dict):
-                        ts_base_url = str(co.get("baseUrl") or "").strip().strip("./")
-                        raw_paths = co.get("paths")
-                        if isinstance(raw_paths, dict):
-                            for pat, targets in raw_paths.items():
-                                if isinstance(targets, list):
-                                    ts_path_aliases.append(
-                                        (str(pat), [str(t).strip().lstrip("./") for t in targets if t])
-                                    )
-                break
+                if not isinstance(parsed_cfg, dict):
+                    return None
+                co = parsed_cfg.get("compilerOptions")
+                if not isinstance(co, dict):
+                    return None
+                base_u = str(co.get("baseUrl") or "").strip().strip("./")
+                aliases: list[tuple[str, list[str]]] = []
+                raw_paths = co.get("paths")
+                if isinstance(raw_paths, dict):
+                    for pat, targets in raw_paths.items():
+                        if isinstance(targets, list):
+                            aliases.append(
+                                (str(pat), [str(t).strip().lstrip("./") for t in targets if t])
+                            )
+                return base_u, aliases
             except (OSError, json.JSONDecodeError):
-                continue
+                return None
 
-        go_mod_prefix = ""
-        gomod = self.ast.workspace / "go.mod"
-        if gomod.is_file():
+        ts_cfg_candidates: list[tuple[str, Path]] = []
+        for p in sorted(paths):
+            base_name = p.rsplit("/", 1)[-1]
+            if base_name in ("tsconfig.json", "jsconfig.json"):
+                cfg_dir = p.rsplit("/", 1)[0] if "/" in p else ""
+                ts_cfg_candidates.append((cfg_dir, self.ast.workspace / p))
+        for root_cfg in ("tsconfig.json", "jsconfig.json"):
+            rc = self.ast.workspace / root_cfg
+            if rc.is_file():
+                ts_cfg_candidates.append(("", rc))
+        for cfg_dir, cfg_path in ts_cfg_candidates:
+            if cfg_dir in ts_configs_by_dir:
+                continue
+            parsed_ts = _parse_ts_cfg(cfg_path)
+            if parsed_ts is not None:
+                ts_configs_by_dir[cfg_dir] = parsed_ts
+
+        # Discover root & nested go.mod files along ancestor directories of indexed .go files
+        go_mods_by_dir: dict[str, str] = {}
+        go_check_dirs: set[str] = {""}
+        for p in paths:
+            if p.endswith(".go"):
+                cur_d = p.rsplit("/", 1)[0] if "/" in p else ""
+                while cur_d:
+                    go_check_dirs.add(cur_d)
+                    cur_d = cur_d.rsplit("/", 1)[0] if "/" in cur_d else ""
+        for gdir in sorted(go_check_dirs):
+            gm = (self.ast.workspace / gdir / "go.mod") if gdir else (self.ast.workspace / "go.mod")
+            if not gm.is_file():
+                continue
             try:
-                for raw_ln in gomod.read_text(encoding="utf-8", errors="replace").splitlines():
+                for raw_ln in gm.read_text(encoding="utf-8", errors="replace").splitlines():
                     stripped = raw_ln.strip()
                     if stripped.startswith("module "):
-                        go_mod_prefix = stripped.split(None, 1)[1].strip().strip('"')
+                        go_mods_by_dir[gdir] = stripped.split(None, 1)[1].strip().strip('"')
                         break
             except OSError:
-                pass
+                continue
+
+        def _ancestor_dirs(d: str) -> list[str]:
+            out_dirs: list[str] = []
+            cur = d
+            while cur:
+                out_dirs.append(cur)
+                cur = cur.rsplit("/", 1)[0] if "/" in cur else ""
+            out_dirs.append("")
+            return out_dirs
 
         def _match_ts_target(stem_or_path: str) -> str | None:
             clean = stem_or_path.strip("/")
@@ -1132,31 +1172,34 @@ class CodeloreRouter:
                     norm = _norm_posix(imp_dir, module)
                     hit = _match_ts_target(norm)
                     return [hit] if hit else []
-                # 1. tsconfig.json / jsconfig.json compilerOptions.paths aliases (e.g. "@/*": ["src/*"])
-                for pat, targets in ts_path_aliases:
-                    if "*" in pat:
-                        pre, suf = pat.split("*", 1)
-                        if module.startswith(pre) and module.endswith(suf):
-                            mid = module[len(pre) : len(module) - len(suf) if suf else len(module)]
+                # 1. Nearest-ancestor tsconfig.json / jsconfig.json compilerOptions.paths & baseUrl
+                for anc_dir in _ancestor_dirs(imp_dir):
+                    cfg_entry = ts_configs_by_dir.get(anc_dir)
+                    if cfg_entry is None:
+                        continue
+                    ts_base_url, ts_path_aliases = cfg_entry
+                    anchor_root = _norm_posix(anc_dir, ts_base_url) if ts_base_url else anc_dir
+                    for pat, targets in ts_path_aliases:
+                        if "*" in pat:
+                            pre, suf = pat.split("*", 1)
+                            if module.startswith(pre) and module.endswith(suf):
+                                mid = module[len(pre) : len(module) - len(suf) if suf else len(module)]
+                                for t in targets:
+                                    mapped = _norm_posix(anchor_root, t.replace("*", mid))
+                                    hit = _match_ts_target(mapped)
+                                    if hit:
+                                        return [hit]
+                        elif module == pat:
                             for t in targets:
-                                mapped = t.replace("*", mid)
-                                if ts_base_url and not mapped.startswith(ts_base_url + "/"):
-                                    mapped = f"{ts_base_url}/{mapped}"
+                                mapped = _norm_posix(anchor_root, t)
                                 hit = _match_ts_target(mapped)
                                 if hit:
                                     return [hit]
-                    elif module == pat:
-                        for t in targets:
-                            mapped = f"{ts_base_url}/{t}" if ts_base_url else t
-                            hit = _match_ts_target(mapped)
-                            if hit:
-                                return [hit]
-                # 2. baseUrl direct resolution
-                if ts_base_url:
-                    hit = _match_ts_target(f"{ts_base_url}/{module}")
-                    if hit:
-                        return [hit]
-                # 3. Fallback workspace alias / bare subpath + barrel index
+                    if ts_base_url:
+                        hit = _match_ts_target(_norm_posix(anchor_root, module))
+                        if hit:
+                            return [hit]
+                # 2. Fallback workspace alias / bare subpath + barrel index
                 cleaned = module.lstrip("@~/")
                 hit = _match_ts_target(cleaned)
                 if hit:
@@ -1167,10 +1210,14 @@ class CodeloreRouter:
                 return []
 
             if lang == "go":
-                # Strip exact go.mod module prefix when present
+                # Strip nearest-ancestor go.mod module prefix (supports multi-module monorepos)
                 rel_mod = module
-                if go_mod_prefix and module.startswith(go_mod_prefix + "/"):
-                    rel_mod = module[len(go_mod_prefix) + 1 :]
+                for anc_dir in _ancestor_dirs(imp_dir):
+                    gm_prefix = go_mods_by_dir.get(anc_dir)
+                    if gm_prefix and module.startswith(gm_prefix + "/"):
+                        sub = module[len(gm_prefix) + 1 :]
+                        rel_mod = f"{anc_dir}/{sub}" if anc_dir else sub
+                        break
                 hits: list[str] = []
                 for dpath, dfiles in dir_index.items():
                     if dpath and (
@@ -1378,9 +1425,16 @@ class CodeloreRouter:
             if q_stem_seq[i] != q_stem_seq[i + 1]
         )
 
-        # Pre-stem & compute IDF once per query, then score only inverted-posting candidates
+        # Pre-stem & compute IDF once per query; on large repos (>1200 files) use
+        # compiled-C SQLite FTS5 BM25 pre-filtering for sub-15ms candidate selection.
         prepared_terms, unique_q_stems = bm25_index.prepare_query(tokens)
         candidates = bm25_index.candidate_paths(tokens)
+        if len(skeletons) > 1200 and len(candidates) > 320:
+            fts_hits = self.ast.fts_candidates(tokens, limit=300)
+            if fts_hits:
+                fts_set = {p for p, _ in fts_hits if p in skeletons}
+                if fts_set:
+                    candidates = fts_set
         bm25_raw: dict[str, tuple[float, list[str]]] = {}
         for p in candidates:
             sc, m = bm25_index.score(

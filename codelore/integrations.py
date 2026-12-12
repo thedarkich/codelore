@@ -637,3 +637,160 @@ def export_obsidian_vault(workspace: str | Path, output_dir: str | Path) -> dict
         "canvas_path": str(canvas_path),
         "health_score": health["score"],
     }
+
+
+def install_git_hooks(
+    workspace: str | Path,
+    *,
+    hook: str = "pre-push",
+    strict: bool = False,
+    force: bool = False,
+) -> Path:
+    """Install a local Git ``pre-push`` or ``pre-commit`` hook running ``codelore review``."""
+    import contextlib
+    import stat
+
+    ws = Path(workspace).resolve()
+    hook_name = hook.strip().lower()
+    if hook_name not in ("pre-commit", "pre-push"):
+        raise ValueError(f"unsupported hook {hook!r}; expected 'pre-commit' or 'pre-push'")
+    git_dir = ws / ".git"
+    if not git_dir.is_dir():
+        raise ValueError(f"not a git repository: {ws}")
+    hooks_dir = git_dir / "hooks"
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    target = hooks_dir / hook_name
+    if target.exists() and not force:
+        raise FileExistsError(f"{target} already exists (pass --force to overwrite)")
+    strict_flag = " --strict" if strict else ""
+    script = (
+        "#!/bin/sh\n"
+        "# Installed by codelore install-hooks (zero-LLM deterministic pre-PR guard)\n"
+        "if command -v codelore >/dev/null 2>&1; then\n"
+        f"  codelore review .{strict_flag}\n"
+        "else\n"
+        f"  python3 -m codelore review .{strict_flag}\n"
+        "fi\n"
+    )
+    target.write_text(script, encoding="utf-8", newline="\n")
+    with contextlib.suppress(OSError):
+        mode = target.stat().st_mode
+        target.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return target
+
+
+def export_standalone_report(
+    workspace: str | Path,
+    output_file: str | Path | None = None,
+) -> dict[str, Any]:
+    """Export a single-file, zero-dependency interactive HTML architecture & health report."""
+    import html as html_mod
+
+    from .vault import load_vault
+
+    ws = Path(workspace).resolve()
+    out_path = Path(output_file).resolve() if output_file else (ws / "codelore-report.html")
+    router = CodeloreRouter(ws, enable_embeddings=False)
+    router.ast.scan(force=False)
+    skels = router.ast.all_skeletons()
+    graph = router._build_import_graph(skels)
+    idx = SymbolIndex.from_skeletons(skels)
+    ref_graph = idx.reference_graph()
+    combined: dict[str, set[str]] = {p: set(graph.get(p, ())) for p in skels}
+    for s, ds in ref_graph.items():
+        if s in combined:
+            combined[s].update(d for d in ds if d in combined and d != s)
+    pr = router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(combined.values()) else {}
+    health = architecture_health(ws, skels, graph, ref_graph=ref_graph, pagerank=pr, include_secrets=True)
+    vault = load_vault(ws)
+    notes: dict[str, str] = vault.get("notes") or {}
+
+    in_deg: dict[str, int] = dict.fromkeys(skels, 0)
+    for dsts in combined.values():
+        for dst in dsts:
+            if dst in in_deg:
+                in_deg[dst] += 1
+
+    hotspot_map = {h["path"]: h for h in health.get("hotspots", [])}
+    rows_data = [
+        {
+            "path": p,
+            "lang": str(skels[p].get("language") or "code"),
+            "layer": int(health.get("layers", {}).get(p, 0)),
+            "in_deg": in_deg.get(p, 0),
+            "out_deg": len(combined.get(p, ())),
+            "hotspot": float((hotspot_map.get(p) or {}).get("score", 0.0)),
+            "note": notes.get(p, "")[:160],
+        }
+        for p in sorted(skels)
+    ]
+    title = html_mod.escape(ws.name)
+    score = int(health["score"])
+    grade = html_mod.escape(str(health["grade"]))
+    mermaid = html_mod.escape(str(health["architecture"]["mermaid"]))
+    rows_json = json.dumps(rows_data, ensure_ascii=False).replace("</", "<\\/")
+
+    doc = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>{title} -- codelore Architecture Report</title>
+<style>
+  body{{margin:0;background:#0b0e14;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.55}}
+  .wrap{{max-width:1080px;margin:0 auto;padding:36px 24px 64px}}
+  h1{{font-size:28px;margin:0 0 6px;letter-spacing:-.02em}}
+  .sub{{color:#94a3b8;font-size:14px;margin:0 0 24px}}
+  .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:24px}}
+  .card{{background:#131822;border:1px solid #222a38;border-radius:10px;padding:14px 16px}}
+  .cv{{font-size:24px;font-weight:700;color:#38bdf8;font-family:ui-monospace,monospace}}
+  .ck{{font-size:12px;color:#94a3b8;margin-top:2px}}
+  input{{width:100%;max-width:360px;padding:8px 12px;background:#131822;color:#e2e8f0;border:1px solid #263042;border-radius:8px;font-size:13px;margin-bottom:12px}}
+  table{{width:100%;border-collapse:collapse;font-size:13px}}
+  th,td{{text-align:left;padding:8px 10px;border-bottom:1px solid #1e2533}}
+  th{{color:#94a3b8;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em}}
+  .mono{{font-family:ui-monospace,monospace;font-size:12px}}
+  pre{{background:#11151e;border:1px solid #222a38;border-radius:8px;padding:14px;overflow:auto;font-size:12px;color:#cbd5e1}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>{title} — Architecture &amp; Health Report</h1>
+  <p class="sub">Generated deterministically by <strong>codelore</strong> (zero-dependency standalone HTML report).</p>
+  <div class="grid">
+    <div class="card"><div class="cv">{score}/100 ({grade})</div><div class="ck">Architecture Health</div></div>
+    <div class="card"><div class="cv">{len(skels)}</div><div class="ck">Indexed Files</div></div>
+    <div class="card"><div class="cv">{health['summary']['cycles']}</div><div class="ck">Circular Deps</div></div>
+    <div class="card"><div class="cv">{health['summary']['secrets']}</div><div class="ck">Secret Findings</div></div>
+    <div class="card"><div class="cv">{len(notes)}</div><div class="ck">Shared Lore Notes</div></div>
+  </div>
+  <h2>Module Inventory</h2>
+  <input id="q" placeholder="Filter files, language, or lore notes..." />
+  <table><thead><tr><th>File</th><th>Lang</th><th>Tier</th><th>Backlinks</th><th>Imports</th><th>Hotspot</th><th>Lore Note</th></tr></thead><tbody id="tb"></tbody></table>
+  <h2 style="margin-top:28px">Mermaid Architecture Map</h2>
+  <pre>{mermaid}</pre>
+</div>
+<script>
+const ROWS = {rows_json};
+const tb = document.getElementById('tb'), inp = document.getElementById('q');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));
+function render(f) {{
+  const q = (f || '').trim().toLowerCase();
+  const list = ROWS.filter(r => !q || r.path.toLowerCase().includes(q) || r.lang.toLowerCase().includes(q) || r.note.toLowerCase().includes(q));
+  tb.innerHTML = list.map(r => `<tr><td class="mono">${{esc(r.path)}}</td><td>${{esc(r.lang)}}</td><td>L${{r.layer}}</td><td>${{r.in_deg}}</td><td>${{r.out_deg}}</td><td>${{r.hotspot}}</td><td>${{esc(r.note)}}</td></tr>`).join('');
+}}
+inp.addEventListener('input', () => render(inp.value));
+render('');
+</script>
+</body>
+</html>
+"""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(doc, encoding="utf-8")
+    return {
+        "output_file": str(out_path),
+        "files": len(skels),
+        "health_score": score,
+        "health_grade": str(health["grade"]),
+        "bytes": len(doc.encode("utf-8")),
+    }

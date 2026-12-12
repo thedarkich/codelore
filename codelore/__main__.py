@@ -594,6 +594,34 @@ def _cmd_install_ci(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_install_hooks(args: argparse.Namespace) -> int:
+    from .integrations import install_git_hooks
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    try:
+        path = install_git_hooks(ws, hook=args.hook, strict=args.strict, force=args.force)
+    except (ValueError, FileExistsError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    print(f"[hooks] installed git {args.hook} guard -> {path}")
+    return 0
+
+
+def _cmd_export_report(args: argparse.Namespace) -> int:
+    from .integrations import export_standalone_report
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    res = export_standalone_report(ws, output_file=args.output)
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        print(
+            f"[report] wrote standalone HTML report -> {res['output_file']} "
+            f"({res['files']} files, health {res['health_score']}/100 {res['health_grade']})"
+        )
+    return 0
+
+
 def _cmd_lore(args: argparse.Namespace) -> int:
     from .vault import get_lore_note, list_lore_notes, set_lore_note
 
@@ -846,6 +874,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
     sp.add_argument("--force", action="store_true", help="Overwrite existing workflow file")
     sp.set_defaults(fn=_cmd_install_ci)
+
+    sp = sub.add_parser("install-hooks", help="Install local Git pre-push/pre-commit hook running zero-LLM codelore review")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("--hook", choices=("pre-push", "pre-commit"), default="pre-push")
+    sp.add_argument("--strict", action="store_true", help="Fail hook on warning findings as well as critical")
+    sp.add_argument("--force", action="store_true", help="Overwrite an existing hook script")
+    sp.set_defaults(fn=_cmd_install_hooks)
+
+    sp = sub.add_parser("export-report", help="Export a single-file shareable HTML architecture & health report")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("-o", "--output", default=None, help="Output HTML file path (default: codelore-report.html)")
+    sp.add_argument("--json", action="store_true", help="Output JSON summary")
+    sp.set_defaults(fn=_cmd_export_report)
 
     sp = sub.add_parser("lore", help="Read/write shared Human <-> AI Markdown Lore Notes (.codelore_cache/vault.json)")
     sp.add_argument("action", nargs="?", default="list", choices=("list", "get", "set", "delete"))

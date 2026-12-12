@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -21,6 +22,60 @@ from typing import Any
 
 SQLITE_CACHE_FILENAME = "ast_cache.sqlite"
 JSON_MIRROR_MAX_FILES = 250
+_FTS_CAMEL_RE = re.compile(r"([a-z0-9])([A-Z])")
+_FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9_]{2,}")
+
+
+def _split_fts_tokens(text: str) -> str:
+    """Expand camelCase/snake_case identifiers into space-separated FTS5 tokens."""
+    if not text:
+        return ""
+    out: list[str] = []
+    for raw in _FTS_TOKEN_RE.findall(text):
+        low = raw.lower()
+        out.append(low)
+        split = _FTS_CAMEL_RE.sub(r"\1 \2", raw).replace("_", " ").lower()
+        for part in split.split():
+            if len(part) >= 2 and part != low:
+                out.append(part)
+    return " ".join(out)
+
+
+def _fts_row_from_skeleton(relpath: str, skel: dict[str, Any]) -> tuple[str, str, str, str, str]:
+    """Build `(relpath, path_text, symbol_text, doc_text, literal_text)` for FTS5."""
+    syms: list[str] = []
+    docs: list[str] = []
+    if skel.get("module_doc"):
+        docs.append(str(skel["module_doc"]))
+    for cls in skel.get("classes") or ():
+        if cls.get("name"):
+            syms.append(str(cls["name"]))
+        if cls.get("doc"):
+            docs.append(str(cls["doc"]))
+        for m in cls.get("methods") or ():
+            if m.get("name"):
+                syms.append(str(m["name"]))
+            if m.get("doc"):
+                docs.append(str(m["doc"]))
+    for fn in skel.get("functions") or ():
+        if fn.get("name"):
+            syms.append(str(fn["name"]))
+        if fn.get("doc"):
+            docs.append(str(fn["doc"]))
+    for var in skel.get("variables") or ():
+        if var.get("name"):
+            syms.append(str(var["name"]))
+    sem = skel.get("semantic")
+    if isinstance(sem, dict) and sem.get("summary"):
+        docs.append(str(sem["summary"]))
+    lits = [str(x) for x in (skel.get("literals") or ()) if x]
+    return (
+        relpath,
+        _split_fts_tokens(relpath),
+        _split_fts_tokens(" ".join(syms)),
+        _split_fts_tokens(" ".join(docs)),
+        _split_fts_tokens(" ".join(lits)),
+    )
 
 
 @dataclass(frozen=True)
@@ -46,6 +101,7 @@ class SQLiteCacheStore:
     def __init__(self, db_path: Path):
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._fts5_enabled = False
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
@@ -79,6 +135,56 @@ class SQLiteCacheStore:
                 """
             )
             conn.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('revision', '0')")
+            try:
+                conn.execute(
+                    """
+                    CREATE VIRTUAL TABLE IF NOT EXISTS fts_files USING fts5(
+                        relpath UNINDEXED,
+                        path_text,
+                        symbol_text,
+                        doc_text,
+                        literal_text,
+                        tokenize='unicode61'
+                    )
+                    """
+                )
+                self._fts5_enabled = True
+            except sqlite3.OperationalError:
+                self._fts5_enabled = False
+
+    @property
+    def fts5_enabled(self) -> bool:
+        return self._fts5_enabled
+
+    def fts_search(self, query_tokens: Sequence[str], *, limit: int = 300) -> list[tuple[str, float]]:
+        """Run compiled-C SQLite FTS5 BM25 pre-ranking over indexed files."""
+        if not self._fts5_enabled or not query_tokens:
+            return []
+        clean_terms: list[str] = []
+        seen: set[str] = set()
+        for raw in query_tokens:
+            tok = re.sub(r"[^A-Za-z0-9_]", "", str(raw).lower())
+            if len(tok) >= 2 and tok not in seen:
+                seen.add(tok)
+                clean_terms.append(f'"{tok}"*')
+        if not clean_terms:
+            return []
+        match_expr = " OR ".join(clean_terms[:24])
+        try:
+            with contextlib.closing(self._connect()) as conn:
+                rows = conn.execute(
+                    """
+                    SELECT relpath, bm25(fts_files, 0.0, 3.5, 3.4, 2.2, 1.9) AS score
+                    FROM fts_files
+                    WHERE fts_files MATCH ?
+                    ORDER BY score ASC
+                    LIMIT ?
+                    """,
+                    (match_expr, max(1, int(limit))),
+                ).fetchall()
+                return [(str(r[0]), -float(r[1])) for r in rows]
+        except sqlite3.OperationalError:
+            return []
 
     def get_meta(self, key: str, default: str = "") -> str:
         with contextlib.closing(self._connect()) as conn:
@@ -165,6 +271,26 @@ class SQLiteCacheStore:
                     """,
                     upserts,
                 )
+                if self._fts5_enabled:
+                    conn.executemany(
+                        "DELETE FROM fts_files WHERE relpath = ?",
+                        [(u[0],) for u in upserts],
+                    )
+                    fts_rows: list[tuple[str, str, str, str, str]] = []
+                    for u in upserts:
+                        with contextlib.suppress(ValueError):
+                            parsed = json.loads(u[6])
+                            if isinstance(parsed, dict):
+                                fts_rows.append(_fts_row_from_skeleton(u[0], parsed))
+                    if fts_rows:
+                        conn.executemany(
+                            """
+                            INSERT INTO fts_files
+                            (relpath, path_text, symbol_text, doc_text, literal_text)
+                            VALUES (?, ?, ?, ?, ?)
+                            """,
+                            fts_rows,
+                        )
             if mtime_updates:
                 conn.executemany(
                     "UPDATE files SET mtime_ns = ? WHERE relpath = ?",
@@ -172,6 +298,8 @@ class SQLiteCacheStore:
                 )
             if deletes:
                 conn.executemany("DELETE FROM files WHERE relpath = ?", [(d,) for d in deletes])
+                if self._fts5_enabled:
+                    conn.executemany("DELETE FROM fts_files WHERE relpath = ?", [(d,) for d in deletes])
             if json_sig is not None:
                 conn.execute(
                     "INSERT OR REPLACE INTO meta (key, value) VALUES ('json_sig', ?)",
@@ -218,6 +346,8 @@ class SQLiteCacheStore:
             )
         with contextlib.closing(self._connect()) as conn, conn:
             conn.execute("DELETE FROM files")
+            if self._fts5_enabled:
+                conn.execute("DELETE FROM fts_files")
             if rows:
                 conn.executemany(
                     """
@@ -227,6 +357,21 @@ class SQLiteCacheStore:
                     """,
                     rows,
                 )
+                if self._fts5_enabled:
+                    fts_all = [
+                        _fts_row_from_skeleton(str(rel), skel)
+                        for rel, skel in files.items()
+                        if isinstance(skel, dict)
+                    ]
+                    if fts_all:
+                        conn.executemany(
+                            """
+                            INSERT INTO fts_files
+                            (relpath, path_text, symbol_text, doc_text, literal_text)
+                            VALUES (?, ?, ?, ?, ?)
+                            """,
+                            fts_all,
+                        )
             conn.execute(
                 "INSERT OR REPLACE INTO meta (key, value) VALUES ('version', ?)",
                 (version,),
