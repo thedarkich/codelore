@@ -2185,16 +2185,19 @@
     if (document.hidden || !S.overview) return;
     try {
       const r = await api('/api/poll?debounce=1');
-      if (S.revision === null) { S.revision = r.revision; return; }
-      if (r.changed && r.revision !== S.revision) {
+      if (S.revision === null) {
         S.revision = r.revision;
-        S.health = null; S.wiki = null; S.lastPack = null; S.previewCache.clear();
-        const prevFile = S.activeFile;
-        await loadOverview();
-        if (prevFile && S.nodeMap.has(prevFile)) await openFileTab(prevFile, { focusOnly: S.activeTabId !== 'file:' + prevFile });
-        $('sbLive').innerHTML = `<span class="live-dot"></span>Synced · ${r.scan_ms}ms`;
-        toast(`Live synced ${r.parsed} changed file(s)`);
+        if (!r.changed) return;
+      } else if (!r.changed && r.revision === S.revision) {
+        return;
       }
+      S.revision = r.revision;
+      S.health = null; S.wiki = null; S.lastPack = null; S.previewCache.clear();
+      const prevFile = S.activeFile;
+      await loadOverview();
+      if (prevFile && S.nodeMap.has(prevFile)) await openFileTab(prevFile, { focusOnly: S.activeTabId !== 'file:' + prevFile });
+      $('sbLive').innerHTML = `<span class="live-dot"></span>Synced · ${r.scan_ms}ms`;
+      toast(`Live synced ${r.parsed} changed file(s)`);
     } catch (_) {}
   }
   setInterval(pollWorkspace, 2500);
