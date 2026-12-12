@@ -1,8 +1,8 @@
 {
   "name": "codelore-vscode",
-  "displayName": "codelore — Obsidian for Codebases",
-  "description": "Local AST + PageRank Codebase Vault, Spatial Canvas, Obsidian Bases, Pre-PR Deterministic Reviewer, Blast-Radius status bar, and 17-tool MCP server for VS Code.",
-  "version": "2.5.0",
+  "displayName": "codelore — Local Codebase Knowledge Vault",
+  "description": "Local AST + PageRank Codebase Vault, interactive Spatial Canvas, Vault Bases, Zero-LLM PR Reviewer, Blast-Radius status bar, and 17-tool MCP server for VS Code.",
+  "version": "2.6.0",
   "publisher": "thedarkich",
   "license": "MIT",
   "repository": {
@@ -52,7 +52,7 @@
       },
       {
         "command": "codelore.exportObsidian",
-        "title": "codelore: Export Native Obsidian Vault (.md + .canvas)"
+        "title": "codelore: Export Markdown Knowledge Vault (.md + .canvas)"
       }
     ],
     "configuration": {
