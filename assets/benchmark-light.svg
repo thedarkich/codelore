@@ -16,12 +16,12 @@
   <rect x="0" y="0" width="1160" height="3" rx="1.5" fill="url(#topAccent)"/>
 
   <!-- Header -->
-  <text x="34" y="42" font-size="19" font-weight="800" fill="#0f172a" letter-spacing="-0.02em">codelore v3.3.0 — Verified Benchmarks</text>
+  <text x="34" y="42" font-size="19" font-weight="800" fill="#0f172a" letter-spacing="-0.02em">codelore v3.4.0 — Verified Benchmarks</text>
   <text x="34" y="64" font-size="12.5" fill="#475569">Zero synthetic queries on real OSS repos + parallel SQLite WAL &amp; FTS5 scaling up to 5,002 files</text>
 
   <rect x="928" y="24" width="198" height="28" rx="14" fill="rgba(2,132,199,0.10)" stroke="rgba(2,132,199,0.28)"/>
   <circle cx="945" cy="38" r="4" fill="#059669"/>
-  <text x="957" y="42.5" font-size="11.5" font-weight="600" fill="#0284c7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">CI Run #105 · 16/16 GREEN</text>
+  <text x="957" y="42.5" font-size="11.5" font-weight="600" fill="#0284c7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">CI Verified · 16/16 GREEN</text>
 
   <!-- Left Card: Real OSS Commit Localization -->
   <rect x="24" y="84" width="554" height="368" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
