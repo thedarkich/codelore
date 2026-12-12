@@ -26,6 +26,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .storage import JSON_MIRROR_MAX_FILES, SQLiteCacheStore, db_path_for
+
 CACHE_DIR_NAME = ".codelore_cache"
 AST_CACHE_FILENAME = "ast_cache.json"
 SCHEMA_VERSION = "codelore.ast.v3"
@@ -506,12 +508,43 @@ def _try_treesitter_outline(skeleton: dict[str, Any], source: str, language: str
     ts_lang = lang_map.get(language)
     if not ts_lang:
         return False
+    src_bytes = source.encode("utf-8", errors="replace")
     try:
         parser = get_parser(ts_lang)
-        tree = parser.parse(source.encode("utf-8", errors="replace"))
+        tree = parser.parse(src_bytes)
         root = tree.root_node
     except Exception:
         return False
+
+    def _node_text(nd: Any) -> str:
+        return src_bytes[int(nd.start_byte) : int(nd.end_byte)].decode("utf-8", errors="replace").strip()
+
+    def _extract_name(nd: Any) -> str:
+        name_nd = nd.child_by_field_name("name")
+        if name_nd is not None:
+            return _node_text(name_nd)
+        # C/C++ function_definition stores name inside declarator -> function_declarator -> identifier
+        decl = nd.child_by_field_name("declarator")
+        while decl is not None:
+            dtype = str(getattr(decl, "type", ""))
+            if dtype in ("identifier", "field_identifier", "qualified_identifier"):
+                return _node_text(decl)
+            inner = decl.child_by_field_name("declarator")
+            if inner is None:
+                break
+            decl = inner
+        return ""
+
+    def _extract_sig(nd: Any) -> str:
+        params = nd.child_by_field_name("parameters")
+        if params is None:
+            decl = nd.child_by_field_name("declarator")
+            if decl is not None:
+                params = decl.child_by_field_name("parameters")
+        if params is not None:
+            raw = " ".join(_node_text(params).split())
+            return raw[:120] if raw else "()"
+        return "()"
 
     func_types = {
         "function_declaration",
@@ -524,29 +557,39 @@ def _try_treesitter_outline(skeleton: dict[str, Any], source: str, language: str
         "class_declaration",
         "class_definition",
         "interface_declaration",
-        "type_declaration",
+        "type_alias_declaration",
+        "type_spec",
         "struct_item",
         "enum_item",
         "trait_item",
+        "struct_specifier",
     }
+    call_types = {"call_expression", "method_invocation"}
+
     seen_fn: set[str] = set()
     seen_cls: set[str] = set()
-    stack = [root]
+    calls_out: list[str] = []
+    seen_calls: set[str] = set()
+
+    stack: list[Any] = [root]
     while stack:
         node = stack.pop()
         ntype = str(getattr(node, "type", ""))
-        if ntype in func_types or ntype in class_types:
-            name_node = node.child_by_field_name("name")
-            if name_node is not None:
-                name = source[name_node.start_byte : name_node.end_byte].strip()
-                s_line = int(node.start_point[0]) + 1
-                e_line = int(node.end_point[0]) + 1
-                if ntype in func_types and name and name not in seen_fn:
+
+        # TS/JS arrow function bindings: `export const verifyJwt = (tok: string) => ...`
+        if ntype == "variable_declarator" and language in ("typescript", "javascript"):
+            val = node.child_by_field_name("value")
+            vtype = str(getattr(val, "type", "")) if val is not None else ""
+            if vtype in ("arrow_function", "function_expression", "function"):
+                name = _extract_name(node)
+                if name and name not in seen_fn and name not in _BRACE_LANG_KEYWORDS:
                     seen_fn.add(name)
+                    s_line = int(node.start_point[0]) + 1
+                    e_line = int(node.end_point[0]) + 1
                     skeleton["functions"].append(
                         {
                             "name": name,
-                            "signature": "(...)",
+                            "signature": _extract_sig(val),
                             "doc": "",
                             "line": s_line,
                             "lineno": s_line,
@@ -554,24 +597,65 @@ def _try_treesitter_outline(skeleton: dict[str, Any], source: str, language: str
                             "type": "function",
                         }
                     )
-                elif ntype in class_types and name and name not in seen_cls:
-                    seen_cls.add(name)
-                    skeleton["classes"].append(
-                        {
-                            "name": name,
-                            "doc": "",
-                            "line": s_line,
-                            "lineno": s_line,
-                            "end_lineno": e_line,
-                            "bases": [],
-                            "methods": [],
-                            "type": "class",
-                        }
-                    )
+
+        elif ntype in func_types:
+            name = _extract_name(node)
+            if name and name not in seen_fn and name not in _BRACE_LANG_KEYWORDS:
+                seen_fn.add(name)
+                s_line = int(node.start_point[0]) + 1
+                e_line = int(node.end_point[0]) + 1
+                skeleton["functions"].append(
+                    {
+                        "name": name,
+                        "signature": _extract_sig(node),
+                        "doc": "",
+                        "line": s_line,
+                        "lineno": s_line,
+                        "end_lineno": e_line,
+                        "type": "function",
+                    }
+                )
+
+        elif ntype in class_types:
+            name = _extract_name(node)
+            if name and name not in seen_cls and name not in _BRACE_LANG_KEYWORDS:
+                seen_cls.add(name)
+                s_line = int(node.start_point[0]) + 1
+                e_line = int(node.end_point[0]) + 1
+                skeleton["classes"].append(
+                    {
+                        "name": name,
+                        "doc": "",
+                        "line": s_line,
+                        "lineno": s_line,
+                        "end_lineno": e_line,
+                        "bases": [],
+                        "methods": [],
+                        "type": "class",
+                    }
+                )
+
+        elif ntype in call_types and len(calls_out) < MAX_REFS_PER_FILE:
+            fn_nd = node.child_by_field_name("function") or node.child_by_field_name("name")
+            if fn_nd is not None:
+                raw_call = _node_text(fn_nd)
+                # Keep trailing identifier for `obj.method` or `pkg::fn`
+                ident = raw_call.rsplit(".", 1)[-1].rsplit("::", 1)[-1].strip()
+                if (
+                    len(ident) >= 3
+                    and ident.isidentifier()
+                    and ident not in seen_calls
+                    and ident not in _BRACE_LANG_KEYWORDS
+                ):
+                    seen_calls.add(ident)
+                    calls_out.append(ident)
+
         for child in reversed(getattr(node, "children", ())):
             stack.append(child)
 
     skeleton["imports"] = _extract_polyglot_imports(source, language)
+    if calls_out:
+        skeleton["calls"] = calls_out
     skeleton["parser_backend"] = "tree-sitter"
     return bool(skeleton["functions"] or skeleton["classes"])
 
@@ -921,7 +1005,13 @@ def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
 
 
 def load_cache(cache_path: Path) -> dict[str, Any]:
-    """Load the AST cache JSON; return empty structure if missing/corrupt."""
+    """Load the AST cache (SQLite WAL primary, JSON fallback); empty if missing/corrupt."""
+    db_file = db_path_for(cache_path)
+    if db_file.is_file():
+        with contextlib.suppress(Exception):
+            store = SQLiteCacheStore(db_file)
+            store.sync_from_json_if_modified(cache_path, SCHEMA_VERSION)
+            return store.load_all(SCHEMA_VERSION)
     if not cache_path.is_file():
         return {"version": SCHEMA_VERSION, "files": {}}
     try:
@@ -935,8 +1025,15 @@ def load_cache(cache_path: Path) -> dict[str, Any]:
 
 
 def save_cache(cache_path: Path, cache: dict[str, Any]) -> None:
+    """Persist cache to SQLite WAL (plus JSON mirror for small <=250-file repos)."""
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    _atomic_write_json(cache_path, cache)
+    files = cache.get("files") if isinstance(cache.get("files"), dict) else {}
+    ver = str(cache.get("version") or SCHEMA_VERSION)
+    store = SQLiteCacheStore(db_path_for(cache_path))
+    store.replace_all(ver, files)
+    if len(files) <= JSON_MIRROR_MAX_FILES:
+        _atomic_write_json(cache_path, cache)
+        store.record_json_sig(cache_path)
 
 
 def _hash_from_raw(abs_path_str: str, mtime_ns: int, size: int, raw: bytes) -> str:
@@ -1014,11 +1111,26 @@ class ASTEngine:
             raise NotADirectoryError(f"Workspace not found: {self.workspace}")
         self.cache_dir = self.workspace / CACHE_DIR_NAME
         self.cache_file = self.cache_dir / AST_CACHE_FILENAME
+        self.sqlite_cache_file = db_path_for(self.cache_file)
+        self._store: SQLiteCacheStore | None = None
         self._ignored = DEFAULT_IGNORED_DIRS | set(extra_ignores)
         self._gitignore_patterns = _load_gitignore_patterns(self.workspace)
-        # mtime+size-keyed in-memory snapshot for fast repeated rank/lookup reads
-        self._mem_cache_key: tuple[int, int] | None = None
+        # revision-keyed in-memory snapshot for fast repeated rank/lookup reads
+        self._mem_rev: int | None = None
         self._mem_files: dict[str, Any] | None = None
+
+    def _get_store(self) -> SQLiteCacheStore:
+        if self._store is None:
+            self._store = SQLiteCacheStore(self.sqlite_cache_file)
+        return self._store
+
+    def cache_revision(self) -> int:
+        """Monotonic revision number incremented whenever cached skeletons change."""
+        if not self.sqlite_cache_file.is_file() and not self.cache_file.is_file():
+            return 0
+        store = self._get_store()
+        store.sync_from_json_if_modified(self.cache_file, SCHEMA_VERSION)
+        return store.revision()
 
     def _is_gitignored(self, rel_posix: str, name: str) -> bool:
         for pat in self._gitignore_patterns:
@@ -1080,13 +1192,15 @@ class ASTEngine:
         return out
 
     def scan(self, force: bool = False) -> ScanReport:
-        """Scan workspace, updating the cache. Returns a :class:`ScanReport`."""
-        cache = load_cache(self.cache_file)
-        schema_stale = cache.get("version") != SCHEMA_VERSION
-        cache["version"] = SCHEMA_VERSION
-        files_map: dict[str, Any] = cache["files"]
+        """Scan workspace incrementally via SQLite WAL. Returns a :class:`ScanReport`."""
+        store = self._get_store()
+        store.sync_from_json_if_modified(self.cache_file, SCHEMA_VERSION)
+        cached_version, headers = store.load_headers()
+        schema_stale = cached_version != SCHEMA_VERSION
         seen: set[str] = set()
-        report = ScanReport(workspace=str(self.workspace), cache_path=str(self.cache_file))
+        upserts: list[tuple[str, str, str, int, int, int, str]] = []
+        mtime_updates: list[tuple[int, str]] = []
+        report = ScanReport(workspace=str(self.workspace), cache_path=str(self.sqlite_cache_file))
         now_ns = time.time_ns()
 
         for src in self._iter_source_files():
@@ -1094,16 +1208,16 @@ class ASTEngine:
             seen.add(rel)
             try:
                 st = src.stat()
-                cached_entry = files_map.get(rel)
+                hdr = headers.get(rel)
                 # Fast-path (racy-git safe): skip opening untouched files older than 2s
-                # when (mtime_ns, size) match the cached skeleton verbatim.
+                # when (mtime_ns, size) match the stored header verbatim — zero JSON parse.
                 if (
                     not force
                     and not schema_stale
-                    and cached_entry
-                    and cached_entry.get("schema") == SCHEMA_VERSION
-                    and cached_entry.get("mtime_ns") == st.st_mtime_ns
-                    and cached_entry.get("size") == st.st_size
+                    and hdr is not None
+                    and hdr.schema == SCHEMA_VERSION
+                    and hdr.mtime_ns == st.st_mtime_ns
+                    and hdr.size == st.st_size
                     and (now_ns - st.st_mtime_ns) > 2_000_000_000
                 ):
                     report.cached += 1
@@ -1111,8 +1225,8 @@ class ASTEngine:
                         FileResult(
                             path=rel,
                             status="cached",
-                            hash=str(cached_entry.get("hash") or ""),
-                            symbol_count=self._symbol_count(cached_entry),
+                            hash=hdr.file_hash,
+                            symbol_count=hdr.symbol_count,
                         )
                     )
                     continue
@@ -1122,18 +1236,19 @@ class ASTEngine:
                 if (
                     not force
                     and not schema_stale
-                    and cached_entry
-                    and cached_entry.get("hash") == file_hash
-                    and cached_entry.get("schema") == SCHEMA_VERSION
+                    and hdr is not None
+                    and hdr.file_hash == file_hash
+                    and hdr.schema == SCHEMA_VERSION
                 ):
-                    cached_entry["mtime_ns"] = st.st_mtime_ns
+                    if hdr.mtime_ns != st.st_mtime_ns:
+                        mtime_updates.append((st.st_mtime_ns, rel))
                     report.cached += 1
                     report.files.append(
                         FileResult(
                             path=rel,
                             status="cached",
                             hash=file_hash,
-                            symbol_count=self._symbol_count(cached_entry),
+                            symbol_count=hdr.symbol_count,
                         )
                     )
                     continue
@@ -1159,26 +1274,37 @@ class ASTEngine:
                     language=language,
                 )
                 skeleton["mtime_ns"] = st.st_mtime_ns
-                files_map[rel] = skeleton
                 status = "error" if skeleton["parse_error"] else "parsed"
                 if status == "error":
                     report.errors += 1
                 else:
                     report.parsed += 1
-                if (
-                    cached_entry
-                    and cached_entry.get("hash") == file_hash
-                    and isinstance(cached_entry.get("semantic"), dict)
-                ):
-                    # A forced re-parse of an unchanged file must not throw
-                    # away its (still valid, hash-matched) encoder summary -
-                    # otherwise fix_loop iterations would re-encode the
-                    # whole workspace after every apply.
-                    skeleton["semantic"] = cached_entry["semantic"]
+                if hdr is not None and hdr.file_hash == file_hash:
+                    # A forced re-parse of an unchanged file must preserve its
+                    # valid hash-matched semantic summary.
+                    prev_skel = store.get_skeleton(rel)
+                    if prev_skel and isinstance(prev_skel.get("semantic"), dict):
+                        skeleton["semantic"] = prev_skel["semantic"]
+                sym_count = self._symbol_count(skeleton)
+                upserts.append(
+                    (
+                        rel,
+                        SCHEMA_VERSION,
+                        file_hash,
+                        st.st_mtime_ns,
+                        st.st_size,
+                        sym_count,
+                        json.dumps(skeleton, ensure_ascii=False, separators=(",", ":")),
+                    )
+                )
                 report.files.append(
-                    FileResult(path=rel, status=status, hash=file_hash,
-                               symbol_count=self._symbol_count(skeleton),
-                               error=skeleton["parse_error"])
+                    FileResult(
+                        path=rel,
+                        status=status,
+                        hash=file_hash,
+                        symbol_count=sym_count,
+                        error=skeleton["parse_error"],
+                    )
                 )
             except (OSError, UnicodeError, RecursionError, MemoryError) as exc:
                 # A parse-time crash (e.g. RecursionError from pathological nesting)
@@ -1187,30 +1313,38 @@ class ASTEngine:
                 report.files.append(FileResult(path=rel, status="error", hash="", error=str(exc)))
 
         # prune deleted files
-        stale = [k for k in files_map if k not in seen]
-        for k in stale:
-            del files_map[k]
+        stale = [k for k in headers if k not in seen]
 
-        save_cache(self.cache_file, cache)
+        store.apply_delta(
+            version=SCHEMA_VERSION,
+            upserts=upserts,
+            deletes=stale,
+            mtime_updates=mtime_updates,
+        )
+        # Keep backwards-compatible JSON mirror for small workspaces (<= 250 files)
+        if len(seen) <= JSON_MIRROR_MAX_FILES and (upserts or stale or not self.cache_file.is_file()):
+            _atomic_write_json(self.cache_file, store.load_all(SCHEMA_VERSION))
+            store.record_json_sig(self.cache_file)
+
         # Refresh in-memory read snapshot
-        self._mem_cache_key = None
+        self._mem_rev = None
         self._mem_files = None
         return report
 
     def _cached_files_map(self) -> dict[str, Any]:
-        """Fast mtime+size-keyed read snapshot of cached skeletons."""
-        try:
-            st = self.cache_file.stat()
-            key = (st.st_mtime_ns, st.st_size)
-        except OSError:
-            self._mem_cache_key = None
+        """Fast revision-keyed read snapshot of cached skeletons."""
+        if not self.sqlite_cache_file.is_file() and not self.cache_file.is_file():
+            self._mem_rev = None
             self._mem_files = None
             return {}
-        if self._mem_cache_key == key and self._mem_files is not None:
+        store = self._get_store()
+        store.sync_from_json_if_modified(self.cache_file, SCHEMA_VERSION)
+        rev = store.revision()
+        if self._mem_rev == rev and self._mem_files is not None:
             return self._mem_files
-        files = load_cache(self.cache_file)["files"]
+        files = store.load_all(SCHEMA_VERSION)["files"]
         result = files if isinstance(files, dict) else {}
-        self._mem_cache_key = key
+        self._mem_rev = rev
         self._mem_files = result
         return result
 

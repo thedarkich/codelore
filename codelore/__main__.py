@@ -270,7 +270,7 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     from .mcp_server import MCPServer
 
     ws = _resolve_workspace(args.workspace or os.getcwd())
-    server = MCPServer(ws)
+    server = MCPServer(ws, toolset=getattr(args, "toolset", "full"))
     return server.serve_stdio()
 
 
@@ -467,7 +467,13 @@ def _cmd_setup(args: argparse.Namespace) -> int:
         return 0
 
     try:
-        res = build_client_config(ws, client, use_python=args.use_python, write=args.write)
+        res = build_client_config(
+            ws,
+            client,
+            use_python=args.use_python,
+            write=args.write,
+            toolset=getattr(args, "toolset", "full"),
+        )
     except ValueError as exc:
         print(f"[setup] {exc}", file=sys.stderr)
         return 1
@@ -711,6 +717,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("mcp", help="Start zero-dependency MCP stdio server for AI coding agents")
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument(
+        "--toolset",
+        choices=("core", "full"),
+        default="full",
+        help="Tool profile: 'core' (8 surgical tools, ~58%% fewer schema tokens) or 'full' (all 18 tools)",
+    )
     sp.set_defaults(fn=_cmd_mcp)
 
     sp = sub.add_parser("impact", help="Compute multi-hop blast-radius impact for a file or symbol")
@@ -780,6 +792,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit absolute sys.executable -m codelore (avoids PATH issues in GUI apps)",
     )
     sp.add_argument(
+        "--toolset",
+        choices=("core", "full"),
+        default="full",
+        help="MCP tool profile to wire: 'core' (8 surgical tools) or 'full' (all 18 tools)",
+    )
+    sp.add_argument(
         "--write",
         action="store_true",
         help="Write/merge into workspace MCP config (.vscode/mcp.json, .mcp.json, .cursor/mcp.json, etc.)",
@@ -844,7 +862,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--no-open", action="store_true", help="Do not auto-open the system browser")
     sp.set_defaults(fn=_cmd_ui)
 
-    sp = sub.add_parser("gui", help="Launch the desktop app (pick a folder, configure models)")
+    sp = sub.add_parser("gui", help="[Deprecated: use 'codelore ui'] Launch legacy Tkinter desktop app")
     sp.set_defaults(fn=_cmd_gui)
 
     return p

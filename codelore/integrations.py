@@ -83,6 +83,7 @@ def build_client_config(
     *,
     use_python: bool = False,
     write: bool = False,
+    toolset: str = "full",
 ) -> dict[str, Any]:
     """Generate (and optionally merge/write) native MCP config for any supported client."""
     ws = Path(workspace).resolve()
@@ -90,9 +91,14 @@ def build_client_config(
     key = client.strip().lower()
     if key not in SUPPORTED_CLIENTS:
         raise ValueError(f"unsupported client {client!r}; expected one of {', '.join(SUPPORTED_CLIENTS)}")
+    ts_mode = (toolset or "full").strip().lower()
+    if ts_mode not in ("core", "full"):
+        raise ValueError(f"unsupported toolset {toolset!r}; expected 'core' or 'full'")
 
     command = sys.executable if use_python else "codelore"
     cmd_args = ["-m", "codelore", "mcp", ws_str] if use_python else ["mcp", ws_str]
+    if ts_mode == "core":
+        cmd_args.extend(["--toolset", "core"])
     entry: dict[str, Any] = {"command": command, "args": cmd_args}
 
     # Client-specific envelope format & workspace config path

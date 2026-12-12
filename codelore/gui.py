@@ -1,11 +1,8 @@
-﻿"""codelore desktop app: minimal, terminal-styled.
+"""Legacy Tkinter desktop chat app (deprecated in favor of ``codelore ui``).
 
-One window, flat, monospace - the aesthetic of a good TUI (opencode-style):
-
-* chat area is the app; everything else collapses away
-* settings live in a collapsed config row, hidden until toggled
-* slash commands in the input: /plan, /clear, /help
-* nothing leaves the machine except prompts to the server you configure
+Prefer ``codelore ui .`` for the zero-dependency Local Codebase Knowledge Vault
+(Barnes-Hut Graph, Spatial Canvas v3, Vault Bases, PR Reviewer & 18 MCP tools).
+Kept for backwards compatibility with ``codelore gui``.
 """
 from __future__ import annotations
 

@@ -496,23 +496,73 @@ TOOLS_SPEC: list[dict[str, Any]] = [
 ]
 
 
+CORE_TOOL_NAMES: frozenset[str] = frozenset(
+    {
+        "codelore_map",
+        "codelore_search",
+        "codelore_symbol",
+        "codelore_callers",
+        "codelore_read_chunks",
+        "codelore_impact",
+        "codelore_lore",
+        "codelore_patch",
+    }
+)
+
+
+def tools_spec_for(toolset: str = "full") -> list[dict[str, Any]]:
+    """Return MCP tool definitions for ``'core'`` (8 lean tools) or ``'full'`` (all 18)."""
+    mode = (toolset or "full").strip().lower()
+    if mode == "core":
+        return [t for t in TOOLS_SPEC if t["name"] in CORE_TOOL_NAMES]
+    if mode == "full":
+        return list(TOOLS_SPEC)
+    raise ValueError(f"unsupported toolset {toolset!r}; expected 'core' or 'full'")
+
+
 class MCPServer:
     """In-process MCP JSON-RPC 2.0 server backed by a single workspace router."""
 
-    def __init__(self, workspace: str | Path):
+    def __init__(self, workspace: str | Path, *, toolset: str = "full"):
         self.workspace = Path(workspace).resolve()
+        self.toolset = (toolset or "full").strip().lower()
+        if self.toolset not in ("core", "full"):
+            raise ValueError(f"unsupported toolset {toolset!r}; expected 'core' or 'full'")
         has_embed_cache = (self.workspace / ".codelore_cache" / "embeddings.json").is_file()
         self.router = CodeloreRouter(self.workspace, enable_embeddings=has_embed_cache)
         self._indexed = False
+        self._cached_rev: int = -1
+        self._cached_graph: dict[str, set[str]] | None = None
+        self._cached_sym_index: SymbolIndex | None = None
 
     def _ensure_index(self, rescan: bool = False) -> None:
         if rescan or not self._indexed or not self.router.ast.all_skeletons():
             self.router.ast.scan()
             self._indexed = True
 
+    def _graph_and_index(
+        self, *, rescan: bool = False
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, set[str]], SymbolIndex]:
+        """Return revision-cached ``(skeletons, import_graph, SymbolIndex)``."""
+        self._ensure_index(rescan=rescan)
+        rev = self.router.ast.cache_revision()
+        skels = self.router.ast.all_skeletons()
+        if (
+            self._cached_rev == rev
+            and self._cached_graph is not None
+            and self._cached_sym_index is not None
+        ):
+            return skels, self._cached_graph, self._cached_sym_index
+        graph = self.router._build_import_graph(skels)
+        idx = SymbolIndex.from_skeletons(skels)
+        self._cached_rev = rev
+        self._cached_graph = graph
+        self._cached_sym_index = idx
+        return skels, graph, idx
+
     def _symbol_index(self) -> SymbolIndex:
-        self._ensure_index()
-        return SymbolIndex.from_skeletons(self.router.ast.all_skeletons())
+        _, _, idx = self._graph_and_index()
+        return idx
 
     # ------------------------------------------------------------------
     # Tool implementations
@@ -580,10 +630,7 @@ class MCPServer:
         limit = max(1, min(100, int(args.get("limit", 30))))
         defined_in = str(args.get("defined_in") or "").strip() or None
         exclude_ambiguous = bool(args.get("exclude_ambiguous", False))
-        self._ensure_index()
-        skels = self.router.ast.all_skeletons()
-        graph = self.router._build_import_graph(skels)
-        idx = SymbolIndex.from_skeletons(skels)
+        _, graph, idx = self._graph_and_index()
         refs = idx.find_callers(
             symbol,
             limit=limit,
@@ -642,9 +689,7 @@ class MCPServer:
         relpath = str(args.get("path") or "").replace("\\", "/").strip()
         if not relpath:
             raise ValueError("path is required")
-        self._ensure_index()
-        skels = self.router.ast.all_skeletons()
-        graph = self.router._build_import_graph(skels)
+        _, graph, _ = self._graph_and_index()
         deps = SymbolIndex.file_dependencies(relpath, graph)
         return json.dumps({"path": relpath, **deps}, indent=2, ensure_ascii=False)
 
@@ -705,10 +750,7 @@ class MCPServer:
         if not target:
             raise ValueError("target is required")
         max_depth = max(1, min(5, int(args.get("max_depth", 3))))
-        self._ensure_index()
-        skels = self.router.ast.all_skeletons()
-        graph = self.router._build_import_graph(skels)
-        idx = SymbolIndex.from_skeletons(skels)
+        _, graph, idx = self._graph_and_index()
         report = idx.impact_analysis(target, graph, max_depth=max_depth)
         return json.dumps(report, indent=2, ensure_ascii=False)
 
@@ -739,10 +781,7 @@ class MCPServer:
                         ln.strip().replace("\\", "/") for ln in proc.stdout.splitlines() if ln.strip()
                     )
 
-        self._ensure_index(rescan=True)
-        skels = self.router.ast.all_skeletons()
-        graph = self.router._build_import_graph(skels)
-        idx = SymbolIndex.from_skeletons(skels)
+        skels, graph, idx = self._graph_and_index(rescan=True)
 
         file_reports: list[dict[str, Any]] = []
         all_tests: set[str] = set()
@@ -775,10 +814,7 @@ class MCPServer:
         )
 
     def _tool_health(self, args: dict[str, Any]) -> str:
-        self._ensure_index(rescan=bool(args.get("rescan", False)))
-        skels = self.router.ast.all_skeletons()
-        graph = self.router._build_import_graph(skels)
-        idx = SymbolIndex.from_skeletons(skels)
+        skels, graph, idx = self._graph_and_index(rescan=bool(args.get("rescan", False)))
         ref_graph = idx.reference_graph()
         pr = self.router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(graph.values()) else {}
         report = architecture_health(
@@ -797,18 +833,12 @@ class MCPServer:
             raise ValueError("source is required")
         target = str(args.get("target") or "").strip() or None
         max_depth = max(1, min(8, int(args.get("max_depth", 5))))
-        self._ensure_index()
-        skels = self.router.ast.all_skeletons()
-        graph = self.router._build_import_graph(skels)
-        idx = SymbolIndex.from_skeletons(skels)
+        _, graph, idx = self._graph_and_index()
         report = trace_flow(graph, idx, source, target=target, max_depth=max_depth)
         return json.dumps(report, indent=2, ensure_ascii=False)
 
     def _tool_wiki(self, args: dict[str, Any]) -> str:
-        self._ensure_index()
-        skels = self.router.ast.all_skeletons()
-        graph = self.router._build_import_graph(skels)
-        idx = SymbolIndex.from_skeletons(skels)
+        skels, graph, idx = self._graph_and_index()
         ref_graph = idx.reference_graph()
         pr = self.router._graph_scores(skels, dict.fromkeys(skels, 1.0)) if any(graph.values()) else {}
         hl = architecture_health(self.workspace, skels, graph, ref_graph=ref_graph, pagerank=pr)
@@ -818,10 +848,7 @@ class MCPServer:
         return json.dumps(wiki, indent=2, ensure_ascii=False)
 
     def _tool_coupling(self, args: dict[str, Any]) -> str:
-        self._ensure_index()
-        skels = self.router.ast.all_skeletons()
-        graph = self.router._build_import_graph(skels)
-        idx = SymbolIndex.from_skeletons(skels)
+        skels, graph, idx = self._graph_and_index()
         static_edges = {(s, d) for s, ds in graph.items() for d in ds if s != d}
         for s, ds in idx.reference_graph().items():
             for d in ds:
@@ -958,7 +985,11 @@ class MCPServer:
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
         if method == "tools/list":
-            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS_SPEC}}
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"tools": tools_spec_for(self.toolset)},
+            }
 
         if method == "tools/call":
             if not isinstance(params, dict) or not params.get("name"):

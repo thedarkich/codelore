@@ -83,6 +83,10 @@ class ObservatoryState:
         self._revision = 0
         self._last_poll_ts = 0.0
         self._last_mtime_sig: dict[str, tuple[int, int]] = {}
+        self._graph_cache_rev: int = -1
+        self._graph_cache_tuple: (
+            tuple[dict[str, set[str]], dict[str, set[str]], dict[str, set[str]], SymbolIndex] | None
+        ) = None
         self.rescan(force=False)
         self._last_mtime_sig = self._snapshot_mtimes()
 
@@ -319,6 +323,9 @@ class ObservatoryState:
     def _combined_graph(
         self, skels: dict[str, dict[str, Any]]
     ) -> tuple[dict[str, set[str]], dict[str, set[str]], dict[str, set[str]], SymbolIndex]:
+        rev = self.router.ast.cache_revision()
+        if self._graph_cache_rev == rev and self._graph_cache_tuple is not None:
+            return self._graph_cache_tuple
         import_graph = self.router._build_import_graph(skels)
         idx = SymbolIndex.from_skeletons(skels)
         ref_graph = idx.reference_graph()
@@ -326,7 +333,10 @@ class ObservatoryState:
         for src, dsts in ref_graph.items():
             if src in combined:
                 combined[src].update(d for d in dsts if d in combined and d != src)
-        return import_graph, ref_graph, combined, idx
+        res = (import_graph, ref_graph, combined, idx)
+        self._graph_cache_rev = rev
+        self._graph_cache_tuple = res
+        return res
 
     def rescan(self, force: bool = False) -> dict[str, Any]:
         with self._lock:
