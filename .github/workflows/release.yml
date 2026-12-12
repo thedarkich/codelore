@@ -71,8 +71,9 @@ jobs:
       - name: Upload wheel, sdist & VS Code bundle to Release
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           TAG_NAME: ${{ github.event.release.tag_name || inputs.tag_name }}
-        run: gh release upload "$TAG_NAME" dist/* --clobber
+        run: gh release upload "$TAG_NAME" dist/* --repo "$REPO" --clobber
 
   publish-pypi:
     name: Publish to PyPI (OIDC Trusted Publishing)
