@@ -569,19 +569,49 @@ def _cmd_review(args: argparse.Namespace) -> int:
     return 0 if rep["ok"] else 1
 
 
-def _cmd_export_obsidian(args: argparse.Namespace) -> int:
+def _cmd_export_vault(args: argparse.Namespace) -> int:
     from pathlib import Path
 
-    from .integrations import export_obsidian_vault
+    from .integrations import export_vault
 
     ws = _resolve_workspace(args.workspace or os.getcwd())
-    out_dir = args.output or str(Path(ws) / ".codelore_obsidian_vault")
-    res = export_obsidian_vault(ws, out_dir)
+    default_name = ".codelore_obsidian_vault" if args.cmd == "export-obsidian" else ".codelore_vault"
+    out_dir = args.output or str(Path(ws) / default_name)
+    res = export_vault(ws, out_dir)
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:
-        print(f"[obsidian] exported {res['notes_written']} notes + Architecture.canvas -> {res['output_dir']}")
-        print("[obsidian] open that folder in Obsidian Desktop (start at Home.md)")
+        print(f"[vault] exported {res['notes_written']} notes + Architecture.canvas -> {res['output_dir']}")
+        print("[vault] start at Home.md or Architecture.canvas")
+    return 0
+
+
+def _cmd_search(args: argparse.Namespace) -> int:
+    from .router import CodeloreRouter
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    router = CodeloreRouter(ws, enable_embeddings=False)
+    if args.rescan or not router.ast.all_skeletons():
+        router.ast.scan()
+    hits = router.rank(args.query)[: max(1, int(args.top))]
+    if args.json:
+        payload = [
+            {
+                "path": h.path,
+                "score": round(h.score, 4),
+                "graph_score": round(h.graph_score, 4) if h.graph_score is not None else None,
+                "matches": list(h.matches),
+            }
+            for h in hits
+        ]
+        print(json.dumps({"query": args.query, "workspace": str(ws), "results": payload}, indent=2, ensure_ascii=False))
+        return 0
+    if not hits:
+        print(f"No matching files found for {args.query!r}.")
+        return 0
+    for i, h in enumerate(hits, 1):
+        match_str = f"  ({', '.join(h.matches[:4])})" if h.matches else ""
+        print(f"  {i:2d}. {h.path}  [{h.score:.3f}]{match_str}")
     return 0
 
 
@@ -632,9 +662,11 @@ def _cmd_lore(args: argparse.Namespace) -> int:
         if args.json:
             print(json.dumps(data, indent=2, ensure_ascii=False))
         elif data["notes"]:
+            stale_set = {s["path"] for s in (data.get("stale_notes") or [])}
             for p, txt in sorted(data["notes"].items()):
                 first = txt.splitlines()[0][:90]
-                print(f"  {p} -> {first}")
+                tag = " [STALE]" if p in stale_set else ""
+                print(f"  {p}{tag} -> {first}")
         else:
             print("No Lore Notes saved yet. Run: codelore lore set <file> '<note>'")
         return 0
@@ -666,8 +698,19 @@ def _add_config_flag(sp: argparse.ArgumentParser) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="codelore", description="codelore framework CLI")
+    from . import __version__
+
+    p = argparse.ArgumentParser(prog="codelore", description="codelore — Local Codebase Knowledge Vault & MCP Server")
+    p.add_argument("-V", "--version", action="version", version=f"codelore {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    sp = sub.add_parser("search", help="Hybrid SQLite FTS5 BM25F + PageRank codebase search")
+    sp.add_argument("query", help="Natural-language query or symbol/concept to search")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("-k", "--top", "--limit", dest="top", type=int, default=10, help="Max results (default: 10)")
+    sp.add_argument("--rescan", action="store_true", help="Force incremental AST rescan before search")
+    sp.add_argument("--json", action="store_true", help="Output structured JSON")
+    sp.set_defaults(fn=_cmd_search)
 
     sp = sub.add_parser("init", help="First-run warmup: scan + semantic + embeddings")
     sp.add_argument("workspace")
@@ -861,14 +904,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(fn=_cmd_review)
 
     sp = sub.add_parser(
-        "export-obsidian",
-        aliases=["export-vault"],
+        "export-vault",
+        aliases=["export-obsidian"],
         help="Export repo as a portable Markdown Knowledge Vault (.md + YAML + JSON Canvas 1.0)",
     )
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
-    sp.add_argument("-o", "--output", default=None, help="Target vault directory (default: .codelore_obsidian_vault)")
+    sp.add_argument("-o", "--output", default=None, help="Target vault directory (default: .codelore_vault)")
     sp.add_argument("--json", action="store_true", help="Output structured JSON")
-    sp.set_defaults(fn=_cmd_export_obsidian)
+    sp.set_defaults(fn=_cmd_export_vault)
 
     sp = sub.add_parser("install-ci", help="Write .github/workflows/codelore-pr.yml PR review & secret gate")
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
@@ -888,7 +931,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true", help="Output JSON summary")
     sp.set_defaults(fn=_cmd_export_report)
 
-    sp = sub.add_parser("lore", help="Read/write shared Human <-> AI Markdown Lore Notes (.codelore_cache/vault.json)")
+    sp = sub.add_parser("lore", help="Read/write Git-tracked Human <-> AI Markdown Lore Notes (.codelore/notes/)")
     sp.add_argument("action", nargs="?", default="list", choices=("list", "get", "set", "delete"))
     sp.add_argument("path", nargs="?", default="", help="Workspace-relative file path")
     sp.add_argument("note", nargs="?", default="", help="Lore Note text (for set)")
@@ -914,6 +957,29 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     result = args.fn(args)
     return int(result) if result is not None else 0
+
+
+_KNOWN_SUBCOMMANDS: frozenset[str] = frozenset(
+    {
+        "init", "scan", "semantic", "show", "semantic-show", "status", "chat",
+        "search", "find", "callers", "pack", "mcp", "impact", "health", "trace",
+        "wiki", "coupling", "setup", "pr-report", "wrap", "review",
+        "export-vault", "export-obsidian", "install-ci", "install-hooks",
+        "export-report", "lore", "ui", "gui", "-h", "--help", "-V", "--version",
+    }
+)
+
+
+def main_mcp_entry(argv: list[str] | None = None) -> int:
+    """Entry point for ``codelore-mcp`` (enables ``uvx codelore-mcp``).
+
+    - ``uvx codelore-mcp`` or ``uvx codelore-mcp --toolset core`` -> starts MCP stdio server
+    - ``uvx codelore-mcp ui .`` / ``search ...`` / ``--version`` -> delegates to full CLI
+    """
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if not raw or raw[0] not in _KNOWN_SUBCOMMANDS:
+        return main(["mcp", *raw])
+    return main(raw)
 
 
 if __name__ == "__main__":

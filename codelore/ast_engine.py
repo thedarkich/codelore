@@ -90,6 +90,9 @@ DEFAULT_IGNORED_DIRS: frozenset[str] = frozenset(
         "*.egg-info",
         "site-packages",
         ".tox",
+        ".codelore",
+        ".codelore_vault",
+        ".codelore_obsidian_vault",
         CACHE_DIR_NAME,
     }
 )

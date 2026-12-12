@@ -27,7 +27,7 @@ Endpoints (JSON API + self-contained single-page HTML):
     GET  /api/clients   Detect installed local CLIs/editors and list 10 supported clients
     GET  /api/bases     Vault Bases sortable/filterable properties table for all files
     GET  /api/review    Deterministic zero-LLM pre-PR code review over git diff
-    POST /api/export-obsidian  Export portable Markdown Vault (.md + YAML + .canvas)
+    POST /api/export-vault     Export portable Markdown Vault (.md + YAML + .canvas)
     POST /api/rescan    Incremental AST rescan
     POST /api/mcp/call  Invoke any of the 18 MCP tools live against workspace
     POST /api/setup     Generate or write native MCP config for any of 10 clients
@@ -35,6 +35,7 @@ Endpoints (JSON API + self-contained single-page HTML):
 from __future__ import annotations
 
 import json
+import secrets
 import threading
 import time
 import webbrowser
@@ -52,7 +53,7 @@ from .integrations import (
     auto_architecture_canvas,
     build_client_config,
     detect_installed_tools,
-    export_obsidian_vault,
+    export_vault,
 )
 from .mcp_server import TOOLS_SPEC, MCPServer
 from .pack import pack_workspace
@@ -78,7 +79,7 @@ class ObservatoryState:
         self._lock = threading.RLock()
         self._last_scan_ms = 0.0
         self._health_cache: dict[str, Any] | None = None
-        self._vault_path = self.workspace / ".codelore_cache" / "vault.json"
+        self.session_token: str = secrets.token_hex(24)
         self._canvas_path = self.workspace / ".codelore_cache" / "canvas.json"
         self._revision = 0
         self._last_poll_ts = 0.0
@@ -161,7 +162,7 @@ class ObservatoryState:
             }
 
     def bases_table(self) -> dict[str, Any]:
-        """Return Obsidian Bases-style structured property rows for every indexed file."""
+        """Return Vault Bases structured property rows for every indexed file."""
         with self._lock:
             skels = self.router.ast.all_skeletons()
             import_graph, _, combined, _ = self._combined_graph(skels)
@@ -170,6 +171,7 @@ class ObservatoryState:
             vault = self._load_vault()
             bookmarks = set(vault.get("bookmarks") or [])
             notes = vault.get("notes") or {}
+            vault_meta = vault.get("meta") or {}
 
             layers = hl.get("layers") or {}
             orphans = set(hl.get("orphans") or [])
@@ -218,6 +220,7 @@ class ObservatoryState:
                         "in_cycle": rel in cycle_nodes,
                         "bookmarked": rel in bookmarks,
                         "has_note": bool(note_txt),
+                        "stale_note": bool((vault_meta.get(rel) or {}).get("stale", False)),
                         "note_preview": note_txt.splitlines()[0][:64] if note_txt else "",
                     }
                 )
@@ -231,15 +234,18 @@ class ObservatoryState:
         with self._lock:
             return review_changes(self.workspace, base_ref=base_ref)
 
-    def export_obsidian(self, output_dir: str = ".codelore_obsidian_vault") -> dict[str, Any]:
+    def export_vault_dir(self, output_dir: str = ".codelore_vault") -> dict[str, Any]:
         with self._lock:
-            clean = (output_dir or ".codelore_obsidian_vault").strip()
+            clean = (output_dir or ".codelore_vault").strip()
             target = (self.workspace / clean).resolve()
             try:
                 target.relative_to(self.workspace)
             except ValueError as exc:
                 raise ValueError(f"output_dir escapes workspace: {clean}") from exc
-            return export_obsidian_vault(self.workspace, target)
+            return export_vault(self.workspace, target)
+
+    # Backward-compatible alias
+    export_obsidian = export_vault_dir
 
     def _load_vault(self) -> dict[str, Any]:
         return load_vault(self.workspace)
@@ -282,7 +288,7 @@ class ObservatoryState:
             return {"path": norm, "note": data["notes"].get(norm, ""), "notes_count": len(data["notes"])}
 
     def file_preview(self, relpath: str) -> dict[str, Any]:
-        """Lightweight Obsidian Hover Page Preview payload."""
+        """Lightweight Hover Page Preview payload."""
         with self._lock:
             norm = relpath.strip().replace("\\", "/")
             if not norm:
@@ -804,10 +810,72 @@ class ObservatoryState:
             return build_client_config(self.workspace, client, use_python=use_python, write=write)
 
 
-def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
+def _extract_hostname(host_header: str) -> str:
+    raw = host_header.strip().lower()
+    if not raw:
+        return ""
+    if raw.startswith("["):
+        end = raw.find("]")
+        return raw[1:end] if end != -1 else raw
+    return raw.split(":", 1)[0]
+
+
+def _make_handler(
+    state: ObservatoryState,
+    *,
+    allowed_host: str = DEFAULT_UI_HOST,
+) -> type[BaseHTTPRequestHandler]:
+    allowed_hosts = frozenset({"127.0.0.1", "localhost", "::1", allowed_host.strip().lower()})
+
     class ObservatoryHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             return
+
+        def _is_host_allowed(self) -> bool:
+            host_hdr = self.headers.get("Host", "")
+            if not host_hdr:
+                return True
+            return _extract_hostname(host_hdr) in allowed_hosts
+
+        def _is_origin_allowed(self) -> bool:
+            origin = (self.headers.get("Origin") or "").strip()
+            if not origin:
+                return True
+            parsed = urlparse(origin)
+            if parsed.scheme not in ("http", "https"):
+                return False
+            hostname = (parsed.hostname or "").lower()
+            if hostname not in allowed_hosts:
+                return False
+            addr = self.server.server_address
+            server_port = int(addr[1]) if isinstance(addr, tuple) and len(addr) >= 2 else None
+            return not (parsed.port is not None and server_port is not None and parsed.port != server_port)
+
+        def _authorize_write(self) -> bool:
+            if not self._is_host_allowed():
+                self._send_json(
+                    {"error": "forbidden: invalid Host header (DNS rebinding protection)"},
+                    status=HTTPStatus.FORBIDDEN,
+                )
+                return False
+            if not self._is_origin_allowed():
+                self._send_json(
+                    {"error": "forbidden: cross-origin write blocked"},
+                    status=HTTPStatus.FORBIDDEN,
+                )
+                return False
+            token = (self.headers.get("X-Codelore-Token") or "").strip()
+            if not token or not secrets.compare_digest(token, state.session_token):
+                self._send_json(
+                    {"error": "forbidden: missing or invalid X-Codelore-Token"},
+                    status=HTTPStatus.FORBIDDEN,
+                )
+                return False
+            return True
+
+        def _send_security_headers(self) -> None:
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
 
         def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -815,6 +883,7 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self._send_security_headers()
             self.end_headers()
             self.wfile.write(body)
 
@@ -824,6 +893,7 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self._send_security_headers()
             self.end_headers()
             self.wfile.write(body)
 
@@ -838,6 +908,12 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
             return data
 
         def do_GET(self) -> None:
+            if not self._is_host_allowed():
+                self._send_json(
+                    {"error": "forbidden: invalid Host header (DNS rebinding protection)"},
+                    status=HTTPStatus.FORBIDDEN,
+                )
+                return
             parsed = urlparse(self.path)
             qs = parse_qs(parsed.query)
             route = parsed.path
@@ -848,7 +924,7 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
 
             try:
                 if route in ("/", "/index.html"):
-                    self._send_html(OBSERVATORY_HTML)
+                    self._send_html(OBSERVATORY_HTML.replace("__CODELORE_TOKEN__", state.session_token, 1))
                     return
                 if route == "/api/overview":
                     self._send_json(state.overview())
@@ -935,6 +1011,8 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                 self._send_json({"error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
 
         def do_POST(self) -> None:
+            if not self._authorize_write():
+                return
             route = urlparse(self.path).path
             try:
                 body = self._read_json_body()
@@ -950,8 +1028,9 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                 if route == "/api/canvas":
                     self._send_json(state.canvas_save(body))
                     return
-                if route == "/api/export-obsidian":
-                    self._send_json(state.export_obsidian(str(body.get("output_dir") or ".codelore_obsidian_vault")))
+                if route in ("/api/export-vault", "/api/export-obsidian"):
+                    default_dir = ".codelore_obsidian_vault" if route == "/api/export-obsidian" else ".codelore_vault"
+                    self._send_json(state.export_vault_dir(str(body.get("output_dir") or default_dir)))
                     return
                 if route == "/api/mcp/call":
                     tool = str(body.get("name") or "").strip()
@@ -987,7 +1066,7 @@ def create_ui_server(
 ) -> tuple[ThreadingHTTPServer, ObservatoryState]:
     """Create a bound localhost HTTP server for the Observatory UI."""
     state = ObservatoryState(workspace)
-    handler = _make_handler(state)
+    handler = _make_handler(state, allowed_host=host)
     try:
         server = ThreadingHTTPServer((host, port), handler)
     except OSError:

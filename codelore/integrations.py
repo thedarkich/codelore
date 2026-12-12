@@ -6,7 +6,7 @@ Pure Python standard library + codelore core (zero external dependencies):
   * ``detect_installed_tools`` -- detects local CLIs/editors on PATH & workspace configs
   * ``build_client_config`` -- generates or safely merges native MCP config files
   * ``generate_pr_report``  -- GitHub Actions PR blast-radius + health + secret gate
-  * ``auto_architecture_canvas`` -- generates an Obsidian JSON Canvas 1.0 architecture board
+  * ``auto_architecture_canvas`` -- generates a JSON Canvas 1.0 architecture board
 """
 from __future__ import annotations
 
@@ -317,7 +317,7 @@ def auto_architecture_canvas(
     *,
     max_nodes: int = 12,
 ) -> dict[str, Any]:
-    """Generate an Obsidian JSON Canvas 1.0 compatible architecture board."""
+    """Generate a JSON Canvas 1.0 compatible architecture board."""
     prod = [p for p in skeletons if not _is_test_path(p)]
     ranked = sorted(
         prod or list(skeletons),
@@ -442,23 +442,23 @@ def install_github_pr_workflow(workspace: str | Path, *, overwrite: bool = False
     return target
 
 
-def _obsidian_note_rel(relpath: str) -> str:
-    """Map a workspace source path to a clean relative .md path inside the Obsidian vault."""
+def _vault_note_rel(relpath: str) -> str:
+    """Map a workspace source path to a clean relative .md path inside the exported vault."""
     clean = relpath.strip().replace("\\", "/").lstrip("/")
     return f"Files/{clean}.md"
 
 
-def _obsidian_wikilink(relpath: str) -> str:
-    note = _obsidian_note_rel(relpath)[:-3]  # strip .md for clean Obsidian wikilink
+def _vault_wikilink(relpath: str) -> str:
+    note = _vault_note_rel(relpath)[:-3]  # strip .md for clean wikilink
     label = relpath.rsplit("/", 1)[-1]
     return f"[[{note}|{label}]]"
 
 
-def export_obsidian_vault(workspace: str | Path, output_dir: str | Path) -> dict[str, Any]:
-    """Export an entire repository as a native Obsidian Vault (.md notes + YAML + .canvas).
+def export_vault(workspace: str | Path, output_dir: str | Path) -> dict[str, Any]:
+    """Export an entire repository as a portable Markdown Knowledge Vault (.md + YAML + .canvas).
 
-    Opening the exported folder in Obsidian Desktop gives instant Graph View,
-    Properties/Bases tables, Backlinks, Lore Notes, and JSON Canvas 1.0 whiteboard.
+    Generates per-file YAML frontmatter notes, ``[[wikilinks]]``, ``Home.md`` MOC,
+    and a standard JSON Canvas 1.0 ``Architecture.canvas`` whiteboard.
     """
     ws = Path(workspace).resolve()
     out = Path(output_dir).resolve()
@@ -474,18 +474,12 @@ def export_obsidian_vault(workspace: str | Path, output_dir: str | Path) -> dict
     health = architecture_health(ws, skels, graph, ref_graph=ref_graph, pagerank=pr, include_secrets=False)
     wiki = build_deep_wiki(ws, skels, graph, idx, pagerank=pr, health=health)
 
-    # Load any existing codelore Lore Notes & Bookmarks from .codelore_cache/vault.json
-    vault_notes: dict[str, str] = {}
-    vault_bookmarks: set[str] = set()
-    vault_file = ws / ".codelore_cache" / "vault.json"
-    if vault_file.is_file():
-        try:
-            vdata = json.loads(vault_file.read_text(encoding="utf-8"))
-            if isinstance(vdata, dict):
-                vault_notes = {str(k): str(v) for k, v in (vdata.get("notes") or {}).items()}
-                vault_bookmarks = {str(x) for x in (vdata.get("bookmarks") or [])}
-        except (OSError, json.JSONDecodeError):
-            pass
+    # Load Git-tracked Lore Notes & Bookmarks (with automatic legacy vault.json migration)
+    from .vault import load_vault
+
+    vdata = load_vault(ws)
+    vault_notes: dict[str, str] = {str(k): str(v) for k, v in (vdata.get("notes") or {}).items()}
+    vault_bookmarks: set[str] = {str(x) for x in (vdata.get("bookmarks") or [])}
 
     layers = health.get("layers", {})
     hotspot_map = {h["path"]: h for h in health.get("hotspots", [])}
@@ -495,7 +489,7 @@ def export_obsidian_vault(workspace: str | Path, output_dir: str | Path) -> dict
             if dst in rev_graph:
                 rev_graph[dst].add(src)
 
-    # 1. Write per-file Markdown notes with authentic Obsidian YAML Properties & [[wikilinks]]
+    # 1. Write per-file Markdown notes with YAML Properties & [[wikilinks]]
     notes_written = 0
     for rel in sorted(skels):
         sk = skels[rel]
@@ -556,28 +550,28 @@ def export_obsidian_vault(workspace: str | Path, output_dir: str | Path) -> dict
         if outgoing:
             lines.extend(["## Outgoing Imports", ""])
             for dst in outgoing:
-                lines.append(f"- {_obsidian_wikilink(dst)}")
+                lines.append(f"- {_vault_wikilink(dst)}")
             lines.append("")
 
         if incoming:
             lines.extend(["## Backlinks (Imported By)", ""])
             for src in incoming:
-                lines.append(f"- {_obsidian_wikilink(src)}")
+                lines.append(f"- {_vault_wikilink(src)}")
             lines.append("")
 
-        note_path = out / _obsidian_note_rel(rel)
+        note_path = out / _vault_note_rel(rel)
         note_path.parent.mkdir(parents=True, exist_ok=True)
         note_path.write_text("\n".join(lines), encoding="utf-8")
         notes_written += 1
 
     # 2. Write Architecture.canvas (standard JSON Canvas 1.0 linked to exported .md notes!)
     board = auto_architecture_canvas(skels, graph, pr, layers, max_nodes=12)
-    obsidian_canvas = {
+    vault_canvas = {
         "nodes": [
             {
                 "id": n["id"],
                 "type": "file",
-                "file": _obsidian_note_rel(n["file"]),
+                "file": _vault_note_rel(n["file"]),
                 "x": n["x"],
                 "y": n["y"],
                 "width": n["width"],
@@ -589,7 +583,7 @@ def export_obsidian_vault(workspace: str | Path, output_dir: str | Path) -> dict
         "edges": board["edges"],
     }
     canvas_path = out / "Architecture.canvas"
-    canvas_path.write_text(json.dumps(obsidian_canvas, indent=2) + "\n", encoding="utf-8")
+    canvas_path.write_text(json.dumps(vault_canvas, indent=2) + "\n", encoding="utf-8")
 
     # 3. Write Home.md Map of Content (MOC)
     home_lines = [
@@ -605,7 +599,7 @@ def export_obsidian_vault(workspace: str | Path, output_dir: str | Path) -> dict
         "",
         f"# {ws.name} -- Codebase Vault",
         "",
-        "> Generated deterministically by **codelore**. Open [[Architecture.canvas]] for the spatial board, or press `Ctrl+G` in Obsidian for the full dependency Graph View.",
+        "> Generated deterministically by **codelore**. Open [[Architecture.canvas]] for the JSON Canvas 1.0 architecture board, or browse per-file notes under `Files/`.",
         "",
         f"**Health:** `{health['score']}/100 ({health['grade']})` | **Files:** `{notes_written}` | **Cycles:** `{health['summary']['cycles']}`",
         "",
@@ -614,7 +608,7 @@ def export_obsidian_vault(workspace: str | Path, output_dir: str | Path) -> dict
     ]
     for st in wiki.get("reading_path", []):
         home_lines.append(
-            f"{st['step']}. {_obsidian_wikilink(st['path'])} ({st['role']}, {st['dependents']} backlinks) -- {st['summary']}"
+            f"{st['step']}. {_vault_wikilink(st['path'])} ({st['role']}, {st['dependents']} backlinks) -- {st['summary']}"
         )
     home_lines.extend(
         [
@@ -637,6 +631,10 @@ def export_obsidian_vault(workspace: str | Path, output_dir: str | Path) -> dict
         "canvas_path": str(canvas_path),
         "health_score": health["score"],
     }
+
+
+# Backward-compatible alias for older callers
+export_obsidian_vault = export_vault
 
 
 def install_git_hooks(

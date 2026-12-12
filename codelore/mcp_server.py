@@ -24,7 +24,7 @@ from typing import Any, TextIO
 
 from . import __version__
 from .diagnostics import architecture_health, build_deep_wiki, git_history_analysis, trace_flow
-from .integrations import export_obsidian_vault, generate_pr_report
+from .integrations import export_vault, generate_pr_report
 from .pack import pack_workspace
 from .patch import FilePatch, Hunk, apply_patch, parse_patch
 from .review import review_changes
@@ -451,7 +451,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
         },
     },
     {
-        "name": "codelore_export_obsidian",
+        "name": "codelore_export_vault",
         "description": (
             "Export the entire repository as a portable Markdown Knowledge Vault (.md file notes with "
             "YAML properties, [[wikilinks]], Lore Notes, Home.md MOC, and Architecture.canvas JSON Canvas 1.0)."
@@ -461,8 +461,8 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             "properties": {
                 "output_dir": {
                     "type": "string",
-                    "description": "Target directory inside workspace (default '.codelore_obsidian_vault').",
-                    "default": ".codelore_obsidian_vault",
+                    "description": "Target directory inside workspace (default '.codelore_vault').",
+                    "default": ".codelore_vault",
                 },
             },
         },
@@ -470,9 +470,9 @@ TOOLS_SPEC: list[dict[str, Any]] = [
     {
         "name": "codelore_lore",
         "description": (
-            "Shared Human <-> AI persistent memory vault (.codelore_cache/vault.json). "
-            "List, read, or write persistent Markdown Lore Notes (supporting [[file.py]] wikilinks) "
-            "attached to workspace files so humans and AI agents share architectural invariants across sessions."
+            "Shared Git-tracked Human <-> AI Lore Vault (.codelore/notes/<path>.md). "
+            "List, read, or write persistent Markdown Lore Notes (supporting [[file.py]] wikilinks "
+            "and source-hash staleness detection) so humans and AI agents share architectural invariants across sessions."
         ),
         "inputSchema": {
             "type": "object",
@@ -894,15 +894,18 @@ class MCPServer:
             return str(rep["markdown"])
         return json.dumps(rep, indent=2, ensure_ascii=False)
 
-    def _tool_export_obsidian(self, args: dict[str, Any]) -> str:
-        raw_out = str(args.get("output_dir") or ".codelore_obsidian_vault").strip()
+    def _tool_export_vault(self, args: dict[str, Any]) -> str:
+        raw_out = str(args.get("output_dir") or ".codelore_vault").strip()
         target = (self.workspace / raw_out).resolve()
         try:
             target.relative_to(self.workspace)
         except ValueError as exc:
             raise ValueError(f"output_dir must stay inside workspace: {raw_out}") from exc
-        res = export_obsidian_vault(self.workspace, target)
+        res = export_vault(self.workspace, target)
         return json.dumps(res, indent=2, ensure_ascii=False)
+
+    # Backward-compatible alias
+    _tool_export_obsidian = _tool_export_vault
 
     def _tool_lore(self, args: dict[str, Any]) -> str:
         action = str(args.get("action") or "list").strip().lower()
@@ -943,7 +946,8 @@ class MCPServer:
             "codelore_coupling": self._tool_coupling,
             "codelore_pr_report": self._tool_pr_report,
             "codelore_review": self._tool_review,
-            "codelore_export_obsidian": self._tool_export_obsidian,
+            "codelore_export_vault": self._tool_export_vault,
+            "codelore_export_obsidian": self._tool_export_vault,  # backward-compatible alias
             "codelore_lore": self._tool_lore,
         }
         handler = handlers.get(name)
@@ -1049,7 +1053,7 @@ class MCPServer:
                         {
                             "uri": "codelore://lore",
                             "name": "Shared Human <-> AI Lore Notes",
-                            "description": "Persistent architectural invariants and bookmarks from .codelore_cache/vault.json.",
+                            "description": "Persistent Git-tracked architectural invariants and bookmarks from .codelore/notes/.",
                             "mimeType": "application/json",
                         },
                         {

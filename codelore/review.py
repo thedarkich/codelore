@@ -27,6 +27,7 @@ from .diagnostics import (
 )
 from .router import CodeloreRouter, _is_test_path
 from .symbol_index import SymbolIndex
+from .vault import check_lore_staleness
 
 _HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 _DEF_RE = re.compile(
@@ -487,6 +488,23 @@ def review_changes(
                 "line": 1,
                 "title": "Modified file participates in a circular dependency",
                 "detail": " -> ".join(cyc),
+            }
+        )
+
+    # 4b. Stale Lore Notes touching changed files
+    stale_lore = [s for s in check_lore_staleness(ws) if s["path"] in changed_set]
+    for sl in stale_lore[:8]:
+        findings.append(
+            {
+                "severity": "warning",
+                "category": "stale_lore",
+                "path": sl["path"],
+                "line": 1,
+                "title": f"Lore Note may be stale after changes to `{sl['path']}`",
+                "detail": (
+                    f"Source fingerprint changed (`{sl['recorded_sha']}` -> `{sl['current_sha'] or 'deleted'}`). "
+                    f"Review `.codelore/notes/{sl['path']}.md` or update via `codelore lore set`."
+                ),
             }
         )
 
