@@ -67,8 +67,9 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         with urllib.request.urlopen(f"{base}/", timeout=10) as resp:
             html = resp.read().decode("utf-8")
             assert resp.status == 200
-            assert "Obsidian for Codebases" in html
+            assert "Local Codebase Knowledge Vault" in html
             assert "graphCanvas" in html
+            assert "canvasStage" in html
             assert "localGraphCanvas" in html
 
         # 2. /api/overview returns graph nodes, edges, stats, health summary, and 17 MCP tools
