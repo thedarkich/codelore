@@ -43,11 +43,16 @@ def _get_json(url: str) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _post_json(url: str, payload: dict) -> dict:
+def _post_json(url: str, payload: dict, *, token: str = "", extra_headers: dict[str, str] | None = None) -> dict:
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["X-Codelore-Token"] = token
+    if extra_headers:
+        headers.update(extra_headers)
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers=headers,
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=10) as resp:
@@ -56,21 +61,48 @@ def _post_json(url: str, payload: dict) -> dict:
 
 def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
     _build_fixture(tmp_path)
-    server, _state = create_ui_server(tmp_path, host="127.0.0.1", port=0)
+    server, state = create_ui_server(tmp_path, host="127.0.0.1", port=0)
+    token = state.session_token
     port = int(server.server_address[1])
     base = f"http://127.0.0.1:{port}"
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
 
     try:
-        # 1. HTML SPA served offline-ready
+        # 1. HTML SPA served offline-ready with injected session token & security headers
         with urllib.request.urlopen(f"{base}/", timeout=10) as resp:
             html = resp.read().decode("utf-8")
             assert resp.status == 200
+            assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+            assert resp.headers.get("Referrer-Policy") == "no-referrer"
+            assert token in html
             assert "Local Codebase Knowledge Vault" in html
             assert "graphCanvas" in html
             assert "canvasStage" in html
             assert "localGraphCanvas" in html
+
+        # 1b. Security hardening: CSRF / missing token / foreign Origin / DNS rebinding Host must return 403
+        with pytest.raises(urllib.error.HTTPError) as exc_no_tok:
+            _post_json(f"{base}/api/vault/note", {"path": "core.py", "note": "injected"})
+        assert exc_no_tok.value.code == 403
+
+        with pytest.raises(urllib.error.HTTPError) as exc_bad_tok:
+            _post_json(f"{base}/api/vault/note", {"path": "core.py", "note": "injected"}, token="wrong-token")
+        assert exc_bad_tok.value.code == 403
+
+        with pytest.raises(urllib.error.HTTPError) as exc_origin:
+            _post_json(
+                f"{base}/api/vault/note",
+                {"path": "core.py", "note": "injected"},
+                token=token,
+                extra_headers={"Origin": "https://evil.example"},
+            )
+        assert exc_origin.value.code == 403
+
+        bad_host_req = urllib.request.Request(f"{base}/api/overview", headers={"Host": "rebind.evil.example:8765"})
+        with pytest.raises(urllib.error.HTTPError) as exc_host:
+            urllib.request.urlopen(bad_host_req, timeout=10)
+        assert exc_host.value.code == 403
 
         # 2. /api/overview returns graph nodes, edges, stats, health summary, and 18 MCP tools
         ov = _get_json(f"{base}/api/overview")
@@ -117,7 +149,7 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         assert isinstance(cv["nodes"], list) and len(cv["nodes"]) >= 2
         assert isinstance(cv["edges"], list)
         cv["nodes"].append({"id": "note_1", "type": "text", "text": "Core boundary", "x": 10, "y": 10, "width": 200, "height": 100})
-        saved = _post_json(f"{base}/api/canvas", cv)
+        saved = _post_json(f"{base}/api/canvas", cv, token=token)
         assert saved["ok"] is True
         cv_reloaded = _get_json(f"{base}/api/canvas")
         assert any(n.get("id") == "note_1" for n in cv_reloaded["nodes"])
@@ -132,15 +164,16 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         assert pl2["changed"] is True
         assert pl2["revision"] >= 1
         (tmp_path / "extra.py").unlink()
-        _post_json(f"{base}/api/rescan", {"force": True})
+        _post_json(f"{base}/api/rescan", {"force": True}, token=token)
 
-        # 4b. Obsidian Vault bookmarks, Lore notes & Hover Page Preview
-        bm = _post_json(f"{base}/api/vault/bookmark", {"path": "core.py"})
+        # 4b. Git-tracked Vault bookmarks, Lore notes & Hover Page Preview
+        bm = _post_json(f"{base}/api/vault/bookmark", {"path": "core.py"}, token=token)
         assert bm["bookmarked"] is True
         assert "core.py" in bm["bookmarks"]
 
-        nt = _post_json(f"{base}/api/vault/note", {"path": "core.py", "note": "Verify JWT with [[gateway.py]]"})
+        nt = _post_json(f"{base}/api/vault/note", {"path": "core.py", "note": "Verify JWT with [[gateway.py]]"}, token=token)
         assert "gateway.py" in nt["note"]
+        assert (tmp_path / ".codelore" / "notes" / "core.py.md").is_file()
 
         vt = _get_json(f"{base}/api/vault")
         assert "core.py" in vt["bookmarks"]
@@ -151,7 +184,7 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         assert pv["backlinks"] >= 1
         assert "verify_jwt_signature" in pv["symbols"]
 
-        # 4d. Obsidian Bases property database, Deterministic Review & Native Obsidian Vault Export
+        # 4d. Vault Bases property database, Deterministic Review & Portable Markdown Vault Export
         bs = _get_json(f"{base}/api/bases")
         assert bs["count"] == 3
         assert any(
@@ -162,11 +195,11 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         rv = _get_json(f"{base}/api/review")
         assert rv["verdict"] in ("APPROVE", "REVIEW_CAREFULLY", "BLOCK")
 
-        exp = _post_json(f"{base}/api/export-obsidian", {"output_dir": ".codelore_obsidian_vault"})
+        exp = _post_json(f"{base}/api/export-vault", {"output_dir": ".codelore_vault"}, token=token)
         assert exp["notes_written"] == 3
-        assert (tmp_path / ".codelore_obsidian_vault" / "Home.md").is_file()
-        assert (tmp_path / ".codelore_obsidian_vault" / "Architecture.canvas").is_file()
-        shutil.rmtree(tmp_path / ".codelore_obsidian_vault", ignore_errors=True)
+        assert (tmp_path / ".codelore_vault" / "Home.md").is_file()
+        assert (tmp_path / ".codelore_vault" / "Architecture.canvas").is_file()
+        shutil.rmtree(tmp_path / ".codelore_vault", ignore_errors=True)
 
         # 5. Path-escape attempt must fail with HTTP 400
         with pytest.raises(urllib.error.HTTPError) as exc_info:
@@ -194,6 +227,7 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         mcp_res = _post_json(
             f"{base}/api/mcp/call",
             {"name": "codelore_callers", "arguments": {"symbol": "verify_jwt_signature"}},
+            token=token,
         )
         assert not mcp_res["isError"]
         assert "gateway.py" in mcp_res["text"]
@@ -202,6 +236,7 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         setup_res = _post_json(
             f"{base}/api/setup",
             {"client": "claude", "use_python": True, "write": True},
+            token=token,
         )
         assert (tmp_path / ".mcp.json").is_file()
         assert setup_res["written_path"].endswith(".mcp.json")
@@ -209,6 +244,7 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         vsc_res = _post_json(
             f"{base}/api/setup",
             {"client": "vscode", "use_python": False, "write": True},
+            token=token,
         )
         assert (tmp_path / ".vscode" / "mcp.json").is_file()
         vsc_cfg = json.loads((tmp_path / ".vscode" / "mcp.json").read_text(encoding="utf-8"))
@@ -216,7 +252,7 @@ def test_observatory_http_endpoints_and_security(tmp_path: Path) -> None:
         assert vsc_res["written_path"].endswith("mcp.json")
 
         # 10. POST /api/rescan picks up the newly written json config files incrementally
-        rs = _post_json(f"{base}/api/rescan", {})
+        rs = _post_json(f"{base}/api/rescan", {}, token=token)
         assert rs["total"] >= 4 and rs["parsed"] >= 1
     finally:
         server.shutdown()

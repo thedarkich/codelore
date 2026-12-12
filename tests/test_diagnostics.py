@@ -137,7 +137,7 @@ def test_mcp_health_trace_and_cli(tmp_path: Path, capsys) -> None:
     assert "codelore_coupling" in names
     assert "codelore_pr_report" in names
     assert "codelore_review" in names
-    assert "codelore_export_obsidian" in names
+    assert "codelore_export_vault" in names
     assert "codelore_lore" in names
     assert len(names) == 18
 
