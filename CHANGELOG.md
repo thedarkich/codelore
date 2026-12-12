@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-12
+
+### Added
+
+- **Zero-Dependency SQLite WAL Sidecar Storage (`codelore/storage.py`, `codelore/ast_engine.py`)** —
+  migrated primary AST sidecar persistence to stdlib `sqlite3` in WAL mode (`.codelore_cache/ast_cache.sqlite`) with lightweight header queries (zero JSON deserialization for untouched files) and single-row incremental upserts, plus automatic legacy `ast_cache.json` sync/mirroring for small repos (`<= 250` files):
+  - **502 files:** `33.7 ms` 1-file incremental rescan (`2.3×` faster than v3.0), `2.2 ms` import graph.
+  - **2,002 files:** `113.4 ms` 1-file incremental rescan (`4.2×` faster than v2.6), `10.4 ms` import graph.
+  - **5,002 files:** `282.7 ms` 1-file incremental rescan, `39.1 ms` import graph, `68.3 ms` search p50.
+- **Revision-Cached `SymbolIndex` & `import_graph` (`codelore/mcp_server.py`, `codelore/web_ui.py`)** —
+  caches `SymbolIndex` and `import_graph` in memory keyed by `ASTEngine.cache_revision()`, eliminating repeated full-index rebuilds across MCP and Observatory API calls.
+- **Complete Multi-Language `tree-sitter` CST Extractor + Dedicated CI Job (`codelore/ast_engine.py`, `tests/test_treesitter.py`, `.github/workflows/ci.yml`)** —
+  fixed UTF-8 byte-offset slicing, added TS/JS arrow functions (`variable_declarator -> arrow_function`), Go `type_spec`, C/C++ declarators, parameter signatures, and CST call expressions (`call_expression`), verified live in CI with `pip install -e ".[dev,treesitter]"`.
+- **Lean MCP Toolset Profiles (`--toolset core|full`)** —
+  `codelore mcp --toolset core` and `codelore setup <client> --toolset core` expose **8 surgical core tools** (`map`, `search`, `symbol`, `callers`, `read_chunks`, `impact`, `lore`, `patch`) saving ~58% MCP tool-schema context tokens per LLM turn, alongside `--toolset full` (all 18 tools). Marked legacy Tkinter `codelore gui` as deprecated in favor of `codelore ui`.
+- **Split Static Frontend Assets + Headless Chromium Playwright E2E CI (`codelore/static/*`, `tests/test_ui_e2e.py`, `.github/workflows/ci.yml`)** —
+  extracted the monolithic `web_ui_html.py` string into maintainable `codelore/static/{index.html,app.css,app.js}` package files (checked via `node --check` and verified inside built wheels), and added a dedicated Playwright Chromium E2E CI job testing Global Graph, Spatial Canvas v3 Undo/Redo, Vault Bases, and persistent Lore Notes with zero console/page errors.
+- **Installable VS Code `.vsix` Release Packaging (`.github/workflows/release.yml`)** —
+  release workflow now packages a real installable `codelore-vscode.vsix` via `@vscode/vsce` alongside the verified Python wheel and sdist.
+
 ## [3.0.0] - 2026-12-12
 
 ### Added

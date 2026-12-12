@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codelore"
-version = "3.0.0"
-description = "Local Codebase Knowledge Vault & 18-Tool MCP Server — shared Human <-> AI Lore Memory, polyglot tsconfig/go.mod/tree-sitter graph, scope-aware callers, Barnes-Hut O(n log n) Graph, Spatial Canvas, Zero-LLM PR Reviewer & 1.9ms BM25F + PageRank."
+version = "3.1.0"
+description = "Local Codebase Knowledge Vault & MCP Server — SQLite WAL sidecar (5K+ files), Shared Human <-> AI Lore Memory, real tree-sitter + tsconfig/go.mod graph, lean core|full MCP profiles, Barnes-Hut UI & Zero-LLM PR Reviewer."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [
@@ -58,7 +58,10 @@ codelore = "codelore.__main__:main"
 
 [tool.setuptools]
 packages = ["codelore"]
-include-package-data = false
+include-package-data = true
+
+[tool.setuptools.package-data]
+codelore = ["static/*"]
 
 # ----- tool configs -----
 
@@ -86,4 +89,5 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = [
     "integration: require a live Ollama daemon at localhost:11434",
+    "e2e: headless Chromium Playwright browser tests for Observatory UI",
 ]

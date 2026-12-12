@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" width="100%" alt="codelore v3.0.0 — Local Codebase Knowledge Vault & 18-Tool Universal MCP Server: Shared Human <-> AI Lore Memory, Polyglot tsconfig/go.mod/tree-sitter Graph, Scope-Aware Callers, Barnes-Hut Graph, Spatial Canvas, Zero-LLM PR Reviewer & 1.9ms BM25F + PageRank">
+  <img src="assets/hero.png" width="100%" alt="codelore v3.1.0 — Local Codebase Knowledge Vault & MCP Server: SQLite WAL 5K+ Scale, Shared Human <-> AI Lore Memory, Verified tree-sitter CST + tsconfig/go.mod Graph, Lean Core|Full MCP Profiles, Playwright-Verified Barnes-Hut UI & Zero-LLM PR Reviewer">
 </p>
 
 <p align="center">
@@ -7,7 +7,7 @@
   &nbsp;·&nbsp;
   <a href="#observatory-ui">Spatial Canvas &amp; Vault</a>
   &nbsp;·&nbsp;
-  <a href="#add-to-your-ai-setup-mcp">10 Clients &amp; 18 MCP Tools</a>
+  <a href="#add-to-your-ai-setup-mcp">10 Clients &amp; Core/Full MCP</a>
   &nbsp;·&nbsp;
   <a href="#github-actions-pr-blast-radius-gate">PR Reviewer &amp; CI Gate</a>
   &nbsp;·&nbsp;
@@ -15,34 +15,40 @@
   &nbsp;·&nbsp;
   <a href="#why-codelore">vs Competitors</a>
   &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v3.0.0 Changelog</a>
+  <a href="CHANGELOG.md">v3.1.0 Changelog</a>
 </p>
 
 ---
 
-**codelore v3.0 is a local-first Codebase Knowledge Vault & 18-Tool MCP Server — uniting Human <-> AI Shared Lore Memory, polyglot import/call graphs, a Barnes-Hut `O(n log n)` Observatory, and a Zero-LLM PR Reviewer.**
+**codelore v3.1 is a local-first Codebase Knowledge Vault & MCP Server — powered by a zero-dep SQLite WAL sidecar (5K+ file scale), Shared Human <-> AI Lore Memory, CI-verified `tree-sitter` CST parsing, and a Playwright-verified Barnes-Hut Observatory.**
 
-Every codebase has architectural truth that lives half in code and half in engineers' heads. **codelore v3.0** closes the **Human <-> AI Memory Loop**: architectural Lore Notes you write in the interactive **Codebase Vault** (or via `codelore lore`) are automatically injected into AI search hits (`codelore_search`), context packs (`codelore pack`), and exposed via **MCP Tool #18 (`codelore_lore`)**. Under the hood, v3.0 adds **`tsconfig.json` / `go.mod` / Rust `mod.rs` / barrel** resolution, optional **`tree-sitter`** CST upgrades (`pip install "codelore[treesitter]"`), **scope-aware caller disambiguation**, a **Barnes-Hut Quadtree `O(n log n)`** graph with spatial label culling, **single-read `racy-git` scanning** (`76 ms` 1-file rescan @ 500 files, `167 ms` @ 2,000 files), and **blocking `mypy --strict`** CI — all in pure **Python 3.10+** (**zero Docker, zero vector DB, zero LSP daemons, zero npm, 100% offline air-gap safe**).
+Every codebase has architectural truth that lives half in code and half in engineers' heads. **codelore v3.1** closes the **Human <-> AI Memory Loop**: architectural Lore Notes you write in the interactive **Codebase Vault** (or via `codelore lore`) are automatically injected into AI search hits (`codelore_search`), context packs (`codelore pack`), and exposed via **MCP Tool #18 (`codelore_lore`)**. Under the hood, v3.1 stores skeletons incrementally in **stdlib SQLite WAL** (`33.7 ms` 1-file rescan @ 502 files, `113.4 ms` @ 2,002 files, `282.7 ms` @ 5,002 files), caches `SymbolIndex` by revision, offers lean **`--toolset core`** (8 surgical tools, ~58% fewer tool-schema tokens) vs **`--toolset full`** (18 tools), ships a **CI-verified `tree-sitter` CST backend**, runs **headless Chromium Playwright E2E tests** in CI on split `codelore/static/` assets, enforces **blocking `mypy --strict`**, and builds an installable **`.vsix`** on every release — all in pure **Python 3.10+** (**zero Docker, zero vector DB, zero LSP daemons, zero npm at runtime, 100% offline air-gap safe**).
 
 ### Quickstart (30 Seconds)
 
 ```bash
-pip install codelore                    # zero-dep core (optional: pip install "codelore[treesitter]")
-codelore ui .                           # launch the Local Codebase Vault, Barnes-Hut Graph, Canvas & PR Review
-codelore setup detect                   # auto-detect installed CLIs/editors (VS Code, Claude, Cursor, Codex, Gemini, Zed...)
-codelore setup vscode --write           # or `claude` / `cursor` / `gemini` / `opencode` — wires all 18 MCP tools
+# Install directly from GitHub Release wheel or git main (optional: add [treesitter] for CST parsing)
+pip install "git+https://github.com/thedarkich/codelore.git"
+# Optional tree-sitter CST upgrade:
+# pip install "codelore[treesitter] @ git+https://github.com/thedarkich/codelore.git"
+
+codelore ui .                                           # launch the Local Codebase Vault, Barnes-Hut Graph, Canvas & PR Review
+codelore setup detect                                   # auto-detect installed CLIs/editors (VS Code, Claude, Cursor, Codex, Gemini...)
+codelore setup vscode --toolset core --write            # lean 8-tool MCP profile (~58% fewer schema tokens; or omit for full 18)
 codelore lore set billing.py "Use integer cents only"   # shared Human <-> AI note injected into search & packs
-codelore review .                       # deterministic zero-LLM pre-PR review (secrets, co-changes, scope-aware callers)
-codelore export-vault .                 # export any repo into a portable Markdown + YAML + JSON Canvas 1.0 vault
-codelore install-ci .                   # drop .github/workflows/codelore-pr.yml PR review & secret gate into any repo
+codelore review .                                       # deterministic zero-LLM pre-PR review (secrets, co-changes, scope-aware callers)
+codelore export-vault .                                 # export any repo into a portable Markdown + YAML + JSON Canvas 1.0 vault
+codelore install-ci .                                   # drop .github/workflows/codelore-pr.yml PR review & secret gate into any repo
 ```
 
+> **VS Code Extension:** Download `codelore-vscode.vsix` directly from [GitHub Releases](https://github.com/thedarkich/codelore/releases/latest) and run `code --install-extension codelore-vscode.vsix`.
+
+- **SQLite WAL Incremental Sidecar + Revision-Cached `SymbolIndex` (`codelore/storage.py`)** — Single-row WAL upserts with zero JSON deserialization for untouched files (`33.7 ms` 1-file rescan @ 502 files, `113.4 ms` @ 2,002 files, `282.7 ms` @ 5,002 files) and O(1) revision-cached `SymbolIndex` reuse across MCP and Observatory API calls.
 - **Shared Human <-> AI Lore Memory Loop (`codelore_lore` MCP #18 + `codelore lore`)** — Persistent `.codelore_cache/vault.json` notes authored by engineers or AI agents are automatically surfaced inside `codelore_search`, injected into XML/Markdown/JSON `codelore pack` bundles, and rendered live with `[[wikilinks]]` inside `codelore ui .`.
-- **Polyglot Alias/Barrel Resolution + Optional `tree-sitter` + Scope-Aware Callers** — Resolves `tsconfig.json`/`jsconfig.json` `@/*` path aliases, `index.ts` barrels, `go.mod` module prefixes, Rust `mod.rs`, and TS/JS arrow functions; disambiguates same-name callers (`User.save` vs `Order.save`) via import-graph confidence ranking (`high`/`medium`/`low`); auto-upgrades to `tree-sitter` when installed.
-- **Barnes-Hut `O(n log n)` Global Graph & Spatial Architecture Canvas v3 (`codelore ui .`)** — Scales smoothly with Barnes-Hut quadtree physics + priority spatial label collision culling; tactile Canvas v3 with 4-side magnetic drag-to-connect ports, `Shift+Drag` marquee multi-select, group carry, 50-step Undo/Redo, drag-from-sidebar auto-wiring, minimap, and standard **JSON Canvas 1.0 (`.canvas`)** export.
-- **Deterministic Zero-LLM Pre-PR Code Reviewer (`codelore review .`) + Vault Bases** — Inspects `git diff` hunks in milliseconds: flags newly added secrets, missing temporal co-changes, modified public API symbols with scope-verified untouched callers, untested high-blast changes, and suggests git ownership reviewers.
-- **Universal 10-Client MCP Server (`18 Tools`) + Thin VS Code Extension** — Native configs for **VS Code, Claude Code, Cursor, Codex CLI, Gemini CLI, Windsurf, Zed, Cline, OpenCode, and Antigravity**, `codelore wrap -- <any-cli>`, and a zero-npm [`vscode-extension/`](vscode-extension/) with live Blast-Radius status bar.
-- **Inverted BM25F + Polyglot PageRank + cAST Chunking** — **97.5% Recall@1 / 100% Recall@3** (`1.9 ms p50`, `6.1 ms @ 500 files`, `25.6 ms @ 2,000 files`, **95% cAST token savings**), Living DeepWiki, and atomic fuzzy `SEARCH/REPLACE` patching.
+- **CI-Verified `tree-sitter` CST + Polyglot Alias/Barrel Graph + Scope-Aware Callers** — Resolves `tsconfig.json`/`jsconfig.json` `@/*` path aliases, `index.ts` barrels, `go.mod` module prefixes, Rust `mod.rs`, and TS/JS arrow functions; disambiguates same-name callers (`User.save` vs `Order.save`) via import-graph confidence ranking (`high`/`medium`/`low`); optional `tree-sitter` CST backend verified in CI across TypeScript, Go, and Rust.
+- **Playwright-Verified Observatory UI (`codelore/static/*`) & Spatial Canvas v3** — Split static assets (`index.html`, `app.css`, `app.js`), Barnes-Hut Quadtree `O(n log n)` Global Graph with spatial label collision culling, tactile Canvas v3 (4-side magnetic ports, `Shift+Drag` marquee multi-select, group carry, 50-step Undo/Redo, drag-from-sidebar auto-wiring, minimap, JSON Canvas 1.0), and Vault Bases — verified end-to-end in headless Chromium on every push.
+- **Universal 10-Client MCP Server (`--toolset core` 8 tools | `full` 18 tools) + `.vsix` Extension** — Native configs for **VS Code, Claude Code, Cursor, Codex CLI, Gemini CLI, Windsurf, Zed, Cline, OpenCode, and Antigravity**, `codelore wrap -- <any-cli>`, and installable `codelore-vscode.vsix` with live Blast-Radius status bar.
+- **Inverted BM25F + Polyglot PageRank + cAST Chunking** — **97.5% Recall@1 / 100% Recall@3** (`1.9 ms p50`, **95% cAST token savings**), Living DeepWiki, Deterministic Zero-LLM PR Reviewer, and atomic fuzzy `SEARCH/REPLACE` patching.
 
 ---
 
@@ -190,14 +196,15 @@ Reproducible with zero LLM required (`python benchmarks/retrieval_benchmark.py`)
 | **500-file monorepo scale** (Py/TS/Go/Rust) | R@1 / R@3 / p50 | — | **94.4% / 100.0% / 9.2 ms** | **Sub-10ms @ 500 files** |
 | **cAST Chunking** (500-line Py & TS) | Valid Python syntax / Edit late-fn | False / False | **True / True** | **95.0% token savings** |
 
-### 1B. Polyglot Scale Benchmark (`500` & `2,000` Files — Reproducible via `benchmarks/scale_benchmark.py`)
+### 1B. Polyglot Scale Benchmark (`500`, `2,000` & `5,000` Files — SQLite WAL via `benchmarks/scale_benchmark.py`)
 
-Measured on Windows 11 (Python 3.14, pure-stdlib single-read `racy-git` scanner, Python + TypeScript `@core/*` aliases + `go.mod` packages):
+Measured on Windows 11 (Python 3.14, pure-stdlib SQLite WAL incremental sidecar + single-read `racy-git` scanner, Python + TypeScript `@core/*` aliases + `go.mod` packages):
 
 | Workspace Size | Resolved Import Edges | 1-File Incremental Rescan | Import Graph Build | Search p50 | Search p95 |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| **502 files** | 497 | **76.3 ms** | **2.0 ms** | **6.11 ms** | 8.30 ms |
-| **2,002 files** | 1,997 | **166.9 ms** | **9.5 ms** | **25.58 ms** | 50.32 ms |
+| **502 files** | 497 | **33.7 ms** | **2.2 ms** | **8.59 ms** | 10.85 ms |
+| **2,002 files** | 1,997 | **113.4 ms** | **10.4 ms** | **27.52 ms** | 53.69 ms |
+| **5,002 files** | 4,997 | **282.7 ms** | **39.1 ms** | **68.27 ms** | 121.01 ms |
 
 ### 2. End-to-End Local LLM Benchmarks (Ollama, RTX 4070 SUPER 12 GB)
 
@@ -222,7 +229,7 @@ Measured on Windows 11 (Python 3.14, pure-stdlib single-read `racy-git` scanner,
 
 ## Why codelore
 
-| Capability | **codelore v3.0** | DeepWiki | CodeScene | GitNexus | Serena MCP | Repomix |
+| Capability | **codelore v3.1** | DeepWiki | CodeScene | GitNexus | Serena MCP | Repomix |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | 100% local, zero Docker / zero npm / free | **Yes** | Cloud | Paid | No (Node) | Yes | No (Node) |
 | Zero per-language LSP daemon setup (+ optional `tree-sitter`) | **Yes** | Yes | Yes | Yes | No (LSP) | Yes |
