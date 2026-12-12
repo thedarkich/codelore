@@ -472,22 +472,50 @@ def parser_backend_info() -> dict[str, Any]:
     """Report active AST parsing backend (stdlib ast + optional tree-sitter)."""
     if not _TS_BACKEND_CACHE["checked"]:
         _TS_BACKEND_CACHE["checked"] = True
+        errors: list[str] = []
+        ts_parser_cls: Any = None
+        try:
+            import tree_sitter as _ts_mod
+
+            ts_parser_cls = getattr(_ts_mod, "Parser", None)
+        except Exception as exc:
+            errors.append(f"tree_sitter: {exc}")
+
         for mod_name in ("tree_sitter_language_pack", "tree_sitter_languages"):
             try:
                 mod = __import__(mod_name)
-                fn = getattr(mod, "get_parser", None)
-                if callable(fn):
-                    _TS_BACKEND_CACHE["get_parser"] = fn
+                get_lang = getattr(mod, "get_language", None)
+                get_parser_fn = getattr(mod, "get_parser", None)
+                if callable(get_lang) and ts_parser_cls is not None:
+
+                    def _make_parser(
+                        lang: str,
+                        _gl: Any = get_lang,
+                        _pcls: Any = ts_parser_cls,
+                    ) -> Any:
+                        return _pcls(_gl(lang))
+
+                    _TS_BACKEND_CACHE["get_parser"] = _make_parser
                     _TS_BACKEND_CACHE["provider"] = mod_name
                     break
-            except Exception:
+                if callable(get_parser_fn):
+                    _TS_BACKEND_CACHE["get_parser"] = get_parser_fn
+                    _TS_BACKEND_CACHE["provider"] = mod_name
+                    break
+            except Exception as exc:
+                errors.append(f"{mod_name}: {exc}")
                 continue
+        if errors and _TS_BACKEND_CACHE.get("get_parser") is None:
+            _TS_BACKEND_CACHE["error"] = "; ".join(errors)
     has_ts = _TS_BACKEND_CACHE.get("get_parser") is not None
-    return {
+    out: dict[str, Any] = {
         "python": "stdlib.ast",
         "polyglot": f"tree-sitter ({_TS_BACKEND_CACHE.get('provider')})" if has_ts else "builtin-outline",
         "tree_sitter_available": has_ts,
     }
+    if not has_ts and _TS_BACKEND_CACHE.get("error"):
+        out["diagnostics"] = str(_TS_BACKEND_CACHE["error"])
+    return out
 
 
 def _try_treesitter_outline(skeleton: dict[str, Any], source: str, language: str) -> bool:
@@ -1027,7 +1055,8 @@ def load_cache(cache_path: Path) -> dict[str, Any]:
 def save_cache(cache_path: Path, cache: dict[str, Any]) -> None:
     """Persist cache to SQLite WAL (plus JSON mirror for small <=250-file repos)."""
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    files = cache.get("files") if isinstance(cache.get("files"), dict) else {}
+    raw_files = cache.get("files")
+    files: dict[str, Any] = raw_files if isinstance(raw_files, dict) else {}
     ver = str(cache.get("version") or SCHEMA_VERSION)
     store = SQLiteCacheStore(db_path_for(cache_path))
     store.replace_all(ver, files)
