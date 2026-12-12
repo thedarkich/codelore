@@ -309,3 +309,64 @@ def test_sqlite_wal_store_revision_caching_and_core_toolset(tmp_path: Path) -> N
     assert "graphCanvas" in render_observatory_html()
     assert "qtBuild" in OBSERVATORY_HTML
 
+
+def test_aliased_imports_barrel_reexports_and_mcp_auto_freshness(tmp_path: Path) -> None:
+    # 1. TypeScript aliased import + 2-hop barrel re-export
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "auth.ts").write_text(
+        "export const verifyJwt = (tok: string): boolean => tok.length > 4;\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "lib" / "index.ts").write_text(
+        "export { verifyJwt } from './auth';\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "consumer.ts").write_text(
+        "import { verifyJwt as checkToken } from './lib';\n"
+        "export const runGuard = (t: string): boolean => checkToken(t);\n",
+        encoding="utf-8",
+    )
+
+    router = CodeloreRouter(tmp_path, enable_embeddings=False)
+    router.ast.scan(force=True)
+    skels = router.ast.all_skeletons()
+    graph = router._build_import_graph(skels)
+    idx = SymbolIndex.from_skeletons(skels)
+
+    assert "lib/index.ts" in graph["consumer.ts"]
+    assert "lib/auth.ts" in graph["lib/index.ts"]
+
+    callers = idx.find_callers(
+        "verifyJwt",
+        defined_in="lib/auth.ts",
+        import_graph=graph,
+        exclude_ambiguous=True,
+    )
+    consumer_hits = [c for c in callers if c.path == "consumer.ts"]
+    assert consumer_hits, f"Expected aliased/barrel caller in consumer.ts, got {callers}"
+    assert all(c.confidence == "high" for c in consumer_hits)
+
+    # 2. MCPServer automatic disk-freshness picks up external edits without rescan=True
+    srv = MCPServer(tmp_path, freshness_interval=0.0)
+    srv._ensure_index()
+    (tmp_path / "newly_added.py").write_text(
+        "def brand_new_entrypoint() -> int:\n    return 123\n",
+        encoding="utf-8",
+    )
+    res = srv.handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "tools/call",
+            "params": {
+                "name": "codelore_symbol",
+                "arguments": {"name": "brand_new_entrypoint"},
+            },
+        }
+    )
+    assert res is not None
+    payload = json.loads(res["result"]["content"][0]["text"])
+    assert payload["count"] == 1
+    assert payload["definitions"][0]["path"] == "newly_added.py"
+
+

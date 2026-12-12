@@ -118,6 +118,29 @@ def test_observatory_spa_headless_chromium_e2e(tmp_path: Path) -> None:
             page.goto(f"{base}/?file=core.py", wait_until="networkidle")
             page.wait_for_selector("[data-lore-view]", timeout=10_000)
             assert "INVARIANT: verify signature" in page.locator("[data-lore-view]").inner_text()
+            assert page.locator("#vhPrompt").is_visible()
+
+            # 5. Split-Right Dual Pane opens secondary leaf cleanly
+            page.locator("#btnSplitRight").click()
+            page.wait_for_selector("#secondaryLeaf.open", timeout=5_000)
+            page.locator("#btnCloseSplit").click()
+
+            # 6. Command Palette (Ctrl+K) opens and filters commands
+            page.keyboard.press("Control+k")
+            page.wait_for_selector("#promptModal.open", timeout=5_000)
+            page.locator("#promptInput").fill("Spatial Canvas")
+            assert page.locator(".prompt-item").count() >= 1
+            page.keyboard.press("Escape")
+
+            # 7. Live file-watcher (/api/poll) auto-syncs a newly created file on disk
+            (tmp_path / "extra_live.py").write_text(
+                "def live_helper() -> int:\n    return 99\n",
+                encoding="utf-8",
+            )
+            page.wait_for_function(
+                "() => document.getElementById('sbCounts').textContent.includes('4 files')",
+                timeout=10_000,
+            )
 
             browser.close()
 
