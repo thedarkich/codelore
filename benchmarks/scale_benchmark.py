@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import sys
 import tempfile
@@ -25,8 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from codelore.ast_engine import parser_backend_info
-from codelore.router import CodeloreRouter
+from codelore.ast_engine import parser_backend_info  # noqa: E402
+from codelore.router import CodeloreRouter  # noqa: E402
 
 
 def _generate_polyglot_repo(root: Path, total_files: int) -> Path:
@@ -131,8 +132,6 @@ def benchmark_size(file_count: int) -> dict[str, object]:
         for p in ws.rglob("*"):
             if p.is_file():
                 try:
-                    import os
-
                     os.utime(p, (past, past))
                 except OSError:
                     pass
