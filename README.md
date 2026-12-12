@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" width="100%" alt="codelore v2.6.0 — Local Codebase Knowledge Vault & 17-Tool Universal MCP Server: Interactive Spatial Canvas, Vault Bases, Zero-LLM PR Reviewer, VS Code Extension, 10 CLIs & 1.9ms BM25F + PageRank">
+  <img src="assets/hero.png" width="100%" alt="codelore v3.0.0 — Local Codebase Knowledge Vault & 18-Tool Universal MCP Server: Shared Human <-> AI Lore Memory, Polyglot tsconfig/go.mod/tree-sitter Graph, Scope-Aware Callers, Barnes-Hut Graph, Spatial Canvas, Zero-LLM PR Reviewer & 1.9ms BM25F + PageRank">
 </p>
 
 <p align="center">
@@ -7,7 +7,7 @@
   &nbsp;·&nbsp;
   <a href="#observatory-ui">Spatial Canvas &amp; Vault</a>
   &nbsp;·&nbsp;
-  <a href="#add-to-your-ai-setup-mcp">10 Clients &amp; 17 MCP Tools</a>
+  <a href="#add-to-your-ai-setup-mcp">10 Clients &amp; 18 MCP Tools</a>
   &nbsp;·&nbsp;
   <a href="#github-actions-pr-blast-radius-gate">PR Reviewer &amp; CI Gate</a>
   &nbsp;·&nbsp;
@@ -15,32 +15,34 @@
   &nbsp;·&nbsp;
   <a href="#why-codelore">vs Competitors</a>
   &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v2.6.0 Changelog</a>
+  <a href="CHANGELOG.md">v3.0.0 Changelog</a>
 </p>
 
 ---
 
-**codelore v2.6 is a local-first Codebase Knowledge Vault & 17-Tool MCP Server — built for engineers, every AI CLI, VS Code, and GitHub PRs.**
+**codelore v3.0 is a local-first Codebase Knowledge Vault & 18-Tool MCP Server — uniting Human <-> AI Shared Lore Memory, polyglot import/call graphs, a Barnes-Hut `O(n log n)` Observatory, and a Zero-LLM PR Reviewer.**
 
-Every codebase has a story: what each file does, how modules depend on each other, which files secretly change together in Git, and where an edit will break things. **codelore** combines a tactile **Spatial Architecture Canvas** (4-side magnetic drag-to-connect ports, `Shift+Drag` marquee multi-select, group carry, 50-step Undo/Redo, drag-from-sidebar auto-wiring, right-click expand neighbors, minimap, and JSON Canvas 1.0 export), a sortable **Vault Bases** property database, a **Live Local & Global Dependency Graph**, **Live-Preview Markdown Lore Notes**, a **Deterministic Zero-LLM PR Reviewer**, a **17-tool MCP server** for **10 AI editors & CLIs**, and a thin **VS Code extension** — all in a single **pure Python 3.10+** package (**zero Docker, zero vector DB, zero LSP daemons, zero npm, 100% offline air-gap safe**).
+Every codebase has architectural truth that lives half in code and half in engineers' heads. **codelore v3.0** closes the **Human <-> AI Memory Loop**: architectural Lore Notes you write in the interactive **Codebase Vault** (or via `codelore lore`) are automatically injected into AI search hits (`codelore_search`), context packs (`codelore pack`), and exposed via **MCP Tool #18 (`codelore_lore`)**. Under the hood, v3.0 adds **`tsconfig.json` / `go.mod` / Rust `mod.rs` / barrel** resolution, optional **`tree-sitter`** CST upgrades (`pip install "codelore[treesitter]"`), **scope-aware caller disambiguation**, a **Barnes-Hut Quadtree `O(n log n)`** graph with spatial label culling, **single-read `racy-git` scanning** (`76 ms` 1-file rescan @ 500 files, `167 ms` @ 2,000 files), and **blocking `mypy --strict`** CI — all in pure **Python 3.10+** (**zero Docker, zero vector DB, zero LSP daemons, zero npm, 100% offline air-gap safe**).
 
 ### Quickstart (30 Seconds)
 
 ```bash
-pip install codelore
-codelore ui .                   # launch the Local Codebase Vault, Spatial Canvas, Bases & PR Review Studio
-codelore setup detect           # auto-detect installed CLIs/editors (VS Code, Claude, Cursor, Codex, Gemini, Zed, OpenCode...)
-codelore setup vscode --write   # or `claude` / `cursor` / `gemini` / `opencode` — wires all 17 MCP tools in one command
-codelore review .               # deterministic zero-LLM pre-PR review (secrets, missing co-changes, untouched callers)
-codelore export-vault .         # export any repo into a portable Markdown + YAML + JSON Canvas 1.0 vault
-codelore install-ci .           # drop .github/workflows/codelore-pr.yml PR review & secret gate into any repo
+pip install codelore                    # zero-dep core (optional: pip install "codelore[treesitter]")
+codelore ui .                           # launch the Local Codebase Vault, Barnes-Hut Graph, Canvas & PR Review
+codelore setup detect                   # auto-detect installed CLIs/editors (VS Code, Claude, Cursor, Codex, Gemini, Zed...)
+codelore setup vscode --write           # or `claude` / `cursor` / `gemini` / `opencode` — wires all 18 MCP tools
+codelore lore set billing.py "Use integer cents only"   # shared Human <-> AI note injected into search & packs
+codelore review .                       # deterministic zero-LLM pre-PR review (secrets, co-changes, scope-aware callers)
+codelore export-vault .                 # export any repo into a portable Markdown + YAML + JSON Canvas 1.0 vault
+codelore install-ci .                   # drop .github/workflows/codelore-pr.yml PR review & secret gate into any repo
 ```
 
-- **Interactive Spatial Architecture Canvas v3 (`codelore ui .`)** — 4-side magnetic drag-to-connect ports with live Bezier preview, auto-grouped architectural columns with group-carries-children dragging, `Shift+Drag` rubber-band multi-select, `22px` magnetic grid snap, 50-step Undo/Redo (`Ctrl+Z`), drag-and-drop files straight from the left explorer sidebar (auto-wiring import arrows!), right-click **Expand Connected Neighbors**, double-click edge labels, live minimap, and standard **JSON Canvas 1.0 (`.canvas`)** export.
-- **Vault Bases, Split-Right Dual Pane & Interactive Code Docs** — Sortable property database (`All`, `Hotspots`, `Entrypoints`, `Bus=1 Silos`, `Orphans`, `Bookmarked`, `With Notes` + bulk `Pack Selected` / `Add to Canvas` / `Export CSV`), draggable split panes, line-numbered code with click-line-to-jump in **VS Code / Cursor / Windsurf / Zed**, live-preview Markdown Lore Notes with `[[wikilinks]]`, live file sync (2.5s), and portable Markdown Vault export (`codelore export-vault .`).
-- **Deterministic Zero-LLM Pre-PR Code Reviewer (`codelore review .` + `PR Review` tab)** — Inspects `git diff` hunks in milliseconds: flags newly added secrets on `+` lines, **missing temporal co-change partners**, modified public API symbols with untouched external callers, untested high-blast changes, circular deps, and suggests human reviewers from git ownership.
-- **Universal 10-Client MCP Server (`17 Tools`) + `codelore wrap` + Thin VS Code Extension** — Native configs for **VS Code, Claude Code, Cursor, Codex CLI, Gemini CLI, Windsurf, Zed, Cline, OpenCode, and Antigravity**, `codelore wrap -- <any-cli>` for any external tool, and a zero-npm [`vscode-extension/`](vscode-extension/) with live Blast-Radius status bar.
-- **Inverted BM25F + Polyglot PageRank + cAST Chunking** — **97.5% Recall@1 / 100% Recall@3** (`1.9 ms p50`, `9.2 ms @ 500 files`, **95% cAST token savings**), Living DeepWiki, and atomic fuzzy `SEARCH/REPLACE` patching.
+- **Shared Human <-> AI Lore Memory Loop (`codelore_lore` MCP #18 + `codelore lore`)** — Persistent `.codelore_cache/vault.json` notes authored by engineers or AI agents are automatically surfaced inside `codelore_search`, injected into XML/Markdown/JSON `codelore pack` bundles, and rendered live with `[[wikilinks]]` inside `codelore ui .`.
+- **Polyglot Alias/Barrel Resolution + Optional `tree-sitter` + Scope-Aware Callers** — Resolves `tsconfig.json`/`jsconfig.json` `@/*` path aliases, `index.ts` barrels, `go.mod` module prefixes, Rust `mod.rs`, and TS/JS arrow functions; disambiguates same-name callers (`User.save` vs `Order.save`) via import-graph confidence ranking (`high`/`medium`/`low`); auto-upgrades to `tree-sitter` when installed.
+- **Barnes-Hut `O(n log n)` Global Graph & Spatial Architecture Canvas v3 (`codelore ui .`)** — Scales smoothly with Barnes-Hut quadtree physics + priority spatial label collision culling; tactile Canvas v3 with 4-side magnetic drag-to-connect ports, `Shift+Drag` marquee multi-select, group carry, 50-step Undo/Redo, drag-from-sidebar auto-wiring, minimap, and standard **JSON Canvas 1.0 (`.canvas`)** export.
+- **Deterministic Zero-LLM Pre-PR Code Reviewer (`codelore review .`) + Vault Bases** — Inspects `git diff` hunks in milliseconds: flags newly added secrets, missing temporal co-changes, modified public API symbols with scope-verified untouched callers, untested high-blast changes, and suggests git ownership reviewers.
+- **Universal 10-Client MCP Server (`18 Tools`) + Thin VS Code Extension** — Native configs for **VS Code, Claude Code, Cursor, Codex CLI, Gemini CLI, Windsurf, Zed, Cline, OpenCode, and Antigravity**, `codelore wrap -- <any-cli>`, and a zero-npm [`vscode-extension/`](vscode-extension/) with live Blast-Radius status bar.
+- **Inverted BM25F + Polyglot PageRank + cAST Chunking** — **97.5% Recall@1 / 100% Recall@3** (`1.9 ms p50`, `6.1 ms @ 500 files`, `25.6 ms @ 2,000 files`, **95% cAST token savings**), Living DeepWiki, and atomic fuzzy `SEARCH/REPLACE` patching.
 
 ---
 
@@ -67,27 +69,28 @@ codelore setup detect              # scan PATH & workspace for installed editors
 
 > **VS Code Extension:** Open [`vscode-extension/`](vscode-extension/) to get the embedded Codebase Vault panel, live **Blast-Radius status bar** for your active file, pre-PR self-review, and 1-click `.vscode/mcp.json` wiring — zero npm dependencies.
 
-### 17 Surgical MCP Tools Exposed
+### 18 Surgical MCP Tools Exposed
 
 | Tool | What it gives your agent |
 | --- | --- |
 | `codelore_map` | PageRank-prioritized repo symbol map (classes, functions, variables) at ~1% the tokens of reading files |
-| `codelore_search` | Inverted BM25F + Import/Call PageRank (+ optional RRF embeddings) ranking with match reasons |
+| `codelore_search` | Inverted BM25F + Import/Call PageRank (+ optional RRF embeddings) ranking with match reasons & attached Lore Notes |
 | `codelore_symbol` | Locate class, function, method, or variable definitions across 14+ languages with exact line ranges & signatures |
-| `codelore_callers` | Find every caller, subclass, import, and cross-file reference to a symbol (zero LSP setup) |
+| `codelore_callers` | Find every caller, subclass, import, and cross-file reference with scope-aware confidence (`high`/`medium`/`low`) & `exclude_ambiguous` |
 | `codelore_read_chunks` | Read AST-boundary-complete source chunks targeted to a query or symbol within a strict char budget |
-| `codelore_deps` | Inspect outgoing imports and incoming `imported_by` edges for any file |
+| `codelore_deps` | Inspect outgoing imports (including `tsconfig` aliases, `index.ts` barrels, `go.mod`, Rust `mod.rs`) and incoming `imported_by` edges |
 | `codelore_impact` | Multi-hop blast-radius analysis for a file or symbol: direct callers, transitive dependents, risk rating, and affected tests |
 | `codelore_diff_context` | Map current `git diff` changes to modified symbols, reverse dependents, and recommended tests |
 | `codelore_health` | Zero-LLM architecture audit: 0–100 score & grade, Tarjan circular dependencies, git churn × coupling hotspots, orphans, secret scan, and Mermaid diagram |
 | `codelore_trace` | Trace shortest call/import execution paths between two files/symbols (`source -> target`) or downstream call trees with subgraph & Mermaid output |
 | `codelore_wiki` | Multi-page Living DeepWiki with guided "Start Here" reading path, module pages, top public APIs, and architecture diagram |
 | `codelore_coupling` | CodeScene-style behavioral git analysis: hidden temporal coupling (files co-changing without static imports) & bus-factor knowledge silos |
-| `codelore_pack` | Generate a query-focused, token-budgeted XML / Markdown / JSON context pack with automatic secret redaction |
+| `codelore_pack` | Generate a query-focused, token-budgeted XML / Markdown / JSON context pack with automatic secret redaction & Lore Note injection |
 | `codelore_patch` | Atomically validate (`dry_run`) and apply `SEARCH/REPLACE` hunks with span-exact fuzzy alignment and auto-rescan |
 | `codelore_pr_report` | Generate a CI-ready PR Blast-Radius, Health & Secret Gate report + Markdown comment against any git base ref |
-| `codelore_review` | Deterministic zero-LLM pre-PR code review: added secrets, missing temporal co-changes, untouched public API callers, test gaps & git reviewers |
+| `codelore_review` | Deterministic zero-LLM pre-PR code review: added secrets, missing temporal co-changes, scope-verified untouched callers, test gaps & git reviewers |
 | `codelore_export_obsidian` | Export the entire repo as a portable Markdown Knowledge Vault (`.md` + YAML frontmatter + `[[wikilinks]]` + `Architecture.canvas`) |
+| `codelore_lore` | Read, list, create, update, or delete persistent Human <-> AI Markdown Lore Notes in `.codelore_cache/vault.json` |
 
 ---
 
@@ -187,6 +190,15 @@ Reproducible with zero LLM required (`python benchmarks/retrieval_benchmark.py`)
 | **500-file monorepo scale** (Py/TS/Go/Rust) | R@1 / R@3 / p50 | — | **94.4% / 100.0% / 9.2 ms** | **Sub-10ms @ 500 files** |
 | **cAST Chunking** (500-line Py & TS) | Valid Python syntax / Edit late-fn | False / False | **True / True** | **95.0% token savings** |
 
+### 1B. Polyglot Scale Benchmark (`500` & `2,000` Files — Reproducible via `benchmarks/scale_benchmark.py`)
+
+Measured on Windows 11 (Python 3.14, pure-stdlib single-read `racy-git` scanner, Python + TypeScript `@core/*` aliases + `go.mod` packages):
+
+| Workspace Size | Resolved Import Edges | 1-File Incremental Rescan | Import Graph Build | Search p50 | Search p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| **502 files** | 497 | **76.3 ms** | **2.0 ms** | **6.11 ms** | 8.30 ms |
+| **2,002 files** | 1,997 | **166.9 ms** | **9.5 ms** | **25.58 ms** | 50.32 ms |
+
 ### 2. End-to-End Local LLM Benchmarks (Ollama, RTX 4070 SUPER 12 GB)
 
 **On code the decoder has never seen** (synthetic 68-file `astrolabe` repo, invented symbols, zero training prior):
@@ -210,19 +222,20 @@ Reproducible with zero LLM required (`python benchmarks/retrieval_benchmark.py`)
 
 ## Why codelore
 
-| Capability | **codelore v2.6** | DeepWiki | CodeScene | GitNexus | Serena MCP | Repomix |
+| Capability | **codelore v3.0** | DeepWiki | CodeScene | GitNexus | Serena MCP | Repomix |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | 100% local, zero Docker / zero npm / free | **Yes** | Cloud | Paid | No (Node) | Yes | No (Node) |
-| Zero per-language LSP daemon setup | **Yes** | Yes | Yes | Yes | No (LSP) | Yes |
-| Local Vault + Bases + Spatial Canvas v3 + `.md` Export | **Yes (offline)** | Static | Web SaaS | Graph only | No | No |
+| Zero per-language LSP daemon setup (+ optional `tree-sitter`) | **Yes** | Yes | Yes | Yes | No (LSP) | Yes |
+| Local Vault + Bases + Spatial Canvas v3 + Barnes-Hut Graph | **Yes (offline)** | Static | Web SaaS | Graph only | No | No |
+| Shared Human <-> AI Persistent Lore Memory (`codelore_lore`) | **Yes** | No | No | No | Memory | No |
 | Living Wiki + Start Here + SVG Map | **Yes (0 LLM)** | Yes (LLM) | No | Partial | No | No |
 | Hidden Temporal Coupling & Bus-Factor Silos | **Yes** | No | Yes | No | No | No |
-| Hybrid BM25F + Polyglot PageRank (`~2 ms`) | **Yes** | Cloud | No | Graph/BM25 | No | No |
-| Cross-file symbol, caller & flow tracer | **Yes** | No | No | Yes | Yes (LSP) | No |
-| Interactive `pack` + Auto Secret Redaction | **Yes** | No | No | No | No | Static + Secretlint |
-| Deterministic Zero-LLM PR Reviewer & CI Gate | **Yes (free)** | No | Paid | No | No | No |
+| Hybrid BM25F + Polyglot PageRank (`tsconfig`/`go.mod`/`mod.rs`) | **Yes** | Cloud | No | Graph/BM25 | No | No |
+| Scope-aware cross-file symbol, caller & flow tracer | **Yes** | No | No | Yes | Yes (LSP) | No |
+| Interactive `pack` + Auto Secret Redaction + Lore Injection | **Yes** | No | No | No | No | Static + Secretlint |
+| Deterministic Zero-LLM PR Reviewer & CI Gate (`mypy --strict`) | **Yes (free)** | No | Paid | No | No | No |
 | VS Code Extension + 10-Client Auto Setup | **Yes** | No | IDE Plugin | No | Manual | No |
-| 17-tool MCP server + `wrap` for any CLI | **Yes** | No | No | MCP | MCP | MCP |
+| 18-tool MCP server + `wrap` for any CLI | **Yes** | No | No | MCP | MCP | MCP |
 
 ---
 

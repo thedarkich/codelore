@@ -8,7 +8,7 @@
 
 **codelore** is a Windows-native, local, Python 3.10+ framework for AI-assisted code analysis & generation. It routes user queries through **two deterministic sidecars** (AST structure + encoder semantic summaries) before handing a structured prompt to a local Ollama **decoder** (default `qwen3:8b`). No vector DBs, no Docker, no cloud APIs.
 
-**Current version:** `2.6.0` (MIT licensed).
+**Current version:** `3.0.0` (MIT licensed).
 
 Ranking is a three-signal blend: **BM25F** (field-weighted over path, defined
 symbols, docstrings/signatures, semantic summaries, and imports/calls, with
@@ -48,11 +48,12 @@ project2/
 │  ├─ router.py                 # BM25F + RRF + PageRank + cAST chunking + stream
 │  ├─ pack.py                   # query-focused, token-budgeted context packer + secret redaction
 │  ├─ diagnostics.py            # Tarjan cycles, layers, temporal coupling, DeepWiki, secret guard, flow trace
-│  ├─ integrations.py           # 10-client MCP setup/detect, GitHub PR gate, JSON Canvas 1.0 & Obsidian Vault exporter
-│  ├─ review.py                 # deterministic zero-LLM pre-PR code reviewer (secrets, co-changes, callers, reviewers)
-│  ├─ mcp_server.py             # zero-dep JSON-RPC 2.0 MCP stdio server (17 tools)
-│  ├─ web_ui.py                 # zero-dep localhost HTTP API for `codelore ui` (bases, review, poll, canvas, clients)
-│  ├─ web_ui_html.py            # self-contained Local Codebase Knowledge Vault v2.6 SPA (Canvas v3, Bases, Graph v3, Review)
+│  ├─ integrations.py           # 10-client MCP setup/detect, GitHub PR gate, JSON Canvas 1.0 & Vault exporter
+│  ├─ review.py                 # deterministic zero-LLM pre-PR code reviewer (secrets, co-changes, scope-aware callers)
+│  ├─ vault.py                  # shared Human <-> AI Lore Notes & Bookmarks store (.codelore_cache/vault.json)
+│  ├─ mcp_server.py             # zero-dep JSON-RPC 2.0 MCP stdio server (18 tools incl. codelore_lore)
+│  ├─ web_ui.py                 # zero-dep localhost HTTP API for `codelore ui` (bases, review, debounced poll, canvas)
+│  ├─ web_ui_html.py            # self-contained Local Codebase Knowledge Vault SPA (Barnes-Hut Graph, Canvas v3, Bases)
 │  ├─ repl.py                   # interactive REPL, slash commands
 │  ├─ llm_client.py             # Ollama / OpenAI / Anthropic REST wrappers
 │  └─ __main__.py               # argparse CLI (`mcp`, `setup`, `pr-report`, `wrap`, `ui`, `pack`, ...)

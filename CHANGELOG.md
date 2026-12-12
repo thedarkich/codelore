@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-12
+
+### Added
+
+- **Shared Human <-> AI Lore Memory Loop (`codelore/vault.py`, MCP #18 `codelore_lore`, `codelore lore` CLI)** —
+  bridges human engineering notes in `.codelore_cache/vault.json` directly into every AI coding workflow:
+  - Exposed **MCP Tool #18 (`codelore_lore`)** with `list`, `get`, `set`, and `delete` actions so AI agents can read and persist module invariants alongside engineers.
+  - Automatically injects saved Lore Notes into `codelore_search` hits (`lore_note`) and `codelore pack` outputs (`<lore_note>` in XML, `> **Lore note:**` in Markdown, `"lore_note"` in JSON).
+  - Added `codelore lore [list|get|set|delete]` CLI subcommand.
+- **Real Polyglot Alias, Barrel & Optional `tree-sitter` Engine (`codelore/router.py`, `codelore/ast_engine.py`)** —
+  - Resolves **`tsconfig.json` / `jsconfig.json`** JSONC `compilerOptions.paths` (`@/*`, `@ui/*`) + `baseUrl`, TypeScript/JavaScript **`index.ts` barrels**, **`go.mod`** module prefixes, and **Rust `mod.rs`** crate submodules.
+  - Extracts modern TS/JS **`export const fn = (...) =>`** arrow functions and automatically upgrades polyglot CST parsing when optional `pip install "codelore[treesitter]"` (`tree-sitter-language-pack`) is installed — zero overhead when absent.
+- **Scope-Aware Caller Disambiguation (`codelore/symbol_index.py`, `codelore/review.py`, `codelore_callers`)** —
+  - `CallerRef` now carries `confidence` (`high` / `medium` / `low`); `find_callers(..., defined_in=..., import_graph=..., exclude_ambiguous=True)` ranks import-connected and qualified callers `"high"` and filters unrelated same-name collisions (`User.save` vs `Order.save`) out of Pre-PR reviews.
+- **Barnes-Hut Quadtree `O(n log n)` Global Graph + Single-Read `racy-git` Scanner + 2,000-File Scale Benchmark** —
+  - Replaced `O(n²)` force repulsion in Global Graph (`codelore/web_ui_html.py`) with a zero-dep **Barnes-Hut Quadtree (`theta = 0.72`)** and priority-ordered **spatial label collision culling** + debounced `/api/poll?debounce=1`.
+  - Upgraded `ASTEngine.scan()` to single-read bytes + `racy-git` `(mtime_ns, size)` fast-path — cutting 2,002-file cold scan latency by **2×** (`25.1s -> 12.3s`) and 1-file incremental rescan by **3×** (`480 ms -> 166.9 ms`, `76.3 ms` @ 502 files) as verified by `benchmarks/scale_benchmark.py`.
+- **Blocking `mypy --strict` CI & Automated Release Pipeline (`.github/workflows/ci.yml`, `.github/workflows/release.yml`)** —
+  - Resolved all strict type errors across `codelore/` (including a `Path(ws)` runtime bug in `codelore export-obsidian`) and removed `|| true` so `mypy codelore` is now a **hard CI merge gate**.
+  - Added `.github/workflows/release.yml` to build, `twine check`, attach wheels/sdist/VS Code bundle to GitHub Releases, and support PyPI OIDC Trusted Publishing.
+
 ## [2.6.0] - 2026-12-12
 
 ### Added
