@@ -1,84 +1,151 @@
-<svg xmlns="http://www.w3.org/2000/svg"
-     width="1200" height="444" viewBox="0 0 1200 444"
-     role="img" aria-labelledby="cl-bm-t-light cl-bm-d-light">
-  <title id="cl-bm-t-light">codelore v2.0 Benchmarks — 97.5% Recall@1 and 100.0% Recall@3</title>
-  <desc id="cl-bm-d-light">Verified benchmark comparing codelore v2.0 (inverted BM25F + Polyglot PageRank + cAST) against v1.3 across 40 queries (97.5% vs 55.0% Recall@1, 100.0% vs 67.5% Recall@3, 0.9834 vs 0.6146 MRR), plus 500-file scale latency (9.2 ms p50) and local LLM accuracy.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 530" width="1160" height="530" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="blueGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="topAccent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="50%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
 
-  <rect x="1" y="1" width="1198" height="442" rx="16" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+  <!-- Outer Frame -->
+  <rect width="1160" height="530" rx="18" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+  <rect x="0" y="0" width="1160" height="3" rx="1.5" fill="url(#topAccent)"/>
 
-  <text x="40" y="42" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16.5" font-weight="700" fill="#0369a1">FIG 1. RETRIEVAL BENCHMARK (v2.0 vs v1.3) &amp; 500-FILE SCALE</text>
-  <text x="1160" y="42" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" fill="#57606a">40 queries · Py/TS/Go/Rust + Self + Unseen</text>
-  <line x1="40" y1="58" x2="1160" y2="58" stroke="#e5e9ef" stroke-width="1.5"/>
+  <!-- Header -->
+  <text x="34" y="42" font-size="19" font-weight="800" fill="#0f172a" letter-spacing="-0.02em">codelore v3.3.0 — Verified Benchmarks</text>
+  <text x="34" y="64" font-size="12.5" fill="#475569">Zero synthetic queries on real OSS repos + parallel SQLite WAL &amp; FTS5 scaling up to 5,002 files</text>
 
-  <rect x="40" y="76" width="564" height="312" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.2"/>
-  <text x="64" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" fill="#1f2328">A. Retrieval Accuracy (40 Queries · Zero-LLM Reproducible)</text>
+  <rect x="928" y="24" width="198" height="28" rx="14" fill="rgba(2,132,199,0.10)" stroke="rgba(2,132,199,0.28)"/>
+  <circle cx="945" cy="38" r="4" fill="#059669"/>
+  <text x="957" y="42.5" font-size="11.5" font-weight="600" fill="#0284c7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">CI Run #105 · 16/16 GREEN</text>
 
-  <g id="grid">
-    <line x1="64" y1="122" x2="64" y2="334" stroke="#e5e9ef" stroke-width="1" stroke-dasharray="3 3"/>
-    <text x="64" y="352" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#57606a">0%</text>
-    <line x1="192" y1="122" x2="192" y2="334" stroke="#e5e9ef" stroke-width="1" stroke-dasharray="3 3"/>
-    <text x="192" y="352" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#57606a">25%</text>
-    <line x1="320" y1="122" x2="320" y2="334" stroke="#e5e9ef" stroke-width="1" stroke-dasharray="3 3"/>
-    <text x="320" y="352" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#57606a">50%</text>
-    <line x1="448" y1="122" x2="448" y2="334" stroke="#e5e9ef" stroke-width="1" stroke-dasharray="3 3"/>
-    <text x="448" y="352" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#57606a">75%</text>
-    <line x1="576" y1="122" x2="576" y2="334" stroke="#e5e9ef" stroke-width="1" stroke-dasharray="3 3"/>
-    <text x="576" y="352" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#57606a">100%</text>
-  </g>
+  <!-- Left Card: Real OSS Commit Localization -->
+  <rect x="24" y="84" width="554" height="368" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="46" y="114" font-size="12.5" font-weight="700" fill="#0f172a" letter-spacing="0.02em">OSS COMMIT LOCALIZATION · 60 COMMITS</text>
 
-  <text x="64" y="146" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#1f2328">Recall@1 — codelore v2.0 (BM25F + PageRank)</text>
-  <text x="576" y="146" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14.5" font-weight="700" fill="#0369a1">97.5% (+42.5pp)</text>
-  <rect x="64" y="155" width="512" height="28" rx="5" fill="#eaeef2"/>
-  <rect x="64" y="155" width="499" height="28" rx="5" fill="#0284c7"/>
-  <text x="78" y="174" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="700" fill="#ffffff">39 / 40 exact #1 hits · MRR 0.9834 (+60%)</text>
+  <!-- Legend -->
+  <rect x="372" y="103" width="10" height="10" rx="3" fill="#0284c7"/>
+  <text x="386" y="112" font-size="10.5" fill="#475569">R@1</text>
+  <rect x="418" y="103" width="10" height="10" rx="3" fill="#4f46e5" opacity="0.55"/>
+  <text x="432" y="112" font-size="10.5" fill="#475569">R@5</text>
+  <rect x="464" y="103" width="10" height="10" rx="3" fill="#94a3b8"/>
+  <text x="478" y="112" font-size="10.5" fill="#475569">Filename+Grep</text>
 
-  <text x="64" y="206" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#57606a">Recall@1 — codelore v1.3 (flat lexical)</text>
-  <text x="576" y="206" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14.5" font-weight="600" fill="#57606a">55.0%</text>
-  <rect x="64" y="214" width="512" height="22" rx="5" fill="#eaeef2"/>
-  <rect x="64" y="214" width="282" height="22" rx="5" fill="#9aa4b2"/>
+  <line x1="46" y1="126" x2="556" y2="126" stroke="#e2e8f0" stroke-width="1"/>
+  
+  <!-- OSS Row 1: pallets/click -->
+  <text x="46" y="148" font-size="14" font-weight="700" fill="#0f172a">pallets/click</text>
+  <text x="164" y="148" font-size="11.5" fill="#64748b">93 files · 20 real commits</text>
+  <rect x="434" y="135" width="84" height="19" rx="9.5" fill="rgba(5,150,105,0.10)" stroke="#059669" stroke-opacity="0.35"/>
+  <text x="476" y="148" font-size="10.5" font-weight="700" fill="#059669" text-anchor="middle">+50 pp (3x)</text>
 
-  <text x="64" y="264" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#1f2328">Recall@3 — codelore v2.0</text>
-  <text x="576" y="264" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="15" font-weight="700" fill="#1a7f37">100.0% (40/40)</text>
-  <rect x="64" y="273" width="512" height="26" rx="5" fill="#eaeef2"/>
-  <rect x="64" y="273" width="512" height="26" rx="5" fill="#1a7f37"/>
-  <text x="78" y="291" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="700" fill="#ffffff">NDCG@3 0.9875 · vs v1.3 Recall@3 67.5% (+32.5pp)</text>
+  <!-- Recall@5 track + bar -->
+  <rect x="46" y="160" width="440" height="12" rx="6" fill="#e2e8f0"/>
+  <rect x="46" y="160" width="418.0" height="12" rx="6" fill="#4f46e5" opacity="0.45"/>
+  <rect x="46" y="160" width="330.0" height="12" rx="6" fill="url(#blueGrad)"/>
+  <text x="498" y="170" font-size="11.5" font-weight="700" fill="#0284c7">75%</text>
+  <text x="532" y="170" font-size="11" fill="#64748b">/ 95%</text>
 
-  <text x="64" y="376" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#57606a">python benchmarks/retrieval_benchmark.py · 100% deterministic</text>
+  <!-- Baseline bar -->
+  <rect x="46" y="178" width="440" height="9" rx="4.5" fill="#e2e8f0"/>
+  <rect x="46" y="178" width="110.0" height="9" rx="4.5" fill="#94a3b8"/>
+  <text x="498" y="186" font-size="11" fill="#64748b">25% base</text>
 
-  <rect x="628" y="76" width="532" height="312" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.2"/>
-  <text x="654" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" fill="#1f2328">B. Speed, 500-File Scale &amp; Local LLM Eval</text>
+  <!-- Sub-stats -->
+  <text x="46" y="204" font-size="11" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">MRR 0.818  ·  p50 1.9 ms  ·  Recall@1 vs Recall@5</text>
 
-  <g id="rows">
-    <text x="654" y="148" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#24292f">Unseen-Code Gold (qwen3:8b)</text>
-    <rect x="876" y="135" width="96" height="15" rx="4" fill="#eaeef2"/>
-    <rect x="876" y="135" width="92" height="15" rx="4" fill="#0284c7"/>
-    <text x="1142" y="148" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" font-weight="700" fill="#0369a1">96% vs 16%</text>
+  <!-- OSS Row 2: psf/requests -->
+  <text x="46" y="250" font-size="14" font-weight="700" fill="#0f172a">psf/requests</text>
+  <text x="164" y="250" font-size="11.5" fill="#64748b">37 files · 20 real commits</text>
+  <rect x="434" y="237" width="84" height="19" rx="9.5" fill="rgba(5,150,105,0.10)" stroke="#059669" stroke-opacity="0.35"/>
+  <text x="476" y="250" font-size="10.5" font-weight="700" fill="#059669" text-anchor="middle">+30 pp</text>
 
-    <text x="654" y="190" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#24292f">6-OSS-Repo Grounding</text>
-    <rect x="876" y="177" width="96" height="15" rx="4" fill="#eaeef2"/>
-    <rect x="876" y="177" width="82" height="15" rx="4" fill="#0284c7"/>
-    <text x="1142" y="190" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" font-weight="700" fill="#0369a1">0.846 vs 0.666</text>
+  <!-- Recall@5 track + bar -->
+  <rect x="46" y="262" width="440" height="12" rx="6" fill="#e2e8f0"/>
+  <rect x="46" y="262" width="418.0" height="12" rx="6" fill="#4f46e5" opacity="0.45"/>
+  <rect x="46" y="262" width="286.0" height="12" rx="6" fill="url(#blueGrad)"/>
+  <text x="498" y="272" font-size="11.5" font-weight="700" fill="#0284c7">65%</text>
+  <text x="532" y="272" font-size="11" fill="#64748b">/ 95%</text>
 
-    <text x="654" y="232" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#24292f">Rank p50 (60-file Polyglot)</text>
-    <rect x="876" y="219" width="96" height="15" rx="4" fill="#eaeef2"/>
-    <rect x="876" y="219" width="94" height="15" rx="4" fill="#1a7f37"/>
-    <text x="1142" y="232" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" font-weight="700" fill="#1f2328">1.92 ms (5.9x)</text>
+  <!-- Baseline bar -->
+  <rect x="46" y="280" width="440" height="9" rx="4.5" fill="#e2e8f0"/>
+  <rect x="46" y="280" width="154.0" height="9" rx="4.5" fill="#94a3b8"/>
+  <text x="498" y="288" font-size="11" fill="#64748b">35% base</text>
 
-    <text x="654" y="274" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#24292f">500-File Monorepo Scale</text>
-    <rect x="876" y="261" width="96" height="15" rx="4" fill="#eaeef2"/>
-    <rect x="876" y="261" width="90" height="15" rx="4" fill="#1a7f37"/>
-    <text x="1142" y="274" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" font-weight="700" fill="#1f2328">9.2 ms · 100% R@3</text>
+  <!-- Sub-stats -->
+  <text x="46" y="306" font-size="11" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">MRR 0.797  ·  p50 1.5 ms  ·  Recall@1 vs Recall@5</text>
 
-    <text x="654" y="316" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#24292f">cAST Chunk Token Savings</text>
-    <rect x="876" y="303" width="96" height="15" rx="4" fill="#eaeef2"/>
-    <rect x="876" y="303" width="91" height="15" rx="4" fill="#1a7f37"/>
-    <text x="1142" y="316" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" font-weight="700" fill="#1f2328">95.0% · valid AST</text>
+  <!-- OSS Row 3: pallets/flask -->
+  <text x="46" y="352" font-size="14" font-weight="700" fill="#0f172a">pallets/flask</text>
+  <text x="164" y="352" font-size="11.5" fill="#64748b">88 files · 20 real commits</text>
+  <rect x="434" y="339" width="84" height="19" rx="9.5" fill="rgba(5,150,105,0.10)" stroke="#059669" stroke-opacity="0.35"/>
+  <text x="476" y="352" font-size="10.5" font-weight="700" fill="#059669" text-anchor="middle">+15 pp</text>
 
-    <text x="654" y="358" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#24292f">Atomic Patch Throughput</text>
-    <rect x="876" y="345" width="96" height="15" rx="4" fill="#eaeef2"/>
-    <rect x="876" y="345" width="94" height="15" rx="4" fill="#9a6700"/>
-    <text x="1142" y="358" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" font-weight="700" fill="#1f2328">6,151 hunks/s</text>
-  </g>
+  <!-- Recall@5 track + bar -->
+  <rect x="46" y="364" width="440" height="12" rx="6" fill="#e2e8f0"/>
+  <rect x="46" y="364" width="352.0" height="12" rx="6" fill="#4f46e5" opacity="0.45"/>
+  <rect x="46" y="364" width="198.0" height="12" rx="6" fill="url(#blueGrad)"/>
+  <text x="498" y="374" font-size="11.5" font-weight="700" fill="#0284c7">45%</text>
+  <text x="532" y="374" font-size="11" fill="#64748b">/ 80%</text>
 
-  <text x="40" y="418" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" fill="#57606a">codelore v2.0.0 · 172 tests passing · Pure Python 3.10+ · zero Docker · zero vector DB · zero LSP daemons</text>
+  <!-- Baseline bar -->
+  <rect x="46" y="382" width="440" height="9" rx="4.5" fill="#e2e8f0"/>
+  <rect x="46" y="382" width="132.0" height="9" rx="4.5" fill="#94a3b8"/>
+  <text x="498" y="390" font-size="11" fill="#64748b">30% base</text>
+
+  <!-- Sub-stats -->
+  <text x="46" y="408" font-size="11" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">MRR 0.620  ·  p50 1.6 ms  ·  Recall@1 vs Recall@5</text>
+
+
+  <!-- Right Card: Parallel SQLite WAL + FTS5 Scale -->
+  <rect x="596" y="84" width="540" height="368" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="618" y="114" font-size="13" font-weight="700" fill="#0f172a" letter-spacing="0.01em">PARALLEL SQLITE WAL + FTS5 SCALE CURVE</text>
+  <text x="1114" y="114" font-size="11" fill="#64748b" text-anchor="end">Zero embeddings · 100% local</text>
+  <line x1="618" y1="126" x2="1114" y2="126" stroke="#e2e8f0" stroke-width="1"/>
+  
+  <!-- Scale Row 1: 502 files -->
+  <rect x="618" y="132" width="496" height="82" rx="12" fill="#f1f5f9" stroke="#e2e8f0"/>
+  <text x="636" y="156" font-size="14" font-weight="700" fill="#0f172a">502 files</text>
+  <text x="724" y="156" font-size="11.5" fill="#64748b">(497 edges)</text>
+  <text x="1096" y="156" font-size="15" font-weight="800" fill="#059669" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">5.97 ms</text>
+  <text x="1096" y="171" font-size="10" fill="#64748b" text-anchor="end">FTS5 search p50</text>
+
+  <rect x="636" y="170" width="360" height="9" rx="4.5" fill="#e2e8f0"/>
+  <rect x="636" y="170" width="53.7" height="9" rx="4.5" fill="#059669"/>
+
+  <text x="636" y="198" font-size="11" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1-file rescan: <tspan fill="#0f172a" font-weight="600">34.2 ms</tspan>   ·   cold index: <tspan fill="#0f172a" font-weight="600">0.45 s</tspan></text>
+
+  <!-- Scale Row 2: 2,002 files -->
+  <rect x="618" y="234" width="496" height="82" rx="12" fill="#f1f5f9" stroke="#e2e8f0"/>
+  <text x="636" y="258" font-size="14" font-weight="700" fill="#0f172a">2,002 files</text>
+  <text x="724" y="258" font-size="11.5" fill="#64748b">(1,997 edges)</text>
+  <text x="1096" y="258" font-size="15" font-weight="800" fill="#0284c7" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">9.23 ms</text>
+  <text x="1096" y="273" font-size="10" fill="#64748b" text-anchor="end">FTS5 search p50</text>
+
+  <rect x="636" y="272" width="360" height="9" rx="4.5" fill="#e2e8f0"/>
+  <rect x="636" y="272" width="83.1" height="9" rx="4.5" fill="#0284c7"/>
+
+  <text x="636" y="300" font-size="11" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1-file rescan: <tspan fill="#0f172a" font-weight="600">112.7 ms</tspan>   ·   cold index: <tspan fill="#0f172a" font-weight="600">1.77 s</tspan></text>
+
+  <!-- Scale Row 3: 5,002 files -->
+  <rect x="618" y="336" width="496" height="82" rx="12" fill="#f1f5f9" stroke="#e2e8f0"/>
+  <text x="636" y="360" font-size="14" font-weight="700" fill="#0f172a">5,002 files</text>
+  <text x="724" y="360" font-size="11.5" fill="#64748b">(4,997 edges)</text>
+  <text x="1096" y="360" font-size="15" font-weight="800" fill="#4f46e5" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">32.89 ms</text>
+  <text x="1096" y="375" font-size="10" fill="#64748b" text-anchor="end">FTS5 search p50</text>
+
+  <rect x="636" y="374" width="360" height="9" rx="4.5" fill="#e2e8f0"/>
+  <rect x="636" y="374" width="296.0" height="9" rx="4.5" fill="#4f46e5"/>
+
+  <text x="636" y="402" font-size="11" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1-file rescan: <tspan fill="#0f172a" font-weight="600">274.2 ms</tspan>   ·   cold index: <tspan fill="#0f172a" font-weight="600">5.15 s</tspan></text>
+
+
+  <!-- Bottom Verified Summary Strip -->
+  <rect x="24" y="468" width="1112" height="42" rx="11" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="46" y="493" font-size="12" fill="#64748b"><tspan fill="#0f172a" font-weight="700">40-Query Retrieval Suite:  </tspan><tspan fill="#0284c7" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">97.5% R@1</tspan>  ·  <tspan fill="#059669" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">100.0% R@3</tspan>  ·  <tspan fill="#4f46e5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">0.983 MRR</tspan>  ·  <tspan fill="#d97706" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">95% cAST token savings</tspan></text>
+  <text x="1114" y="493" font-size="11" fill="#64748b" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">python benchmarks/oss_benchmark.py &amp;&amp; scale_benchmark.py</text>
 </svg>
