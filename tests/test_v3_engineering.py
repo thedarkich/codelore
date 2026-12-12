@@ -257,3 +257,55 @@ def test_observatory_poll_debounce_and_parser_metadata(tmp_path: Path) -> None:
     second = state.poll_changes(min_interval_sec=10.0)
     assert second["changed"] is False
     assert second.get("debounced") is True
+
+
+def test_sqlite_wal_store_revision_caching_and_core_toolset(tmp_path: Path) -> None:
+    from codelore.__main__ import build_parser
+    from codelore.integrations import build_client_config
+    from codelore.mcp_server import CORE_TOOL_NAMES
+    from codelore.web_ui_html import OBSERVATORY_HTML, render_observatory_html
+
+    (tmp_path / "alpha.py").write_text("def compute() -> int:\n    return 7\n", encoding="utf-8")
+    (tmp_path / "beta.py").write_text("from alpha import compute\n\ndef run() -> int:\n    return compute()\n", encoding="utf-8")
+
+    eng = ASTEngine(tmp_path)
+    eng.scan(force=True)
+    assert eng.sqlite_cache_file.is_file()
+    rev1 = eng.cache_revision()
+    assert rev1 >= 1
+
+    # Unchanged rescan does not bump revision
+    eng.scan(force=False)
+    assert eng.cache_revision() == rev1
+
+    # Revision-cached SymbolIndex returns exact same instance across MCP calls
+    srv_core = MCPServer(tmp_path, toolset="core")
+    idx1 = srv_core._symbol_index()
+    idx2 = srv_core._symbol_index()
+    assert idx1 is idx2
+
+    # Mutating 1 file bumps SQLite revision and invalidates cached SymbolIndex
+    (tmp_path / "alpha.py").write_text("def compute() -> int:\n    return 42\n", encoding="utf-8")
+    srv_core.router.ast.scan(force=False)
+    assert srv_core.router.ast.cache_revision() > rev1
+    idx3 = srv_core._symbol_index()
+    assert idx3 is not idx1
+
+    # Core toolset exposes exactly 8 lean surgical tools
+    listed = srv_core.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert listed is not None
+    core_names = {t["name"] for t in listed["result"]["tools"]}
+    assert core_names == CORE_TOOL_NAMES
+    assert len(core_names) == 8
+
+    # Setup & CLI accept --toolset core
+    cfg = build_client_config(tmp_path, "claude", toolset="core")
+    assert "--toolset" in cfg["snippet"] and "core" in cfg["snippet"]
+    parser = build_parser()
+    assert parser.parse_args(["mcp", str(tmp_path), "--toolset", "core"]).toolset == "core"
+    assert parser.parse_args(["setup", "vscode", "--toolset", "core"]).toolset == "core"
+
+    # Split static UI assets assemble cleanly
+    assert "graphCanvas" in render_observatory_html()
+    assert "qtBuild" in OBSERVATORY_HTML
+
