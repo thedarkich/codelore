@@ -1,0 +1,665 @@
+
+/* Native codelore Graphite + Ice-Sapphire token system */
+:root {
+  --bg-primary: #14161a;
+  --bg-secondary: #101216;
+  --bg-surface: #191c22;
+  --bg-modifier-hover: rgba(255, 255, 255, 0.055);
+  --bg-modifier-active: rgba(56, 189, 248, 0.12);
+  --divider: rgba(255, 255, 255, 0.075);
+  --divider-strong: rgba(255, 255, 255, 0.14);
+  --text-normal: #dcdfe6;
+  --text-muted: #8b92a1;
+  --text-faint: #5b6270;
+  --accent: #38bdf8;
+  --accent-strong: #0ea5e9;
+  --accent-text: #7dd3fc;
+  --ok: #4ade80;
+  --warn: #eab308;
+  --err: #f87171;
+  --code-bg: #0f1115;
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.52);
+  --font-ui: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+  --left-w: 244px;
+  --right-w: 296px;
+}
+
+[data-theme="light"] {
+  --bg-primary: #ffffff;
+  --bg-secondary: #f5f6f8;
+  --bg-surface: #f8f9fb;
+  --bg-modifier-hover: rgba(15, 23, 42, 0.05);
+  --bg-modifier-active: rgba(2, 132, 199, 0.10);
+  --divider: rgba(15, 23, 42, 0.085);
+  --divider-strong: rgba(15, 23, 42, 0.16);
+  --text-normal: #1a1d24;
+  --text-muted: #5a6270;
+  --text-faint: #8c93a3;
+  --accent: #0284c7;
+  --accent-strong: #0369a1;
+  --accent-text: #0369a1;
+  --ok: #16a34a;
+  --warn: #ca8a04;
+  --err: #dc2626;
+  --code-bg: #f6f8fa;
+  --shadow-pop: 0 10px 28px rgba(15, 23, 42, 0.12);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  background: var(--bg-primary); color: var(--text-normal);
+  font-family: var(--font-ui); font-size: 13px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(139, 146, 161, 0.22); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(139, 146, 161, 0.42); }
+
+/* Master Obsidian Workspace Frame */
+.workspace {
+  display: grid;
+  grid-template-rows: 38px 1fr 22px;
+  grid-template-columns: 42px 1fr;
+  height: 100vh; width: 100vw;
+}
+
+/* Top Window Title / Tab Strip */
+.titlebar-corner {
+  grid-column: 1; grid-row: 1;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--divider);
+  border-bottom: 1px solid var(--divider);
+  display: grid; place-items: center;
+}
+.titlebar {
+  grid-column: 2; grid-row: 1;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--divider);
+  display: flex; align-items: stretch; justify-content: space-between;
+  padding-right: 10px; min-width: 0;
+}
+.tab-container {
+  display: flex; align-items: flex-end; gap: 1px;
+  padding: 5px 8px 0; overflow-x: auto; flex: 1; min-width: 0;
+}
+.ws-tab {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 33px; padding: 0 11px; border-radius: 6px 6px 0 0;
+  color: var(--text-muted); font-size: 12px; font-weight: 500;
+  cursor: pointer; border: 1px solid transparent; border-bottom: none;
+  max-width: 200px; white-space: nowrap; user-select: none;
+  transition: background 0.1s, color 0.1s;
+}
+.ws-tab:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.ws-tab.is-active {
+  background: var(--bg-primary); color: var(--text-normal);
+  border-color: var(--divider); position: relative;
+}
+.ws-tab.is-active::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--bg-primary);
+}
+.ws-tab-name { overflow: hidden; text-overflow: ellipsis; }
+.ws-tab-x {
+  width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center;
+  font-size: 11px; color: var(--text-faint); opacity: 0;
+}
+.ws-tab:hover .ws-tab-x, .ws-tab.is-active .ws-tab-x { opacity: 0.75; }
+.ws-tab-x:hover { background: var(--bg-modifier-hover); color: var(--text-normal); opacity: 1; }
+.titlebar-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+
+/* Slim Native Ribbon */
+.workspace-ribbon {
+  grid-column: 1; grid-row: 2;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--divider);
+  display: flex; flex-direction: column; align-items: center;
+  padding: 6px 0; gap: 2px; user-select: none;
+}
+.rib-icon {
+  width: 32px; height: 32px; border-radius: 6px; border: none; background: transparent;
+  color: var(--text-muted); display: grid; place-items: center; cursor: pointer;
+  position: relative; transition: background 0.1s, color 0.1s;
+}
+.rib-icon svg { width: 16px; height: 16px; stroke-width: 1.7; }
+.rib-icon:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.rib-icon.is-active { color: var(--accent-text); background: var(--bg-modifier-active); }
+.rib-sep { width: 20px; height: 1px; background: var(--divider); margin: 5px 0; }
+.rib-flex { flex: 1; }
+
+/* Main Horizontal Workspace Split (Left Dock | Handle | Root Split | Handle | Right Dock) */
+.workspace-body {
+  grid-column: 2; grid-row: 2;
+  display: flex; min-width: 0; min-height: 0; overflow: hidden;
+}
+
+.mod-left-split {
+  width: var(--left-w); flex-shrink: 0;
+  background: var(--bg-secondary);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.mod-left-split.is-collapsed { width: 0 !important; display: none; }
+
+.mod-right-split {
+  width: var(--right-w); flex-shrink: 0;
+  background: var(--bg-secondary);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.mod-right-split.is-collapsed { width: 0 !important; display: none; }
+
+/* Real Draggable Obsidian Resize Handles */
+.resize-handle {
+  width: 1px; flex-shrink: 0; background: var(--divider);
+  cursor: col-resize; position: relative; z-index: 15;
+  transition: background 0.12s;
+}
+.resize-handle::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -3px; right: -3px;
+}
+.resize-handle:hover, .resize-handle.dragging { background: var(--accent); width: 2px; }
+.resize-handle.hidden { display: none; }
+
+/* Dock Headers */
+.dock-header {
+  height: 36px; flex-shrink: 0; padding: 0 8px;
+  border-bottom: 1px solid var(--divider);
+  display: flex; align-items: center; gap: 2px;
+}
+.dock-tab {
+  height: 26px; padding: 0 9px; border-radius: 5px; border: none; background: transparent;
+  color: var(--text-muted); font-family: inherit; font-size: 11.5px; font-weight: 500;
+  cursor: pointer; transition: background 0.1s, color 0.1s;
+}
+.dock-tab:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.dock-tab.is-active { background: var(--bg-modifier-hover); color: var(--text-normal); font-weight: 600; }
+
+.dock-search { padding: 7px 8px; border-bottom: 1px solid var(--divider); }
+.dock-body { flex: 1; overflow-y: auto; padding: 6px 6px 16px; }
+
+/* Clean Native File Explorer Tree (Obsidian Minimal style) */
+.nav-folder-title {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 4px 6px; margin-top: 4px; border-radius: 4px;
+  font-size: 11.5px; font-weight: 600; color: var(--text-muted);
+  cursor: pointer; user-select: none;
+}
+.nav-folder-title:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.nav-file {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 3.5px 8px 3.5px 18px; border-radius: 4px; cursor: pointer;
+  font-size: 12px; color: var(--text-muted);
+  transition: background 0.08s, color 0.08s;
+}
+.nav-file:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.nav-file.is-active { background: var(--bg-modifier-active); color: var(--accent-text); font-weight: 500; }
+.nav-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-file-meta { display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 10.5px; color: var(--text-faint); }
+.nav-star { border: none; background: none; color: var(--text-faint); cursor: pointer; padding: 0 2px; font-size: 11px; opacity: 0; }
+.nav-file:hover .nav-star, .nav-star.on { opacity: 1; }
+.nav-star.on { color: var(--warn); }
+
+/* Root Workspace Split (Supports Real Split-Right Dual Leaf!) */
+.mod-root {
+  flex: 1; min-width: 0; display: flex; background: var(--bg-primary); overflow: hidden;
+}
+.workspace-leaf {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; position: relative;
+}
+.workspace-leaf.secondary-leaf {
+  border-left: 1px solid var(--divider);
+  display: none;
+}
+.workspace-leaf.secondary-leaf.open { display: flex; }
+
+/* Quiet Obsidian Leaf View Header (Back/Forward + Breadcrumbs + Action Icons) */
+.view-header {
+  height: 36px; flex-shrink: 0; padding: 0 12px;
+  border-bottom: 1px solid var(--divider);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--bg-primary);
+}
+.vh-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vh-crumb {
+  font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.vh-crumb strong { color: var(--text-normal); font-weight: 600; }
+.vh-right { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
+
+.icon-btn {
+  height: 26px; padding: 0 7px; border-radius: 5px; border: none; background: transparent;
+  color: var(--text-muted); font-family: inherit; font-size: 11.5px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  transition: background 0.1s, color 0.1s; white-space: nowrap;
+}
+.icon-btn:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.icon-btn.is-active { background: var(--bg-modifier-active); color: var(--accent-text); }
+.icon-btn svg { width: 14px; height: 14px; stroke-width: 1.75; }
+
+.leaf-stage { flex: 1; position: relative; overflow: hidden; }
+.leaf-view { display: none; position: absolute; inset: 0; overflow: auto; }
+.leaf-view.is-active { display: block; }
+#lv-graph.is-active, #lv-canvas.is-active { overflow: hidden; }
+
+/* Flat Native Controls (ZERO neon glows, ZERO SaaS pill-spam) */
+.flat-input, .flat-select {
+  background: var(--bg-primary); border: 1px solid var(--divider-strong); border-radius: 5px;
+  color: var(--text-normal); padding: 5px 8px; font-family: inherit; font-size: 12px; outline: none;
+}
+.flat-input:focus, .flat-select:focus { border-color: var(--accent); }
+.flat-btn {
+  height: 28px; padding: 0 11px; border-radius: 5px;
+  border: 1px solid var(--divider-strong); background: var(--bg-surface); color: var(--text-normal);
+  font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+.flat-btn:hover { background: var(--bg-modifier-hover); border-color: var(--text-faint); }
+.flat-btn.primary { background: var(--accent-strong); border-color: transparent; color: #fff; font-weight: 600; }
+.flat-btn.primary:hover { filter: brightness(1.08); }
+.flat-btn.sm { height: 24px; padding: 0 8px; font-size: 11px; }
+.kbd {
+  font-family: var(--font-mono); font-size: 10px; padding: 1px 4px; border-radius: 3px;
+  border: 1px solid var(--divider-strong); color: var(--text-faint);
+}
+
+/* Minimal Obsidian Graph Canvas (Flat matte, zero neon background noise) */
+.graph-stage { position: relative; width: 100%; height: 100%; background: var(--bg-primary); }
+#graphCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
+#graphCanvas:active { cursor: grabbing; }
+
+.graph-float-tl {
+  position: absolute; top: 10px; left: 10px; z-index: 10;
+  display: flex; align-items: center; gap: 4px;
+  background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 6px; padding: 3px;
+}
+.gseg {
+  height: 24px; padding: 0 8px; border-radius: 4px; border: none; background: transparent;
+  color: var(--text-muted); font-family: inherit; font-size: 11px; font-weight: 500; cursor: pointer;
+}
+.gseg:hover { color: var(--text-normal); background: var(--bg-modifier-hover); }
+.gseg.is-active { background: var(--bg-modifier-active); color: var(--accent-text); font-weight: 600; }
+
+.graph-float-tr { position: absolute; top: 10px; right: 10px; z-index: 12; }
+.graph-settings {
+  position: absolute; top: 44px; right: 10px; width: 248px; z-index: 14;
+  background: var(--bg-secondary); border: 1px solid var(--divider-strong);
+  border-radius: 7px; box-shadow: var(--shadow-pop);
+  display: none; flex-direction: column; max-height: calc(100% - 60px); overflow-y: auto;
+}
+.graph-settings.open { display: flex; }
+.gs-sec { padding: 10px 12px; border-bottom: 1px solid var(--divider); display: flex; flex-direction: column; gap: 8px; }
+.gs-sec:last-child { border-bottom: none; }
+.gs-title { font-size: 11px; font-weight: 600; color: var(--text-normal); display: flex; justify-content: space-between; align-items: center; }
+.gs-row { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--text-muted); }
+.gs-row input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+.gs-check { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); cursor: pointer; }
+
+.graph-float-br {
+  position: absolute; bottom: 10px; right: 10px; z-index: 10;
+  display: flex; align-items: center; gap: 2px;
+  background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 6px; padding: 2px 4px;
+}
+
+.trace-strip {
+  position: absolute; top: 46px; left: 10px; z-index: 11;
+  display: none; align-items: center; gap: 8px; padding: 5px 10px;
+  background: var(--bg-secondary); border: 1px solid var(--accent); border-radius: 6px; font-size: 11.5px;
+}
+.trace-strip.show { display: flex; }
+
+/* BORDERLESS OBSIDIAN READING / CODE DOCUMENT (Zero-Box Metaphor!) */
+.doc-canvas {
+  max-width: 780px; margin: 0 auto; padding: 30px 36px 72px;
+}
+.doc-title {
+  font-size: 28px; font-weight: 700; letter-spacing: -0.025em; margin: 0 0 8px;
+  color: var(--text-normal); line-height: 1.2;
+}
+.doc-lead { font-size: 13.5px; color: var(--text-muted); margin: 0 0 22px; line-height: 1.6; }
+
+/* Authentic Obsidian YAML Properties Table */
+.props-block {
+  margin-bottom: 24px; border-top: 1px solid var(--divider); border-bottom: 1px solid var(--divider);
+  padding: 10px 0;
+}
+.props-heading {
+  font-size: 11px; font-weight: 600; color: var(--text-faint); text-transform: uppercase;
+  letter-spacing: 0.06em; margin-bottom: 6px;
+}
+.props-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.props-table td { padding: 4px 0; vertical-align: middle; }
+.props-table td.pk { width: 148px; color: var(--text-muted); font-family: var(--font-mono); font-size: 11.5px; }
+.props-table td.pv { color: var(--text-normal); font-variant-numeric: tabular-nums; }
+
+/* Seamless Inline Obsidian Lore Note (Zero loud card box!) */
+.lore-inline {
+  margin-bottom: 26px; padding-left: 14px; border-left: 2px solid var(--divider-strong);
+}
+.lore-inline:focus-within { border-left-color: var(--accent); }
+.lore-hdr {
+  display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;
+  font-size: 11px; color: var(--text-faint);
+}
+.lore-editor {
+  width: 100%; min-height: 54px; resize: vertical; border: none; background: transparent;
+  color: var(--text-normal); font-family: var(--font-ui); font-size: 13.5px; line-height: 1.65;
+  padding: 0; outline: none;
+}
+.lore-editor::placeholder { color: var(--text-faint); }
+.wikilink {
+  color: var(--accent-text); text-decoration: none; cursor: pointer;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.35); font-family: var(--font-mono); font-size: 12px;
+  margin-right: 10px;
+}
+.wikilink:hover { border-bottom-color: var(--accent); color: var(--accent); }
+
+/* Clean Section Dividers & Quiet Code Block */
+.doc-sec-title {
+  font-size: 12px; font-weight: 600; color: var(--text-muted);
+  margin: 26px 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--divider);
+  display: flex; justify-content: space-between; align-items: center;
+}
+pre.code {
+  margin: 0; padding: 14px 16px; border-radius: 6px;
+  background: var(--code-bg); border: 1px solid var(--divider);
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.58;
+  overflow: auto; max-height: 520px; color: var(--text-normal); white-space: pre;
+}
+.tok-kw { color: #7dd3fc; font-weight: 600; }
+.tok-str { color: #86efac; }
+.tok-com { color: #636a7a; font-style: italic; }
+.tok-num { color: #fcd34d; }
+.tok-fn { color: #93c5fd; }
+[data-theme="light"] .tok-kw { color: #0369a1; }
+[data-theme="light"] .tok-str { color: #15803d; }
+[data-theme="light"] .tok-com { color: #64748b; }
+[data-theme="light"] .tok-num { color: #b45309; }
+[data-theme="light"] .tok-fn { color: #1d4ed8; }
+
+/* Quiet Inline Links List (Replaces noisy pill soup!) */
+.quiet-list { display: flex; flex-direction: column; gap: 1px; }
+.quiet-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 5px 8px; border-radius: 4px; cursor: pointer;
+  font-family: var(--font-mono); font-size: 11.8px; color: var(--text-muted);
+}
+.quiet-row:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.quiet-tag { font-family: var(--font-ui); font-size: 11px; color: var(--text-faint); }
+
+/* Right Dock Local Graph + Quiet Backlinks */
+.local-graph-wrap {
+  position: relative; height: 210px; flex-shrink: 0;
+  border-bottom: 1px solid var(--divider); background: var(--bg-primary);
+}
+#localGraphCanvas { width: 100%; height: 100%; display: block; cursor: pointer; }
+.lg-top {
+  position: absolute; top: 6px; left: 8px; right: 8px;
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 11px; color: var(--text-faint); pointer-events: none;
+}
+.lg-top select {
+  pointer-events: auto; background: var(--bg-secondary); border: 1px solid var(--divider);
+  border-radius: 4px; color: var(--text-normal); font-size: 10.5px; padding: 1px 4px; outline: none;
+}
+.dock-sec-hdr {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 8px 4px; font-size: 11px; font-weight: 600; color: var(--text-faint);
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+
+/* Sub-views (Wiki, Ask, Trace, Health, Pack, MCP — Flat Minimal Editorial Style) */
+.page-flat { max-width: 960px; margin: 0 auto; padding: 26px 34px 64px; }
+.pf-h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+.pf-sub { font-size: 12.5px; color: var(--text-muted); margin: 0 0 20px; }
+.pf-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pf-table th {
+  text-align: left; padding: 7px 8px; font-size: 10.5px; font-weight: 600;
+  color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--divider);
+}
+.pf-table td { padding: 8px 8px; border-bottom: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
+.pf-table tr.click { cursor: pointer; }
+.pf-table tr.click:hover { background: var(--bg-modifier-hover); }
+.meter { width: 92px; height: 5px; border-radius: 99px; background: var(--divider); display: inline-block; vertical-align: middle; overflow: hidden; }
+.meter > span { display: block; height: 100%; border-radius: 99px; }
+
+.pack-split { display: grid; grid-template-columns: 236px 1fr; gap: 16px; margin-top: 14px; }
+@media (max-width: 860px) { .pack-split { grid-template-columns: 1fr; } }
+
+/* Obsidian JSON Canvas 1.0 Spatial Whiteboard (Flat Matte Minimal) */
+.canvas-stage {
+  position: relative; width: 100%; height: 100%; overflow: hidden; cursor: grab;
+  background-color: var(--bg-primary);
+  background-image: radial-gradient(var(--divider-strong) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.canvas-stage:active { cursor: grabbing; }
+.canvas-viewport { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.canvas-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.canvas-card {
+  position: absolute; display: flex; flex-direction: column; overflow: visible;
+  background: var(--bg-surface); border: 1px solid var(--divider-strong);
+  border-radius: 7px; user-select: none;
+  transition: border-color 0.1s, box-shadow 0.12s;
+}
+.canvas-card.is-selected { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35); }
+.canvas-card.drop-target { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.45); }
+.canvas-card.is-note { background: var(--bg-secondary); border-left: 2px solid var(--accent); }
+.canvas-card.is-group {
+  background: rgba(139, 146, 161, 0.032); border: 1px dashed var(--divider-strong);
+  z-index: 1;
+}
+.canvas-card:not(.is-group) { z-index: 3; }
+.canvas-card[data-color="1"] { border-color: rgba(248, 113, 113, 0.62); }
+.canvas-card[data-color="3"] { border-color: rgba(234, 179, 8, 0.62); }
+.canvas-card[data-color="4"] { border-color: rgba(74, 222, 128, 0.58); }
+.canvas-card[data-color="5"] { border-color: rgba(56, 189, 248, 0.68); }
+.canvas-card.link-src { border-color: var(--accent); outline: 1px solid var(--accent); }
+
+/* 4-Side Magnetic Drag-to-Connect Ports */
+.cc-port {
+  position: absolute; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--bg-primary); border: 1.5px solid var(--accent);
+  opacity: 0; pointer-events: auto; cursor: crosshair; z-index: 9;
+  transition: opacity 0.12s, transform 0.1s, background 0.1s;
+}
+.canvas-card:hover .cc-port, .canvas-card.is-selected .cc-port, .canvas-stage.connecting .cc-port { opacity: 0.9; }
+.cc-port:hover { transform: scale(1.32); background: var(--accent); }
+.cc-port.p-top { top: -5px; left: calc(50% - 5px); }
+.cc-port.p-right { right: -5px; top: calc(50% - 5px); }
+.cc-port.p-bottom { bottom: -5px; left: calc(50% - 5px); }
+.cc-port.p-left { left: -5px; top: calc(50% - 5px); }
+
+/* Rubber-Band Multi-Select Marquee & Drop Halo */
+.canvas-marquee {
+  position: absolute; display: none; pointer-events: none; z-index: 20;
+  border: 1px solid var(--accent); background: rgba(56, 189, 248, 0.10); border-radius: 3px;
+}
+.canvas-stage.drag-over { outline: 2px dashed var(--accent); outline-offset: -4px; }
+
+/* Live Spatial Canvas Minimap (bottom-left) */
+.canvas-minimap {
+  position: absolute; bottom: 10px; left: 10px; z-index: 12;
+  width: 152px; height: 96px; border-radius: 6px; overflow: hidden;
+  background: var(--bg-secondary); border: 1px solid var(--divider-strong);
+  cursor: pointer; opacity: 0.92;
+}
+.canvas-minimap canvas { width: 100%; height: 100%; display: block; }
+
+/* Floating Selection Action Bar (Canvas) */
+.canvas-selbar {
+  position: absolute; top: 10px; right: 10px; z-index: 13;
+  display: none; align-items: center; gap: 3px;
+  background: var(--bg-secondary); border: 1px solid var(--divider-strong);
+  border-radius: 6px; padding: 3px; box-shadow: var(--shadow-pop);
+}
+.canvas-selbar.show { display: flex; }
+
+/* Context Menu (Canvas & Graph Right-Click + Double-Click Quick Add) */
+.ctx-menu {
+  position: fixed; z-index: 130; min-width: 196px; display: none; flex-direction: column;
+  background: var(--bg-secondary); border: 1px solid var(--divider-strong);
+  border-radius: 7px; padding: 4px; box-shadow: var(--shadow-pop);
+}
+.ctx-menu.open { display: flex; }
+.ctx-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 6px 9px; border-radius: 4px; border: none; background: transparent;
+  color: var(--text-normal); font-family: inherit; font-size: 12px; text-align: left;
+  cursor: pointer;
+}
+.ctx-item:hover { background: var(--bg-modifier-active); color: var(--accent-text); }
+.ctx-item.danger:hover { background: rgba(248, 113, 113, 0.14); color: var(--err); }
+.ctx-sep { height: 1px; background: var(--divider); margin: 3px 4px; }
+.ctx-hint { font-size: 10.5px; color: var(--text-faint); font-family: var(--font-mono); }
+
+.cc-resize {
+  position: absolute; right: 2px; bottom: 2px; width: 12px; height: 12px;
+  cursor: nwse-resize; opacity: 0.35;
+  background: linear-gradient(135deg, transparent 55%, var(--text-faint) 55%, var(--text-faint) 70%, transparent 70%);
+}
+.cc-resize:hover { opacity: 1; }
+.cc-title-in {
+  border: none; background: transparent; color: var(--text-muted); font-family: inherit;
+  font-size: 11px; font-weight: 600; outline: none; width: 100%; letter-spacing: 0.03em;
+}
+.canvas-edge-hit { pointer-events: stroke; cursor: pointer; transition: stroke 0.1s; }
+.canvas-edge-hit:hover { stroke: var(--accent) !important; stroke-width: 2.6 !important; }
+.canvas-edge-hit.is-sel { stroke: var(--accent) !important; stroke-width: 2.5 !important; }
+.canvas-edge-lbl {
+  pointer-events: all; cursor: pointer; font-family: var(--font-ui); font-size: 10.5px;
+  fill: var(--text-normal);
+}
+.cc-meta-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  font-family: var(--font-mono); font-size: 10px; color: var(--text-faint);
+  padding-top: 4px; border-top: 1px solid var(--divider);
+}
+
+/* Interactive Line-Numbered Code View & Live-Preview Lore Notes */
+.code-lines {
+  background: var(--code-bg); border: 1px solid var(--divider); border-radius: 6px;
+  overflow: auto; max-height: 540px; font-family: var(--font-mono); font-size: 12px; line-height: 1.56;
+}
+.code-line { display: flex; padding: 0 12px 0 0; }
+.code-line:hover { background: var(--bg-modifier-hover); }
+.code-ln {
+  width: 44px; flex-shrink: 0; text-align: right; padding-right: 12px; user-select: none;
+  color: var(--text-faint); cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.code-ln:hover { color: var(--accent-text); }
+.code-src { white-space: pre; flex: 1; min-width: 0; }
+.lore-rendered {
+  font-size: 13.5px; line-height: 1.65; color: var(--text-normal); cursor: text;
+  min-height: 36px; padding: 2px 0;
+}
+.lore-rendered code {
+  font-family: var(--font-mono); font-size: 12px; background: var(--bg-surface);
+  padding: 1px 5px; border-radius: 4px; border: 1px solid var(--divider);
+}
+.ws-tab.drag-over { border-left: 2px solid var(--accent); }
+
+/* Obsidian Bases Table Controls */
+.bases-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex-wrap: wrap; margin-bottom: 12px;
+}
+.bases-views {
+  display: inline-flex; align-items: center; gap: 2px;
+  background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 6px; padding: 2px;
+}
+.pf-table th.sort { cursor: pointer; user-select: none; }
+.pf-table th.sort:hover { color: var(--text-normal); }
+input[type="checkbox"] { accent-color: var(--accent); opacity: 0.78; cursor: pointer; }
+input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
+.verdict-tag {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+  padding: 2px 8px; border-radius: 4px; border: 1px solid var(--divider-strong);
+}
+.verdict-approve { color: var(--ok); border-color: rgba(74, 222, 128, 0.35); }
+.verdict-warn { color: var(--warn); border-color: rgba(234, 179, 8, 0.4); }
+.verdict-block { color: var(--err); border-color: rgba(248, 113, 113, 0.45); }
+.cc-hdr {
+  height: 28px; flex-shrink: 0; padding: 0 8px; border-bottom: 1px solid var(--divider);
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  cursor: move; font-size: 11.5px; font-weight: 600; color: var(--text-normal);
+}
+.cc-hdr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+.cc-del {
+  border: none; background: transparent; color: var(--text-faint); cursor: pointer;
+  font-size: 11px; padding: 0 3px; border-radius: 3px; opacity: 0.6;
+}
+.cc-del:hover { color: var(--err); opacity: 1; background: var(--bg-modifier-hover); }
+.cc-body {
+  flex: 1; padding: 8px 10px; font-size: 11.5px; color: var(--text-muted);
+  line-height: 1.45; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between;
+}
+.cc-path { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-ta {
+  width: 100%; height: 100%; border: none; background: transparent; color: var(--text-normal);
+  font-family: var(--font-ui); font-size: 12px; line-height: 1.5; resize: none; outline: none;
+}
+
+.live-dot {
+  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ok); margin-right: 5px; vertical-align: middle;
+}
+.sb-select {
+  background: transparent; border: none; color: var(--text-muted);
+  font-family: inherit; font-size: 11px; cursor: pointer; outline: none; padding: 0;
+}
+.sb-select:hover { color: var(--text-normal); }
+.sb-select option { background: var(--bg-secondary); color: var(--text-normal); }
+.detected-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; align-items: center; }
+
+/* Obsidian Native Bottom Status Bar (22px) */
+.statusbar {
+  grid-column: 1 / 3; grid-row: 3;
+  background: var(--bg-secondary); border-top: 1px solid var(--divider);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 10px; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums;
+}
+.sb-grp { display: flex; align-items: center; gap: 12px; }
+.sb-link { cursor: pointer; color: var(--text-muted); }
+.sb-link:hover { color: var(--text-normal); }
+
+/* Hover Page Preview Popover */
+.hover-pop {
+  position: fixed; z-index: 90; width: 380px; max-height: 300px; overflow: hidden;
+  display: none; flex-direction: column; gap: 7px; padding: 12px 14px;
+  background: var(--bg-secondary); border: 1px solid var(--divider-strong);
+  border-radius: 7px; box-shadow: var(--shadow-pop); pointer-events: none;
+}
+.hover-pop.show { display: flex; }
+
+/* Quick Switcher (Ctrl+O) & Command Palette (Ctrl+P / Ctrl+K) */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.52); z-index: 100;
+  display: none; align-items: flex-start; justify-content: center; padding-top: 12vh;
+}
+.modal-overlay.open { display: flex; }
+.prompt-box {
+  width: min(560px, 92vw); background: var(--bg-secondary);
+  border: 1px solid var(--divider-strong); border-radius: 8px;
+  box-shadow: var(--shadow-pop); overflow: hidden;
+}
+.prompt-input {
+  width: 100%; padding: 12px 14px; border: none; border-bottom: 1px solid var(--divider);
+  background: transparent; color: var(--text-normal); font-size: 13.5px; outline: none; font-family: inherit;
+}
+.prompt-list { max-height: 340px; overflow-y: auto; padding: 5px; }
+.prompt-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 7px 10px; border-radius: 5px; cursor: pointer; font-size: 12.5px;
+}
+.prompt-item:hover, .prompt-item.is-selected { background: var(--bg-modifier-active); color: var(--accent-text); }
+
+.toast {
+  position: fixed; bottom: 32px; right: 16px; z-index: 120;
+  background: var(--bg-surface); border: 1px solid var(--divider-strong);
+  color: var(--text-normal); padding: 7px 12px; border-radius: 6px;
+  font-size: 12px; box-shadow: var(--shadow-pop);
+  opacity: 0; pointer-events: none; transition: opacity 0.16s;
+}
+.toast.show { opacity: 1; }
