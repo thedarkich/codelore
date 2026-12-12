@@ -13,6 +13,7 @@ Upgrades over Phase-3 v1:
 from __future__ import annotations
 
 import ast
+import json
 import math
 import os
 import re
@@ -1042,11 +1043,69 @@ class CodeloreRouter:
             # Relative fallback for unqualified sibling imports
             prefix = importer.rsplit("/", 1)[0].replace("/", ".") if "/" in importer else ""
             while prefix:
-                cand = module_index.get(f"{prefix}.{module}")
-                if cand is not None:
-                    return cand
+                rel_hit = module_index.get(f"{prefix}.{module}")
+                if rel_hit is not None:
+                    return rel_hit
                 prefix = prefix.rsplit(".", 1)[0] if "." in prefix else ""
             return None
+
+        # Load workspace polyglot configs (tsconfig/jsconfig paths + go.mod module prefix)
+        ts_base_url = ""
+        ts_path_aliases: list[tuple[str, list[str]]] = []
+        for cfg_name in ("tsconfig.json", "jsconfig.json"):
+            cfg_file = self.ast.workspace / cfg_name
+            if not cfg_file.is_file():
+                continue
+            try:
+                raw_cfg = cfg_file.read_text(encoding="utf-8", errors="replace")
+                # Strip JSONC // and /* */ comments + trailing commas cleanly
+                no_blk = re.sub(r"/\*[\s\S]*?\*/", "", raw_cfg)
+                no_ln = re.sub(r"(?m)^\s*//.*$", "", no_blk)
+                no_trail = re.sub(r",\s*([}\]])", r"\1", no_ln)
+                parsed_cfg = json.loads(no_trail)
+                if isinstance(parsed_cfg, dict):
+                    co = parsed_cfg.get("compilerOptions")
+                    if isinstance(co, dict):
+                        ts_base_url = str(co.get("baseUrl") or "").strip().strip("./")
+                        raw_paths = co.get("paths")
+                        if isinstance(raw_paths, dict):
+                            for pat, targets in raw_paths.items():
+                                if isinstance(targets, list):
+                                    ts_path_aliases.append(
+                                        (str(pat), [str(t).strip().lstrip("./") for t in targets if t])
+                                    )
+                break
+            except (OSError, json.JSONDecodeError):
+                continue
+
+        go_mod_prefix = ""
+        gomod = self.ast.workspace / "go.mod"
+        if gomod.is_file():
+            try:
+                for raw_ln in gomod.read_text(encoding="utf-8", errors="replace").splitlines():
+                    stripped = raw_ln.strip()
+                    if stripped.startswith("module "):
+                        go_mod_prefix = stripped.split(None, 1)[1].strip().strip('"')
+                        break
+            except OSError:
+                pass
+
+        def _match_ts_target(stem_or_path: str) -> str | None:
+            clean = stem_or_path.strip("/")
+            if not clean:
+                return None
+            if clean in paths:
+                return clean
+            no_ext = (
+                os.path.splitext(clean)[0]
+                if clean.endswith((".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"))
+                else clean
+            )
+            hit = stem_index.get(no_ext)
+            if hit is not None:
+                return hit
+            # Barrel index file fallback (e.g. ./auth -> auth/index.ts)
+            return stem_index.get(f"{no_ext}/index")
 
         def _resolve_polyglot(importer: str, lang: str, imp: dict[str, Any]) -> list[str]:
             module = str(imp.get("module") or "").strip()
@@ -1057,26 +1116,59 @@ class CodeloreRouter:
             if lang in ("javascript", "typescript"):
                 if module.startswith("."):
                     norm = _norm_posix(imp_dir, module)
-                    stem = os.path.splitext(norm)[0] if norm.endswith((".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs")) else norm
-                    hit = stem_index.get(stem) or (norm if norm in paths else None)
+                    hit = _match_ts_target(norm)
                     return [hit] if hit else []
-                # Workspace alias / bare subpath
+                # 1. tsconfig.json / jsconfig.json compilerOptions.paths aliases (e.g. "@/*": ["src/*"])
+                for pat, targets in ts_path_aliases:
+                    if "*" in pat:
+                        pre, suf = pat.split("*", 1)
+                        if module.startswith(pre) and module.endswith(suf):
+                            mid = module[len(pre) : len(module) - len(suf) if suf else len(module)]
+                            for t in targets:
+                                mapped = t.replace("*", mid)
+                                if ts_base_url and not mapped.startswith(ts_base_url + "/"):
+                                    mapped = f"{ts_base_url}/{mapped}"
+                                hit = _match_ts_target(mapped)
+                                if hit:
+                                    return [hit]
+                    elif module == pat:
+                        for t in targets:
+                            mapped = f"{ts_base_url}/{t}" if ts_base_url else t
+                            hit = _match_ts_target(mapped)
+                            if hit:
+                                return [hit]
+                # 2. baseUrl direct resolution
+                if ts_base_url:
+                    hit = _match_ts_target(f"{ts_base_url}/{module}")
+                    if hit:
+                        return [hit]
+                # 3. Fallback workspace alias / bare subpath + barrel index
                 cleaned = module.lstrip("@~/")
+                hit = _match_ts_target(cleaned)
+                if hit:
+                    return [hit]
                 for cand_stem, cand_path in stem_index.items():
-                    if cand_stem == cleaned or cand_stem.endswith("/" + cleaned):
+                    if cand_stem == cleaned or cand_stem.endswith("/" + cleaned) or cand_stem.endswith("/" + cleaned + "/index"):
                         return [cand_path]
                 return []
 
             if lang == "go":
-                # Match directory whose posix path equals or ends with the import path
+                # Strip exact go.mod module prefix when present
+                rel_mod = module
+                if go_mod_prefix and module.startswith(go_mod_prefix + "/"):
+                    rel_mod = module[len(go_mod_prefix) + 1 :]
                 hits: list[str] = []
                 for dpath, dfiles in dir_index.items():
-                    if dpath and (dpath == module or module.endswith("/" + dpath) or dpath.endswith("/" + module)):
+                    if dpath and (
+                        dpath == rel_mod
+                        or rel_mod.endswith("/" + dpath)
+                        or dpath.endswith("/" + rel_mod)
+                    ):
                         hits.extend(f for f in dfiles if f.endswith(".go"))
                 return hits
 
             if lang == "rust":
-                # crate::foo::bar -> foo/bar.rs or foo.rs (anchored at crate src/)
+                # crate::foo::bar -> foo/bar.rs, foo/bar/mod.rs, foo.rs, or foo/mod.rs
                 parts = [seg for seg in module.split("::") if seg]
                 if not parts:
                     return []
@@ -1096,13 +1188,14 @@ class CodeloreRouter:
                     anchor = imp_dir.rsplit("/", 1)[0] if "/" in imp_dir else ""
                 else:
                     return []
-                # Try longest prefix down to 1 segment (last segment is often a struct/fn)
                 for end in range(len(rel_parts), 0, -1):
                     sub = "/".join(rel_parts[:end])
-                    cand = f"{anchor}/{sub}" if anchor else sub
-                    hit = stem_index.get(cand)
-                    if hit is not None:
-                        return [hit]
+                    anchors = [anchor] if anchor else ["", imp_dir]
+                    for anc in anchors:
+                        cand = f"{anc}/{sub}" if anc else sub
+                        hit = stem_index.get(cand) or stem_index.get(f"{cand}/mod")
+                        if hit is not None:
+                            return [hit]
                 return []
 
             if lang in ("java", "kotlin"):

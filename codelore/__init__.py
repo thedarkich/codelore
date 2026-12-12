@@ -3,9 +3,9 @@
 Hybrid Routing via Semantic Compression and AST Sidecars.
 """
 
-__version__ = "2.6.0"
+__version__ = "3.0.0"
 
-from .ast_engine import ASTEngine
+from .ast_engine import ASTEngine, parser_backend_info
 from .diagnostics import (
     architecture_health,
     build_architecture_brief,
@@ -32,6 +32,7 @@ from .review import review_changes
 from .router import CodeloreRouter, FixResult
 from .semantic import SemanticEngine, SemanticResult
 from .symbol_index import CallerRef, SymbolDef, SymbolIndex
+from .vault import get_lore_note, list_lore_notes, load_vault, set_lore_note
 from .web_ui import create_ui_server, serve_ui
 
 try:  # optional module; degrades cleanly if embedding models absent
@@ -68,13 +69,18 @@ __all__ = [
     "export_obsidian_vault",
     "find_cycles",
     "generate_pr_report",
+    "get_lore_note",
     "git_history_analysis",
     "install_github_pr_workflow",
+    "list_lore_notes",
+    "load_vault",
     "pack_workspace",
     "parse_patch",
+    "parser_backend_info",
     "redact_secrets",
     "review_changes",
     "serve_ui",
+    "set_lore_note",
     "trace_flow",
     "__version__",
 ]

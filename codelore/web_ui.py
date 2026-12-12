@@ -13,7 +13,7 @@ Endpoints (JSON API + self-contained single-page HTML):
     GET  /api/trace     Shortest execution/import path or downstream call tree
     GET  /api/search    Live inverted BM25F + PageRank search + cAST previews
     GET  /api/file      AST skeleton, cAST chunks, dependencies, blast radius & lore note
-    GET  /api/preview   Lightweight Obsidian-style Hover Page Preview for any file
+    GET  /api/preview   Lightweight Hover Page Preview for any file
     GET  /api/vault     Persistent bookmarks & file-attached Markdown lore notes
     POST /api/vault/bookmark  Toggle bookmark on a workspace file
     POST /api/vault/note      Save/update Markdown lore note for a workspace file
@@ -21,15 +21,15 @@ Endpoints (JSON API + self-contained single-page HTML):
     GET  /api/impact    Multi-hop blast-radius impact analysis
     GET  /api/pack      Query-focused or custom-file context pack with secret redaction
     GET  /api/diff      Git working-tree diff impact (when in a git repo)
-    GET  /api/poll      Lightweight live-sync file watcher check
-    GET  /api/canvas    Load Obsidian JSON Canvas 1.0 spatial architecture board
+    GET  /api/poll      Lightweight debounced live-sync file watcher check
+    GET  /api/canvas    Load JSON Canvas 1.0 spatial architecture board
     POST /api/canvas    Save spatial architecture board to .codelore_cache/canvas.json
     GET  /api/clients   Detect installed local CLIs/editors and list 10 supported clients
-    GET  /api/bases     Obsidian Bases sortable/filterable properties table for all files
+    GET  /api/bases     Vault Bases sortable/filterable properties table for all files
     GET  /api/review    Deterministic zero-LLM pre-PR code review over git diff
-    POST /api/export-obsidian  Export native Obsidian Vault (.md + YAML + .canvas)
+    POST /api/export-obsidian  Export portable Markdown Vault (.md + YAML + .canvas)
     POST /api/rescan    Incremental AST rescan
-    POST /api/mcp/call  Invoke any of the 17 MCP tools live against workspace
+    POST /api/mcp/call  Invoke any of the 18 MCP tools live against workspace
     POST /api/setup     Generate or write native MCP config for any of 10 clients
 """
 from __future__ import annotations
@@ -45,6 +45,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
+from .ast_engine import parser_backend_info
 from .diagnostics import architecture_health, build_deep_wiki, redact_secrets, trace_flow
 from .integrations import (
     SUPPORTED_CLIENTS,
@@ -58,6 +59,7 @@ from .pack import pack_workspace
 from .review import review_changes
 from .router import CodeloreRouter, _is_test_path
 from .symbol_index import SymbolIndex
+from .vault import load_vault, save_vault
 from .web_ui_html import OBSERVATORY_HTML
 
 DEFAULT_UI_HOST = "127.0.0.1"
@@ -79,6 +81,7 @@ class ObservatoryState:
         self._vault_path = self.workspace / ".codelore_cache" / "vault.json"
         self._canvas_path = self.workspace / ".codelore_cache" / "canvas.json"
         self._revision = 0
+        self._last_poll_ts = 0.0
         self._last_mtime_sig: dict[str, tuple[int, int]] = {}
         self.rescan(force=False)
         self._last_mtime_sig = self._snapshot_mtimes()
@@ -94,9 +97,19 @@ class ObservatoryState:
                 continue
         return sig
 
-    def poll_changes(self) -> dict[str, Any]:
-        """Lightweight live-sync check: rescans incrementally if any file changed on disk."""
+    def poll_changes(self, *, min_interval_sec: float = 0.0) -> dict[str, Any]:
+        """Lightweight live-sync check: rescans incrementally if files changed."""
         with self._lock:
+            now = time.monotonic()
+            if min_interval_sec > 0.0 and self._last_poll_ts and (now - self._last_poll_ts) < min_interval_sec:
+                return {
+                    "changed": False,
+                    "revision": self._revision,
+                    "parsed": 0,
+                    "scan_ms": 0.0,
+                    "debounced": True,
+                }
+            self._last_poll_ts = now
             cur = self._snapshot_mtimes()
             if cur != self._last_mtime_sig:
                 self._last_mtime_sig = cur
@@ -225,23 +238,10 @@ class ObservatoryState:
             return export_obsidian_vault(self.workspace, target)
 
     def _load_vault(self) -> dict[str, Any]:
-        if self._vault_path.is_file():
-            try:
-                data = json.loads(self._vault_path.read_text(encoding="utf-8"))
-                if isinstance(data, dict):
-                    bms = data.get("bookmarks")
-                    notes = data.get("notes")
-                    return {
-                        "bookmarks": [str(x) for x in bms] if isinstance(bms, list) else [],
-                        "notes": {str(k): str(v) for k, v in notes.items()} if isinstance(notes, dict) else {},
-                    }
-            except (OSError, json.JSONDecodeError):
-                pass
-        return {"bookmarks": [], "notes": {}}
+        return load_vault(self.workspace)
 
     def _save_vault(self, data: dict[str, Any]) -> None:
-        self._vault_path.parent.mkdir(parents=True, exist_ok=True)
-        self._vault_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        save_vault(self.workspace, data)
 
     def vault_state(self) -> dict[str, Any]:
         with self._lock:
@@ -460,6 +460,7 @@ class ObservatoryState:
                 "workspace": str(self.workspace),
                 "workspace_name": self.workspace.name,
                 "ranking_mode": self.router.ranking_mode,
+                "parser_backend": parser_backend_info(),
                 "stats": {
                     "files": len(skels),
                     "edges": len(edges),
@@ -870,7 +871,8 @@ def _make_handler(state: ObservatoryState) -> type[BaseHTTPRequestHandler]:
                     self._send_json(state.vault_state())
                     return
                 if route == "/api/poll":
-                    self._send_json(state.poll_changes())
+                    debounce = 1.0 if _param("debounce", "0") in ("1", "true", "yes") else 0.0
+                    self._send_json(state.poll_changes(min_interval_sec=debounce))
                     return
                 if route == "/api/canvas":
                     reset = _param("reset", "0") in ("1", "true", "yes")

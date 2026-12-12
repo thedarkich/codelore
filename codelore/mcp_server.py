@@ -29,6 +29,7 @@ from .patch import FilePatch, Hunk, apply_patch, parse_patch
 from .review import review_changes
 from .router import CodeloreRouter
 from .symbol_index import SymbolIndex
+from .vault import get_lore_note, list_lore_notes, load_vault, set_lore_note
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 
@@ -123,7 +124,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
         "name": "codelore_callers",
         "description": (
             "Find callers, subclasses, imports, and cross-file references to a symbol "
-            "across the workspace using the AST sidecar symbol graph."
+            "across the workspace with scope-aware confidence ranking (high/medium/low)."
         ),
         "inputSchema": {
             "type": "object",
@@ -131,6 +132,15 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 "symbol": {
                     "type": "string",
                     "description": "Function, method, or class name to find callers for.",
+                },
+                "defined_in": {
+                    "type": "string",
+                    "description": "Optional workspace-relative defining file to disambiguate same-name symbols via the import graph.",
+                },
+                "exclude_ambiguous": {
+                    "type": "boolean",
+                    "description": "Drop low-confidence same-name collisions in unrelated modules when defined_in is given (default false).",
+                    "default": False,
                 },
                 "limit": {
                     "type": "integer",
@@ -442,7 +452,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
     {
         "name": "codelore_export_obsidian",
         "description": (
-            "Export the entire repository as a native Obsidian Vault folder (.md file notes with "
+            "Export the entire repository as a portable Markdown Knowledge Vault (.md file notes with "
             "YAML properties, [[wikilinks]], Lore Notes, Home.md MOC, and Architecture.canvas JSON Canvas 1.0)."
         ),
         "inputSchema": {
@@ -452,6 +462,33 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                     "type": "string",
                     "description": "Target directory inside workspace (default '.codelore_obsidian_vault').",
                     "default": ".codelore_obsidian_vault",
+                },
+            },
+        },
+    },
+    {
+        "name": "codelore_lore",
+        "description": (
+            "Shared Human <-> AI persistent memory vault (.codelore_cache/vault.json). "
+            "List, read, or write persistent Markdown Lore Notes (supporting [[file.py]] wikilinks) "
+            "attached to workspace files so humans and AI agents share architectural invariants across sessions."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["list", "get", "set", "delete"],
+                    "description": "Operation: list all notes/bookmarks, get one note, set/update a note, or delete.",
+                    "default": "list",
+                },
+                "path": {
+                    "type": "string",
+                    "description": "Workspace-relative file path (required for get/set/delete).",
+                },
+                "note": {
+                    "type": "string",
+                    "description": "Markdown Lore Note text (for action='set').",
                 },
             },
         },
@@ -499,6 +536,7 @@ class MCPServer:
         self._ensure_index(rescan=bool(args.get("rescan", False)))
         top_k = max(1, min(20, int(args.get("top_k", 5))))
         ranked = self.router.rank(query)[:top_k]
+        vault_notes: dict[str, str] = load_vault(self.workspace).get("notes") or {}
         payload = {
             "query": query,
             "ranking_mode": self.router.ranking_mode,
@@ -511,6 +549,7 @@ class MCPServer:
                     "matches": r.matches[:10],
                     "language": r.skeleton.get("language", "python"),
                     "summary": r.semantic.get("summary") if r.semantic else None,
+                    "lore_note": vault_notes.get(r.path) or None,
                     "classes": [c.get("name") for c in (r.skeleton.get("classes") or [])[:15]],
                     "functions": [f.get("name") for f in (r.skeleton.get("functions") or [])[:20]],
                 }
@@ -539,8 +578,19 @@ class MCPServer:
         if not symbol:
             raise ValueError("symbol is required")
         limit = max(1, min(100, int(args.get("limit", 30))))
-        idx = self._symbol_index()
-        refs = idx.find_callers(symbol, limit=limit)
+        defined_in = str(args.get("defined_in") or "").strip() or None
+        exclude_ambiguous = bool(args.get("exclude_ambiguous", False))
+        self._ensure_index()
+        skels = self.router.ast.all_skeletons()
+        graph = self.router._build_import_graph(skels)
+        idx = SymbolIndex.from_skeletons(skels)
+        refs = idx.find_callers(
+            symbol,
+            limit=limit,
+            defined_in=defined_in,
+            import_graph=graph,
+            exclude_ambiguous=exclude_ambiguous,
+        )
         return json.dumps(
             {"symbol": symbol, "count": len(refs), "callers": [r.to_dict() for r in refs]},
             indent=2,
@@ -811,6 +861,26 @@ class MCPServer:
         res = export_obsidian_vault(self.workspace, target)
         return json.dumps(res, indent=2, ensure_ascii=False)
 
+    def _tool_lore(self, args: dict[str, Any]) -> str:
+        action = str(args.get("action") or "list").strip().lower()
+        relpath = str(args.get("path") or "").strip().replace("\\", "/")
+        if action == "list":
+            return json.dumps(list_lore_notes(self.workspace), indent=2, ensure_ascii=False)
+        if not relpath:
+            raise ValueError(f"path is required for action={action!r}")
+        if action == "get":
+            return json.dumps(
+                {"path": relpath, "note": get_lore_note(self.workspace, relpath)},
+                indent=2,
+                ensure_ascii=False,
+            )
+        if action == "set":
+            note = str(args.get("note") or "")
+            return json.dumps(set_lore_note(self.workspace, relpath, note), indent=2, ensure_ascii=False)
+        if action == "delete":
+            return json.dumps(set_lore_note(self.workspace, relpath, ""), indent=2, ensure_ascii=False)
+        raise ValueError(f"unsupported action {action!r}; expected list, get, set, or delete")
+
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Dispatch one MCP tools/call invocation."""
         handlers = {
@@ -831,6 +901,7 @@ class MCPServer:
             "codelore_pr_report": self._tool_pr_report,
             "codelore_review": self._tool_review,
             "codelore_export_obsidian": self._tool_export_obsidian,
+            "codelore_lore": self._tool_lore,
         }
         handler = handlers.get(name)
         if handler is None:

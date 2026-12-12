@@ -414,7 +414,8 @@ def git_history_analysis(
 
 def git_churn(workspace: str | Path, *, max_commits: int = 200) -> dict[str, int]:
     """Count recent git commits touching each workspace-relative file."""
-    return dict(git_history_analysis(workspace, max_commits=max_commits)["churn"])
+    raw = git_history_analysis(workspace, max_commits=max_commits)["churn"]
+    return {str(k): int(v) for k, v in raw.items()}
 
 
 def compute_hotspots(
@@ -721,7 +722,7 @@ def build_architecture_brief(
             if cd and cd != cs:
                 inter_edges[(cs, cd)] += 1
 
-    cluster_edges = [
+    cluster_edges: list[dict[str, Any]] = [
         {"source": s, "target": t, "weight": w}
         for (s, t), w in sorted(inter_edges.items(), key=lambda kv: (-kv[1], kv[0]))
     ]
@@ -754,7 +755,7 @@ def build_architecture_brief(
             mermaid_lines.append(f'  {nid}["{label}"]')
         for e in cluster_edges[:32]:
             mermaid_lines.append(
-                f"  {_mermaid_id(e['source'])} -->|{e['weight']}| {_mermaid_id(e['target'])}"
+                f"  {_mermaid_id(str(e['source']))} -->|{e['weight']}| {_mermaid_id(str(e['target']))}"
             )
 
     mermaid = "\n".join(mermaid_lines)
@@ -966,8 +967,8 @@ def build_deep_wiki(
     """Build a structured, multi-page living DeepWiki with guided onboarding order."""
     ws_name = Path(workspace).resolve().name or "workspace"
     pr = pagerank or {}
-    layers = (health or {}).get("layers") or compute_layers(skeletons.keys(), import_graph)
-    arch = (health or {}).get("architecture") or build_architecture_brief(
+    layers: dict[str, int] = (health or {}).get("layers") or compute_layers(skeletons.keys(), import_graph)
+    arch: dict[str, Any] = (health or {}).get("architecture") or build_architecture_brief(
         workspace, skeletons, import_graph, pagerank=pr
     )
 
@@ -1040,7 +1041,7 @@ def build_deep_wiki(
         mod_entries: list[dict[str, Any]] = []
         for rel in files[:25]:
             sk = skeletons[rel]
-            defs = [
+            mod_defs: list[dict[str, Any]] = [
                 {
                     "name": d.qualname,
                     "kind": d.kind,
@@ -1058,7 +1059,7 @@ def build_deep_wiki(
                     "in_degree": in_deg.get(rel, 0),
                     "out_degree": sum(1 for d in import_graph.get(rel, ()) if d in skeletons),
                     "summary": _first_doc(rel),
-                    "symbols": defs,
+                    "symbols": mod_defs,
                 }
             )
         pages.append(
@@ -1266,17 +1267,17 @@ def trace_flow(
     # Mode B: Downstream execution / dependency tree from source
     visited_depth: dict[str, int] = dict.fromkeys(src_files, 0)
     q: deque[tuple[str, int]] = deque((s, 0) for s in src_files)
-    sub_edges = []
-    seen_e = set()
+    down_edges: list[dict[str, str]] = []
+    seen_down: set[tuple[str, str]] = set()
 
     while q:
         cur, d = q.popleft()
         if d >= depth_cap:
             continue
         for nxt in sorted(adj.get(cur, ())):
-            if (cur, nxt) not in seen_e and len(seen_e) < 60:
-                seen_e.add((cur, nxt))
-                sub_edges.append(
+            if (cur, nxt) not in seen_down and len(seen_down) < 60:
+                seen_down.add((cur, nxt))
+                down_edges.append(
                     {"source": cur, "target": nxt, "kind": edge_kind.get((cur, nxt), "import")}
                 )
             if nxt not in visited_depth:
@@ -1292,11 +1293,11 @@ def trace_flow(
         u for u, dsts in adj.items() if any(s in dsts for s in src_files) and u not in src_files
     )
 
-    m_lines = ["flowchart LR"]
+    down_mermaid = ["flowchart LR"]
     for n in sorted(visited_depth):
-        m_lines.append(f'  {_mermaid_id(n)}["{n}"]')
-    for e in sub_edges[:40]:
-        m_lines.append(f"  {_mermaid_id(e['source'])} -->|{e['kind']}| {_mermaid_id(e['target'])}")
+        down_mermaid.append(f'  {_mermaid_id(n)}["{n}"]')
+    for e in down_edges[:40]:
+        down_mermaid.append(f"  {_mermaid_id(e['source'])} -->|{e['kind']}| {_mermaid_id(e['target'])}")
 
     return {
         "mode": "downstream",
@@ -1307,7 +1308,7 @@ def trace_flow(
         "found": True,
         "levels": dict(levels),
         "upstream": upstream[:20],
-        "subgraph_nodes": sorted(visited_depth.keys()),
-        "subgraph_edges": sub_edges,
-        "mermaid": "\n".join(m_lines),
+        "subgraph_nodes": sorted(visited_depth),
+        "subgraph_edges": down_edges,
+        "mermaid": "\n".join(down_mermaid),
     }

@@ -458,6 +458,122 @@ _RUST_MOD_RE = re.compile(r"^\s*(?:pub\s+)?mod\s+([A-Za-z_]\w*)\s*;", re.MULTILI
 _JAVA_IMPORT_RE = re.compile(r"^\s*import\s+(?:static\s+)?([A-Za-z_][\w.]*)\s*;?", re.MULTILINE)
 _C_INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
 _GENERIC_CALL_RE = re.compile(r"\b([A-Za-z_]\w{2,})\s*\(")
+_JS_ARROW_FUNC_RE = re.compile(
+    r"^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_]\w*)\s*(?::[^=\n]+)?=\s*(?:async\s+)?(\([^)]*\))\s*(?::[^=>\n]+)?=>",
+    re.MULTILINE,
+)
+
+_TS_BACKEND_CACHE: dict[str, Any] = {"checked": False, "get_parser": None}
+
+
+def parser_backend_info() -> dict[str, Any]:
+    """Report active AST parsing backend (stdlib ast + optional tree-sitter)."""
+    if not _TS_BACKEND_CACHE["checked"]:
+        _TS_BACKEND_CACHE["checked"] = True
+        for mod_name in ("tree_sitter_language_pack", "tree_sitter_languages"):
+            try:
+                mod = __import__(mod_name)
+                fn = getattr(mod, "get_parser", None)
+                if callable(fn):
+                    _TS_BACKEND_CACHE["get_parser"] = fn
+                    _TS_BACKEND_CACHE["provider"] = mod_name
+                    break
+            except Exception:
+                continue
+    has_ts = _TS_BACKEND_CACHE.get("get_parser") is not None
+    return {
+        "python": "stdlib.ast",
+        "polyglot": f"tree-sitter ({_TS_BACKEND_CACHE.get('provider')})" if has_ts else "builtin-outline",
+        "tree_sitter_available": has_ts,
+    }
+
+
+def _try_treesitter_outline(skeleton: dict[str, Any], source: str, language: str) -> bool:
+    """Use optional tree-sitter CST extraction when installed; return False to use builtin outline."""
+    info = parser_backend_info()
+    get_parser = _TS_BACKEND_CACHE.get("get_parser") if info["tree_sitter_available"] else None
+    if not callable(get_parser):
+        return False
+    lang_map = {
+        "typescript": "typescript",
+        "javascript": "javascript",
+        "go": "go",
+        "rust": "rust",
+        "java": "java",
+        "c": "c",
+        "cpp": "cpp",
+    }
+    ts_lang = lang_map.get(language)
+    if not ts_lang:
+        return False
+    try:
+        parser = get_parser(ts_lang)
+        tree = parser.parse(source.encode("utf-8", errors="replace"))
+        root = tree.root_node
+    except Exception:
+        return False
+
+    func_types = {
+        "function_declaration",
+        "function_definition",
+        "method_declaration",
+        "method_definition",
+        "function_item",
+    }
+    class_types = {
+        "class_declaration",
+        "class_definition",
+        "interface_declaration",
+        "type_declaration",
+        "struct_item",
+        "enum_item",
+        "trait_item",
+    }
+    seen_fn: set[str] = set()
+    seen_cls: set[str] = set()
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        ntype = str(getattr(node, "type", ""))
+        if ntype in func_types or ntype in class_types:
+            name_node = node.child_by_field_name("name")
+            if name_node is not None:
+                name = source[name_node.start_byte : name_node.end_byte].strip()
+                s_line = int(node.start_point[0]) + 1
+                e_line = int(node.end_point[0]) + 1
+                if ntype in func_types and name and name not in seen_fn:
+                    seen_fn.add(name)
+                    skeleton["functions"].append(
+                        {
+                            "name": name,
+                            "signature": "(...)",
+                            "doc": "",
+                            "line": s_line,
+                            "lineno": s_line,
+                            "end_lineno": e_line,
+                            "type": "function",
+                        }
+                    )
+                elif ntype in class_types and name and name not in seen_cls:
+                    seen_cls.add(name)
+                    skeleton["classes"].append(
+                        {
+                            "name": name,
+                            "doc": "",
+                            "line": s_line,
+                            "lineno": s_line,
+                            "end_lineno": e_line,
+                            "bases": [],
+                            "methods": [],
+                            "type": "class",
+                        }
+                    )
+        for child in reversed(getattr(node, "children", ())):
+            stack.append(child)
+
+    skeleton["imports"] = _extract_polyglot_imports(source, language)
+    skeleton["parser_backend"] = "tree-sitter"
+    return bool(skeleton["functions"] or skeleton["classes"])
 
 
 def _extract_polyglot_imports(source: str, language: str) -> list[dict[str, Any]]:
@@ -567,7 +683,9 @@ def _find_brace_end_line(source: str, open_pos: int, start_line: int) -> int:
 def _generic_outline(
     skeleton: dict[str, Any], source: str, relpath: str, language: str
 ) -> None:
-    """Deterministic brace-language outline: imports, functions, classes, variables, refs."""
+    """Deterministic brace-language outline: optional tree-sitter CST or builtin outline."""
+    if _try_treesitter_outline(skeleton, source, language):
+        return
     skeleton["imports"] = _extract_polyglot_imports(source, language)
 
     seen_functions: set[str] = set()
@@ -593,6 +711,27 @@ def _generic_outline(
                 "type": "function",
             }
         )
+    if language in ("javascript", "typescript"):
+        for m in _JS_ARROW_FUNC_RE.finditer(source):
+            pos = m.start(0)
+            name = m.group(1)
+            signature = m.group(2)
+            if name in _BRACE_LANG_KEYWORDS or name in seen_functions:
+                continue
+            seen_functions.add(name)
+            start_line = source.count("\n", 0, pos) + 1
+            end_line = _find_brace_end_line(source, m.end(2), start_line)
+            skeleton["functions"].append(
+                {
+                    "name": name,
+                    "signature": signature.strip(),
+                    "doc": "",
+                    "line": start_line,
+                    "lineno": start_line,
+                    "end_lineno": end_line,
+                    "type": "function",
+                }
+            )
     if language in _END_BODY_LANGUAGES:
         for line_no, name in (
             (m.start(0), m.group(1)) for m in _END_LANG_FUNC_RE.finditer(source)
@@ -679,14 +818,14 @@ def _json_outline(skeleton: dict[str, Any], source: str) -> None:
         skeleton["parse_error"] = f"ValueError: {exc}"
         return
     if isinstance(data, dict):
-        for key in list(data.keys())[:200]:
+        for key in list(data)[:200]:
             skeleton["variables"].append(
                 {"name": str(key), "type": "key", "line": 1}
             )
     elif isinstance(data, list) and data:
         first = data[0]
         if isinstance(first, dict):
-            for key in list(first.keys())[:200]:
+            for key in list(first)[:200]:
                 skeleton["variables"].append(
                     {"name": str(key), "type": "field", "line": 1}
                 )
@@ -798,6 +937,20 @@ def load_cache(cache_path: Path) -> dict[str, Any]:
 def save_cache(cache_path: Path, cache: dict[str, Any]) -> None:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write_json(cache_path, cache)
+
+
+def _hash_from_raw(abs_path_str: str, mtime_ns: int, size: int, raw: bytes) -> str:
+    """Compute the same deterministic fingerprint as :func:`_hash_file` from already-read bytes."""
+    h = hashlib.sha256()
+    h.update(abs_path_str.encode("utf-8"))
+    h.update(str(mtime_ns).encode("ascii"))
+    h.update(str(size).encode("ascii"))
+    if len(raw) <= 4096:
+        h.update(raw)
+    else:
+        h.update(raw[:4096])
+        h.update(raw[-4096:])
+    return h.hexdigest()
 
 
 def _hash_file(path: Path) -> str:
@@ -934,13 +1087,38 @@ class ASTEngine:
         files_map: dict[str, Any] = cache["files"]
         seen: set[str] = set()
         report = ScanReport(workspace=str(self.workspace), cache_path=str(self.cache_file))
+        now_ns = time.time_ns()
 
         for src in self._iter_source_files():
             rel = src.relative_to(self.workspace).as_posix()
             seen.add(rel)
             try:
-                file_hash = _hash_file(src)
+                st = src.stat()
                 cached_entry = files_map.get(rel)
+                # Fast-path (racy-git safe): skip opening untouched files older than 2s
+                # when (mtime_ns, size) match the cached skeleton verbatim.
+                if (
+                    not force
+                    and not schema_stale
+                    and cached_entry
+                    and cached_entry.get("schema") == SCHEMA_VERSION
+                    and cached_entry.get("mtime_ns") == st.st_mtime_ns
+                    and cached_entry.get("size") == st.st_size
+                    and (now_ns - st.st_mtime_ns) > 2_000_000_000
+                ):
+                    report.cached += 1
+                    report.files.append(
+                        FileResult(
+                            path=rel,
+                            status="cached",
+                            hash=str(cached_entry.get("hash") or ""),
+                            symbol_count=self._symbol_count(cached_entry),
+                        )
+                    )
+                    continue
+
+                raw = src.read_bytes()
+                file_hash = _hash_from_raw(str(src), st.st_mtime_ns, st.st_size, raw)
                 if (
                     not force
                     and not schema_stale
@@ -948,23 +1126,27 @@ class ASTEngine:
                     and cached_entry.get("hash") == file_hash
                     and cached_entry.get("schema") == SCHEMA_VERSION
                 ):
+                    cached_entry["mtime_ns"] = st.st_mtime_ns
                     report.cached += 1
                     report.files.append(
-                        FileResult(path=rel, status="cached", hash=file_hash,
-                                   symbol_count=self._symbol_count(cached_entry))
+                        FileResult(
+                            path=rel,
+                            status="cached",
+                            hash=file_hash,
+                            symbol_count=self._symbol_count(cached_entry),
+                        )
                     )
                     continue
 
                 try:
-                    source = src.read_text(encoding="utf-8")
+                    source = raw.decode("utf-8")
                     encoding_used = "utf-8"
                 except UnicodeDecodeError:
-                    source = src.read_text(encoding="utf-8", errors="replace")
+                    source = raw.decode("utf-8", errors="replace")
                     encoding_used = "utf-8-replace"
                 # Windows editors sometimes save a UTF-8 BOM; ast.parse treats
                 # U+FEFF as a syntax error - strip it before parsing.
                 source = source.lstrip("\ufeff")
-                st = src.stat()
                 ext = os.path.splitext(src.name)[1].lower()
                 language = LANGUAGE_EXTENSIONS[ext]
                 skeleton = extract_skeleton_for_language(
@@ -976,6 +1158,7 @@ class ASTEngine:
                     encoding=encoding_used,
                     language=language,
                 )
+                skeleton["mtime_ns"] = st.st_mtime_ns
                 files_map[rel] = skeleton
                 status = "error" if skeleton["parse_error"] else "parsed"
                 if status == "error":

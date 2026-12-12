@@ -1030,11 +1030,11 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
             </div>
           </div>
 
-          <!-- 8. MCP CONNECT (17 TOOLS, 10 CLIENTS) & GIT DIFF VIEW -->
+          <!-- 8. MCP CONNECT (18 TOOLS, 10 CLIENTS) & GIT DIFF VIEW -->
           <div class="leaf-view" id="lv-mcp">
             <div class="page-flat">
               <h1 class="pf-h1">MCP Server, Clients &amp; Git Diff</h1>
-              <p class="pf-sub">17 zero-dependency MCP tools ready for VS Code, Claude Code, Cursor, Codex, Gemini CLI, Windsurf, Zed, Cline, OpenCode, and Antigravity.</p>
+              <p class="pf-sub">18 zero-dependency MCP tools (including shared Lore Memory) ready for VS Code, Claude Code, Cursor, Codex, Gemini CLI, Windsurf, Zed, Cline, OpenCode, and Antigravity.</p>
               <div id="detectedClients" class="detected-strip"></div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:22px">
                 <div>
@@ -1063,7 +1063,7 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
                   <div id="diffPanel"></div>
                 </div>
               </div>
-              <div class="doc-sec-title"><span>Live 17-Tool Playground</span><span id="mcpLatTxt" style="font-family:var(--font-mono);font-size:11px">idle</span></div>
+              <div class="doc-sec-title"><span>Live 18-Tool Playground</span><span id="mcpLatTxt" style="font-family:var(--font-mono);font-size:11px">idle</span></div>
               <div style="display:grid;grid-template-columns:220px 1fr auto;gap:8px;margin-bottom:6px">
                 <select class="flat-select" id="mcpToolSelect" style="font-family:var(--font-mono)"></select>
                 <input class="flat-input" id="mcpToolArgs" value="{}" style="font-family:var(--font-mono)" />
@@ -1881,22 +1881,83 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
         n.x = Math.cos(a) * rad; n.y = Math.sin(a) * rad; n.vx = 0; n.vy = 0;
       }
     });
-    runForceSteps(vis, 210); S.simTicks = 24;
+    const warmup = vis.length > 300 ? 85 : vis.length > 120 ? 140 : 210;
+    runForceSteps(vis, warmup); S.simTicks = vis.length > 400 ? 12 : 24;
+  }
+
+  // Barnes-Hut Quadtree O(n log n) Force Layout (scales smoothly to 2,000+ files)
+  function qtMake(cx, cy, half) {
+    return { cx, cy, half, mass: 0, mx: 0, my: 0, body: null, ch: null };
+  }
+  function qtSubIndex(q, x, y) { return (x >= q.cx ? 1 : 0) + (y >= q.cy ? 2 : 0); }
+  function qtInsert(q, n, depth) {
+    if (q.mass === 0) { q.body = n; q.mass = 1; q.mx = n.x; q.my = n.y; return; }
+    if (depth >= 14) {
+      const m = q.mass + 1;
+      q.mx = (q.mx * q.mass + n.x) / m; q.my = (q.my * q.mass + n.y) / m;
+      q.mass = m; q.body = null; return;
+    }
+    if (!q.ch) {
+      const h2 = q.half * 0.5;
+      q.ch = [
+        qtMake(q.cx - h2, q.cy - h2, h2), qtMake(q.cx + h2, q.cy - h2, h2),
+        qtMake(q.cx - h2, q.cy + h2, h2), qtMake(q.cx + h2, q.cy + h2, h2)
+      ];
+      if (q.body) { const old = q.body; q.body = null; qtInsert(q.ch[qtSubIndex(q, old.x, old.y)], old, depth + 1); }
+    }
+    qtInsert(q.ch[qtSubIndex(q, n.x, n.y)], n, depth + 1);
+    const m = q.mass + 1;
+    q.mx = (q.mx * q.mass + n.x) / m; q.my = (q.my * q.mass + n.y) / m;
+    q.mass = m;
+  }
+  function qtBuild(vis) {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const n of vis) {
+      if (n.x < minX) minX = n.x; if (n.x > maxX) maxX = n.x;
+      if (n.y < minY) minY = n.y; if (n.y > maxY) maxY = n.y;
+    }
+    const half = Math.max(64, (maxX - minX) * 0.52, (maxY - minY) * 0.52);
+    const root = qtMake((minX + maxX) * 0.5, (minY + maxY) * 0.5, half);
+    for (const n of vis) qtInsert(root, n, 0);
+    return root;
+  }
+  function qtApplyForce(q, a, theta, repel) {
+    if (!q || q.mass === 0) return;
+    if (!q.ch && q.body === a) return;
+    const dx = a.x - q.mx, dy = a.y - q.my, d2 = dx * dx + dy * dy + 0.01, d = Math.sqrt(d2);
+    if (!q.ch || (q.half * 2) / d < theta) {
+      let f = (repel * q.mass) / d2;
+      if (!q.ch && q.body) {
+        const minSep = a.r + q.body.r + 88;
+        if (d < minSep) f += (minSep - d) * 0.28;
+      }
+      a.vx += (dx / d) * f; a.vy += (dy / d) * f;
+      return;
+    }
+    for (let i = 0; i < 4; i++) if (q.ch[i].mass > 0) qtApplyForce(q.ch[i], a, theta, repel);
   }
 
   function runForceSteps(vis, steps) {
+    if (vis.length < 2) return;
     const idSet = new Set(vis.map(n => n.id)), ve = S.edges.filter(e => idSet.has(e.source) && idSet.has(e.target));
+    const repel = S.repelForce * 1.45;
+    const useQuad = vis.length > 40;
+    const theta = 0.72;
     for (let s = 0; s < steps; s++) {
-      // Pairwise repulsion + spacious label-clearing collision cushion
-      for (let i = 0; i < vis.length; i++) {
-        const a = vis[i];
-        for (let j = i + 1; j < vis.length; j++) {
-          const b = vis[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.01, d = Math.sqrt(d2);
-          const minSep = a.r + b.r + 88;
-          let f = (S.repelForce * 1.45) / d2;
-          if (d < minSep) f += (minSep - d) * 0.28;
-          const fx = (dx / d) * f, fy = (dy / d) * f;
-          a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy;
+      if (useQuad) {
+        const root = qtBuild(vis);
+        for (let i = 0; i < vis.length; i++) qtApplyForce(root, vis[i], theta, repel);
+      } else {
+        for (let i = 0; i < vis.length; i++) {
+          const a = vis[i];
+          for (let j = i + 1; j < vis.length; j++) {
+            const b = vis[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.01, d = Math.sqrt(d2);
+            const minSep = a.r + b.r + 88;
+            let f = repel / d2;
+            if (d < minSep) f += (minSep - d) * 0.28;
+            const fx = (dx / d) * f, fy = (dy / d) * f;
+            a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy;
+          }
         }
       }
       // Delicate spring links pulling connected modules into organic radial neighborhoods
@@ -2030,7 +2091,8 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
       }
     }
 
-    // Calm Silver-Slate Degree-Scaled Nodes + Clean Small Typography
+    // Calm Silver-Slate Degree-Scaled Nodes + Spatial Label Collision Culling
+    const labelQueue = [];
     for (const n of vis) {
       const inFocus = !focusInfo || focusInfo.set.has(n.id);
       const isMain = focusInfo && n.id === focusInfo.focus;
@@ -2040,14 +2102,36 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
       ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
       ctx.fillStyle = col; ctx.fill();
       if (isMain) { ctx.strokeStyle = isLight ? '#0f172a' : '#e2e8f0'; ctx.lineWidth = 1.5 / Math.sqrt(S.cam.zoom); ctx.stroke(); }
-
+      ctx.restore();
       if (S.cam.zoom >= S.textFade || n.is_index || isMain || (focusInfo && inFocus)) {
-        const fs = n.is_index ? 11.5 : 10.2;
-        ctx.font = `${(isMain || n.is_index) ? 600 : 400} ${fs}px -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.fillStyle = isMain ? (isLight ? '#0f172a' : '#ffffff') : (isLight ? '#475569' : 'rgba(218,222,230,0.82)');
-        ctx.fillText(n.label, n.x, n.y + n.r + 12.5);
+        const prio = (isMain ? 1e6 : 0) + (n.is_index ? 5e5 : 0) + ((focusInfo && inFocus) ? 1e4 : 0) + (n.in_degree + n.out_degree) * 10;
+        labelQueue.push({ n, isMain, inFocus, alpha, prio });
       }
+    }
+    labelQueue.sort((a, b) => b.prio - a.prio);
+    const placedBoxes = [];
+    for (const item of labelQueue) {
+      const { n, isMain, inFocus, alpha } = item;
+      const fs = n.is_index ? 11.5 : 10.2;
+      const mustDraw = isMain || n.is_index || (focusInfo && inFocus);
+      const lx = n.x * S.cam.zoom + S.cam.x;
+      const ly = (n.y + n.r + 12.5) * S.cam.zoom + S.cam.y;
+      const hw = Math.max(24, n.label.length * fs * 0.30 * S.cam.zoom);
+      const hh = (fs * 0.65) * S.cam.zoom;
+      if (!mustDraw) {
+        let hit = false;
+        for (let i = 0; i < placedBoxes.length; i++) {
+          const b = placedBoxes[i];
+          if (Math.abs(lx - b.x) < (hw + b.hw) && Math.abs(ly - b.y) < (hh + b.hh)) { hit = true; break; }
+        }
+        if (hit) continue;
+      }
+      placedBoxes.push({ x: lx, y: ly, hw, hh });
+      ctx.save(); ctx.globalAlpha = alpha;
+      ctx.font = `${(isMain || n.is_index) ? 600 : 400} ${fs}px -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isMain ? (isLight ? '#0f172a' : '#ffffff') : (isLight ? '#475569' : 'rgba(218,222,230,0.82)');
+      ctx.fillText(n.label, n.x, n.y + n.r + 12.5);
       ctx.restore();
     }
     ctx.restore();
@@ -3044,7 +3128,8 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
       codelore_patch: { path: f, search: '', replace: '', dry_run: true },
       codelore_pr_report: { fail_on_secrets: false, fail_on_cycles: false, min_health: 0 },
       codelore_review: { base_ref: '', strict: false, format: 'markdown' },
-      codelore_export_obsidian: { output_dir: '.codelore_obsidian_vault' }
+      codelore_export_obsidian: { output_dir: '.codelore_obsidian_vault' },
+      codelore_lore: { action: 'list' }
     };
     $('mcpToolArgs').value = JSON.stringify(p[name] || {});
     const spec = (S.overview && S.overview.mcp_tools || []).find(t => t.name === name);
@@ -3255,7 +3340,7 @@ input[type="checkbox"]:checked, input[type="checkbox"]:hover { opacity: 1; }
   async function pollWorkspace() {
     if (document.hidden || !S.overview) return;
     try {
-      const r = await api('/api/poll');
+      const r = await api('/api/poll?debounce=1');
       if (S.revision === null) { S.revision = r.revision; return; }
       if (r.changed && r.revision !== S.revision) {
         S.revision = r.revision;

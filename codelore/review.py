@@ -212,7 +212,12 @@ def review_changes(
                 touched_defs.add(m.group(1))
 
         for sym_name in sorted(touched_defs):
-            callers = idx.find_callers(sym_name)
+            callers = idx.find_callers(
+                sym_name,
+                defined_in=rel,
+                import_graph=graph,
+                exclude_ambiguous=True,
+            )
             ext_callers = sorted(
                 {c.path for c in callers if c.path != rel and c.path not in changed_set}
             )

@@ -20,6 +20,7 @@ from typing import Any
 
 from .diagnostics import redact_secrets
 from .router import CodeloreRouter, RankedFile
+from .vault import load_vault
 
 CHARS_PER_TOKEN = 4
 
@@ -174,6 +175,7 @@ def pack_workspace(
         )
 
     remaining_chars = max(800, budget_chars - len(map_text) - 600)
+    vault_notes: dict[str, str] = load_vault(router.ast.workspace).get("notes") or {}
     entries: list[dict[str, Any]] = []
     used_chars = 0
     total_redacted = 0
@@ -194,6 +196,7 @@ def pack_workspace(
             excerpt, n_red = redact_secrets(excerpt)
             total_redacted += n_red
         sem_summary = str(rf.semantic.get("summary") or "") if rf.semantic else ""
+        lore_note = str(vault_notes.get(rf.path) or "").strip()
         entries.append(
             {
                 "path": rf.path,
@@ -201,10 +204,11 @@ def pack_workspace(
                 "score": round(rf.score, 4),
                 "matches": list(rf.matches[:8]),
                 "summary": sem_summary,
+                "lore_note": lore_note,
                 "content": excerpt,
             }
         )
-        used_chars += len(excerpt) + len(sem_summary) + 120
+        used_chars += len(excerpt) + len(sem_summary) + len(lore_note) + 120
 
     files_included = [e["path"] for e in entries]
 
@@ -233,6 +237,8 @@ def pack_workspace(
             parts.append(f"## `{e['path']}` (score={e['score']})")
             if e["summary"]:
                 parts.append(f"> {e['summary']}\n")
+            if e["lore_note"]:
+                parts.append(f"> **Lore note:** {e['lore_note']}\n")
             parts.append(f"```{fence}\n{e['content']}\n```\n")
         rendered = "\n".join(parts)
     else:
@@ -251,6 +257,8 @@ def pack_workspace(
             )
             if e["summary"]:
                 parts.append(f"<summary>{e['summary']}</summary>")
+            if e["lore_note"]:
+                parts.append(f"<lore_note>{e['lore_note']}</lore_note>")
             parts.append(f"<source>\n{e['content']}\n</source>")
             parts.append("</file>")
         parts.append("</files>")

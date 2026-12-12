@@ -67,6 +67,7 @@ class CallerRef:
     caller: str  # enclosing qualname or "<module>"
     lineno: int
     kind: str  # call | reference | import | subclass
+    confidence: str = "high"  # high | medium | low
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -74,6 +75,7 @@ class CallerRef:
             "caller": self.caller,
             "lineno": self.lineno,
             "kind": self.kind,
+            "confidence": self.confidence,
         }
 
 
@@ -299,14 +301,31 @@ class SymbolIndex:
         scored.sort(key=lambda item: (-item[0], item[1].path, item[1].lineno))
         return [sym for _, sym in scored[:limit]]
 
-    def find_callers(self, symbol: str, *, limit: int = 40) -> list[CallerRef]:
-        """Return callers, subclasses, imports, and references to ``symbol``."""
-        target = symbol.strip().split(".")[-1]
+    def find_callers(
+        self,
+        symbol: str,
+        *,
+        limit: int = 40,
+        defined_in: str | None = None,
+        import_graph: dict[str, set[str]] | None = None,
+        exclude_ambiguous: bool = False,
+    ) -> list[CallerRef]:
+        """Return scope-disambiguated callers, subclasses, imports, and references to ``symbol``.
+
+        Supports qualified queries (``ClassName.method``) or an explicit ``defined_in``
+        module path together with ``import_graph`` to rank real import-connected callers
+        as ``confidence="high"`` and separate ambiguous same-name collisions (``"low"``).
+        """
+        raw_q = symbol.strip()
+        if not raw_q:
+            return []
+        qualifier = raw_q.rsplit(".", 1)[0] if "." in raw_q else ""
+        target = raw_q.split(".")[-1]
         if not target:
             return []
+
         raw = self._callers_by_name.get(target, [])
         if not raw:
-            # Case-insensitive fallback
             low = target.lower()
             raw = [
                 ref
@@ -315,13 +334,44 @@ class SymbolIndex:
                 for ref in refs
             ]
 
-        # Deduplicate while prioritizing explicit calls/subclasses over module refs
+        # Determine target defining file(s) for scope & import disambiguation
+        def_files: set[str] = set()
+        if defined_in:
+            def_files.add(defined_in.strip().replace("\\", "/"))
+        else:
+            matched_defs = self.by_lower.get(raw_q.lower(), []) or self.by_name.get(target, [])
+            if qualifier:
+                q_low = qualifier.lower()
+                q_defs = [d for d in matched_defs if d.qualname.lower().startswith(q_low + ".")]
+                if q_defs:
+                    matched_defs = q_defs
+            def_files = {d.path for d in matched_defs}
+
+        all_def_files = {d.path for d in self.by_name.get(target, [])}
+        is_ambiguous = len(all_def_files) > 1 or (defined_in is not None and len(all_def_files) > 1)
+        def_dirs = {p.rsplit("/", 1)[0] if "/" in p else "" for p in def_files}
+
+        def _score_confidence(ref: CallerRef) -> str:
+            if ref.path in def_files:
+                return "high"
+            if import_graph is not None and def_files:
+                imp_targets = import_graph.get(ref.path, set())
+                if imp_targets & def_files:
+                    return "high"
+                if is_ambiguous:
+                    # Same-name method in an unrelated module that doesn't import defining file
+                    return "low"
+                ref_dir = ref.path.rsplit("/", 1)[0] if "/" in ref.path else ""
+                return "medium" if ref_dir in def_dirs or len(all_def_files) <= 1 else "low"
+            if qualifier and ref.caller.lower().startswith(qualifier.lower() + "."):
+                return "high"
+            return "medium" if is_ambiguous else "high"
+
+        conf_order = {"high": 0, "medium": 1, "low": 2}
         kind_order = {"call": 0, "subclass": 1, "import": 2, "reference": 3}
         seen: set[tuple[str, str, int, str]] = set()
-        out: list[CallerRef] = []
-        for ref in sorted(raw, key=lambda r: (kind_order.get(r.kind, 9), r.path, r.lineno)):
-            # Skip trivial self-reference of a function calling itself by name? Keep recursion
-            # visible if kind == "call", only skip self-definition in module-level "reference"
+        ranked: list[CallerRef] = []
+        for ref in raw:
             if ref.kind == "reference" and any(
                 d.path == ref.path and d.name == target for d in self.by_path.get(ref.path, ())
             ):
@@ -330,10 +380,28 @@ class SymbolIndex:
             if key in seen:
                 continue
             seen.add(key)
-            out.append(ref)
-            if len(out) >= limit:
-                break
-        return out
+            conf = _score_confidence(ref)
+            if exclude_ambiguous and conf == "low":
+                continue
+            ranked.append(
+                CallerRef(
+                    path=ref.path,
+                    caller=ref.caller,
+                    lineno=ref.lineno,
+                    kind=ref.kind,
+                    confidence=conf,
+                )
+            )
+
+        ranked.sort(
+            key=lambda r: (
+                conf_order.get(r.confidence, 9),
+                kind_order.get(r.kind, 9),
+                r.path,
+                r.lineno,
+            )
+        )
+        return ranked[:limit]
 
     @staticmethod
     def file_dependencies(

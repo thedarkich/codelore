@@ -564,10 +564,12 @@ def _cmd_review(args: argparse.Namespace) -> int:
 
 
 def _cmd_export_obsidian(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
     from .integrations import export_obsidian_vault
 
     ws = _resolve_workspace(args.workspace or os.getcwd())
-    out_dir = args.output or str(ws / ".codelore_obsidian_vault")
+    out_dir = args.output or str(Path(ws) / ".codelore_obsidian_vault")
     res = export_obsidian_vault(ws, out_dir)
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
@@ -583,6 +585,41 @@ def _cmd_install_ci(args: argparse.Namespace) -> int:
     ws = _resolve_workspace(args.workspace or os.getcwd())
     path = install_github_pr_workflow(ws, overwrite=args.force)
     print(f"[ci] wrote GitHub PR workflow -> {path}")
+    return 0
+
+
+def _cmd_lore(args: argparse.Namespace) -> int:
+    from .vault import get_lore_note, list_lore_notes, set_lore_note
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    action = args.action
+    if action == "list":
+        data = list_lore_notes(ws)
+        if args.json:
+            print(json.dumps(data, indent=2, ensure_ascii=False))
+        elif data["notes"]:
+            for p, txt in sorted(data["notes"].items()):
+                first = txt.splitlines()[0][:90]
+                print(f"  {p} -> {first}")
+        else:
+            print("No Lore Notes saved yet. Run: codelore lore set <file> '<note>'")
+        return 0
+    if not args.path:
+        print("ERROR: path is required for get/set/delete", file=sys.stderr)
+        return 2
+    if action == "get":
+        note = get_lore_note(ws, args.path)
+        if args.json:
+            print(json.dumps({"path": args.path, "note": note}, indent=2, ensure_ascii=False))
+        else:
+            print(note or "(no note)")
+        return 0
+    note_val = args.note or "" if action == "set" else ""
+    res = set_lore_note(ws, args.path, note_val)
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        print(f"[lore] {'saved' if res['note'] else 'cleared'} note for {res['path']}")
     return 0
 
 
@@ -791,6 +828,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
     sp.add_argument("--force", action="store_true", help="Overwrite existing workflow file")
     sp.set_defaults(fn=_cmd_install_ci)
+
+    sp = sub.add_parser("lore", help="Read/write shared Human <-> AI Markdown Lore Notes (.codelore_cache/vault.json)")
+    sp.add_argument("action", nargs="?", default="list", choices=("list", "get", "set", "delete"))
+    sp.add_argument("path", nargs="?", default="", help="Workspace-relative file path")
+    sp.add_argument("note", nargs="?", default="", help="Lore Note text (for set)")
+    sp.add_argument("-w", "--workspace", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("--json", action="store_true", help="Output JSON")
+    sp.set_defaults(fn=_cmd_lore)
 
     sp = sub.add_parser("ui", help="Launch zero-dep local Observatory web UI (graph, search, impact, MCP)")
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
