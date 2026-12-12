@@ -178,7 +178,7 @@ _BM25F_FIELDS: tuple[tuple[str, float, float], ...] = (
     ("symbols", 3.4, 0.50),
     ("docs", 2.2, 0.60),
     ("semantic", 2.0, 0.50),
-    ("literals", 1.9, 0.55),
+    ("literals", 1.1, 0.55),
     ("refs", 0.7, 0.70),
 )
 

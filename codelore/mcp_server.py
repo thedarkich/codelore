@@ -1124,7 +1124,8 @@ class MCPServer:
 
         if method == "prompts/get":
             p_name = str(params.get("name") or "") if isinstance(params, dict) else ""
-            p_args = params.get("arguments") if isinstance(params, dict) and isinstance(params.get("arguments"), dict) else {}
+            raw_p_args = params.get("arguments") if isinstance(params, dict) else None
+            p_args: dict[str, Any] = raw_p_args if isinstance(raw_p_args, dict) else {}
             if p_name == "investigate_bug":
                 q = str(p_args.get("query") or "").strip()
                 if not q:
