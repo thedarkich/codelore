@@ -16,8 +16,8 @@
   <rect x="0" y="0" width="1160" height="3" rx="1.5" fill="url(#topAccent)"/>
 
   <!-- Header -->
-  <text x="34" y="42" font-size="19" font-weight="800" fill="#f8fafc" letter-spacing="-0.02em">codelore v3.4.0 — Verified Benchmarks</text>
-  <text x="34" y="64" font-size="12.5" fill="#94a3b8">Zero synthetic queries on real OSS repos + parallel SQLite WAL &amp; FTS5 scaling up to 5,002 files</text>
+  <text x="34" y="42" font-size="19" font-weight="800" fill="#f8fafc" letter-spacing="-0.02em">codelore v3.5.0 — Verified Benchmarks</text>
+  <text x="34" y="64" font-size="12.5" fill="#94a3b8">Zero synthetic queries on real OSS repos + parallel SQLite WAL &amp; FTS5 scaling up to 20,002 files</text>
 
   <rect x="928" y="24" width="198" height="28" rx="14" fill="rgba(56,189,248,0.14)" stroke="rgba(56,189,248,0.35)"/>
   <circle cx="945" cy="38" r="4" fill="#34d399"/>
@@ -107,41 +107,41 @@
   <text x="1114" y="114" font-size="11" fill="#64748b" text-anchor="end">Zero embeddings · 100% local</text>
   <line x1="618" y1="126" x2="1114" y2="126" stroke="#162033" stroke-width="1"/>
   
-  <!-- Scale Row 1: 502 files -->
+  <!-- Scale Row 1: 2,002 files -->
   <rect x="618" y="132" width="496" height="82" rx="12" fill="#131c2e" stroke="#1e293b"/>
-  <text x="636" y="156" font-size="14" font-weight="700" fill="#f8fafc">502 files</text>
-  <text x="724" y="156" font-size="11.5" fill="#64748b">(497 edges)</text>
-  <text x="1096" y="156" font-size="15" font-weight="800" fill="#34d399" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">5.97 ms</text>
+  <text x="636" y="156" font-size="14" font-weight="700" fill="#f8fafc">2,002 files</text>
+  <text x="724" y="156" font-size="11.5" fill="#64748b">(1,997 edges)</text>
+  <text x="1096" y="156" font-size="15" font-weight="800" fill="#34d399" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">9.23 ms</text>
   <text x="1096" y="171" font-size="10" fill="#64748b" text-anchor="end">FTS5 search p50</text>
 
   <rect x="636" y="170" width="360" height="9" rx="4.5" fill="#182235"/>
-  <rect x="636" y="170" width="53.7" height="9" rx="4.5" fill="#34d399"/>
+  <rect x="636" y="170" width="44.3" height="9" rx="4.5" fill="#34d399"/>
 
-  <text x="636" y="198" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1-file rescan: <tspan fill="#f8fafc" font-weight="600">34.2 ms</tspan>   ·   cold index: <tspan fill="#f8fafc" font-weight="600">0.45 s</tspan></text>
+  <text x="636" y="198" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1-file rescan: <tspan fill="#f8fafc" font-weight="600">112.7 ms</tspan>   ·   cold index: <tspan fill="#f8fafc" font-weight="600">1.77 s</tspan></text>
 
-  <!-- Scale Row 2: 2,002 files -->
+  <!-- Scale Row 2: 5,002 files -->
   <rect x="618" y="234" width="496" height="82" rx="12" fill="#131c2e" stroke="#1e293b"/>
-  <text x="636" y="258" font-size="14" font-weight="700" fill="#f8fafc">2,002 files</text>
-  <text x="724" y="258" font-size="11.5" fill="#64748b">(1,997 edges)</text>
-  <text x="1096" y="258" font-size="15" font-weight="800" fill="#38bdf8" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">9.23 ms</text>
+  <text x="636" y="258" font-size="14" font-weight="700" fill="#f8fafc">5,002 files</text>
+  <text x="724" y="258" font-size="11.5" fill="#64748b">(4,997 edges)</text>
+  <text x="1096" y="258" font-size="15" font-weight="800" fill="#38bdf8" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">32.89 ms</text>
   <text x="1096" y="273" font-size="10" fill="#64748b" text-anchor="end">FTS5 search p50</text>
 
   <rect x="636" y="272" width="360" height="9" rx="4.5" fill="#182235"/>
-  <rect x="636" y="272" width="83.1" height="9" rx="4.5" fill="#38bdf8"/>
+  <rect x="636" y="272" width="157.9" height="9" rx="4.5" fill="#38bdf8"/>
 
-  <text x="636" y="300" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1-file rescan: <tspan fill="#f8fafc" font-weight="600">112.7 ms</tspan>   ·   cold index: <tspan fill="#f8fafc" font-weight="600">1.77 s</tspan></text>
+  <text x="636" y="300" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1-file rescan: <tspan fill="#f8fafc" font-weight="600">274.2 ms</tspan>   ·   cold index: <tspan fill="#f8fafc" font-weight="600">5.15 s</tspan></text>
 
-  <!-- Scale Row 3: 5,002 files -->
+  <!-- Scale Row 3: 20,002 files -->
   <rect x="618" y="336" width="496" height="82" rx="12" fill="#131c2e" stroke="#1e293b"/>
-  <text x="636" y="360" font-size="14" font-weight="700" fill="#f8fafc">5,002 files</text>
-  <text x="724" y="360" font-size="11.5" fill="#64748b">(4,997 edges)</text>
-  <text x="1096" y="360" font-size="15" font-weight="800" fill="#818cf8" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">32.89 ms</text>
+  <text x="636" y="360" font-size="14" font-weight="700" fill="#f8fafc">20,002 files</text>
+  <text x="724" y="360" font-size="11.5" fill="#64748b">(19,997 edges)</text>
+  <text x="1096" y="360" font-size="15" font-weight="800" fill="#818cf8" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">63.13 ms</text>
   <text x="1096" y="375" font-size="10" fill="#64748b" text-anchor="end">FTS5 search p50</text>
 
   <rect x="636" y="374" width="360" height="9" rx="4.5" fill="#182235"/>
-  <rect x="636" y="374" width="296.0" height="9" rx="4.5" fill="#818cf8"/>
+  <rect x="636" y="374" width="303.0" height="9" rx="4.5" fill="#818cf8"/>
 
-  <text x="636" y="402" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1-file rescan: <tspan fill="#f8fafc" font-weight="600">274.2 ms</tspan>   ·   cold index: <tspan fill="#f8fafc" font-weight="600">5.15 s</tspan></text>
+  <text x="636" y="402" font-size="11" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">1-file rescan: <tspan fill="#f8fafc" font-weight="600">1.15 s</tspan>   ·   cold index: <tspan fill="#f8fafc" font-weight="600">39.5 s</tspan></text>
 
 
   <!-- Bottom Verified Summary Strip -->
