@@ -586,6 +586,19 @@ def _cmd_export_vault(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_watch(args: argparse.Namespace) -> int:
+    from .ast_engine import watch_workspace
+
+    ws = _resolve_workspace(args.workspace or os.getcwd())
+    watch_workspace(
+        ws,
+        interval=args.interval,
+        max_cycles=args.max_cycles,
+        quiet=args.quiet,
+    )
+    return 0
+
+
 def _cmd_search(args: argparse.Namespace) -> int:
     from .router import CodeloreRouter
 
@@ -939,6 +952,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true", help="Output JSON")
     sp.set_defaults(fn=_cmd_lore)
 
+    sp = sub.add_parser("watch", help="Continuously watch workspace and incrementally refresh SQLite WAL + FTS5")
+    sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
+    sp.add_argument("--interval", type=float, default=1.0, help="Poll interval in seconds (default: 1.0)")
+    sp.add_argument("--max-cycles", type=int, default=None, help="Stop after N poll cycles (useful for scripts/CI)")
+    sp.add_argument("--quiet", action="store_true", help="Suppress stdout status lines")
+    sp.set_defaults(fn=_cmd_watch)
+
     sp = sub.add_parser("ui", help="Launch zero-dep local Observatory web UI (graph, search, impact, MCP)")
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
     sp.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
@@ -965,7 +985,7 @@ _KNOWN_SUBCOMMANDS: frozenset[str] = frozenset(
         "search", "find", "callers", "pack", "mcp", "impact", "health", "trace",
         "wiki", "coupling", "setup", "pr-report", "wrap", "review",
         "export-vault", "export-obsidian", "install-ci", "install-hooks",
-        "export-report", "lore", "ui", "gui", "-h", "--help", "-V", "--version",
+        "export-report", "lore", "watch", "ui", "gui", "-h", "--help", "-V", "--version",
     }
 )
 

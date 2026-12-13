@@ -21,7 +21,7 @@ import os
 import re
 import tempfile
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1547,3 +1547,89 @@ class ASTEngine:
     def all_skeletons(self) -> dict[str, Any]:
         """Retrieve all cached skeletons keyed by relative path."""
         return self._cached_files_map()
+
+
+def _snapshot_workspace_files(engine: ASTEngine) -> dict[str, tuple[int, int]]:
+    snap: dict[str, tuple[int, int]] = {}
+    for p in engine._iter_source_files():
+        try:
+            st = p.stat()
+            rel = p.relative_to(engine.workspace).as_posix()
+            snap[rel] = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            continue
+    return snap
+
+
+def watch_workspace(
+    workspace: str | Path,
+    *,
+    interval: float = 1.0,
+    max_cycles: int | None = None,
+    on_change: Callable[[dict[str, Any]], None] | None = None,
+    quiet: bool = False,
+) -> dict[str, Any]:
+    """Continuously watch a workspace and incrementally refresh SQLite WAL + FTS5.
+
+    Pure stdlib polling (zero native watchdog deps). Pass ``max_cycles`` for
+    bounded/testable execution.
+    """
+    engine = ASTEngine(workspace)
+    t0 = time.perf_counter()
+    init_report = engine.scan(force=False)
+    init_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    prev = _snapshot_workspace_files(engine)
+
+    if not quiet:
+        print(
+            f"[watch] indexed {len(prev)} files "
+            f"(parsed={init_report.parsed}, cached={init_report.cached}, {init_ms} ms)"
+        )
+        print(f"[watch] watching {engine.workspace} every {interval:.2f}s (Ctrl+C to stop)...")
+
+    events: list[dict[str, Any]] = []
+    poll_sec = max(0.02, float(interval))
+    cycles = 0
+    try:
+        while max_cycles is None or cycles < max_cycles:
+            time.sleep(poll_sec)
+            cycles += 1
+            cur = _snapshot_workspace_files(engine)
+            if cur == prev:
+                continue
+            added = sorted(set(cur) - set(prev))
+            deleted = sorted(set(prev) - set(cur))
+            modified = sorted(k for k in (set(cur) & set(prev)) if cur[k] != prev[k])
+            prev = cur
+
+            ts = time.perf_counter()
+            rep = engine.scan(force=False)
+            scan_ms = round((time.perf_counter() - ts) * 1000.0, 2)
+            ev: dict[str, Any] = {
+                "cycle": cycles,
+                "added": added,
+                "modified": modified,
+                "deleted": deleted,
+                "parsed": rep.parsed,
+                "total_files": len(cur),
+                "scan_ms": scan_ms,
+            }
+            events.append(ev)
+            if on_change is not None:
+                on_change(ev)
+            if not quiet:
+                print(
+                    f"[watch] +{len(added)} ~{len(modified)} -{len(deleted)} "
+                    f"-> rescanned {rep.parsed} file(s) in {scan_ms} ms ({len(cur)} total)"
+                )
+    except KeyboardInterrupt:
+        if not quiet:
+            print("\n[watch] stopped.")
+
+    return {
+        "workspace": str(engine.workspace),
+        "cycles": cycles,
+        "updates": len(events),
+        "events": events,
+        "total_files": len(prev),
+    }

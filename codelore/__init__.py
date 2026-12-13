@@ -3,9 +3,9 @@
 Hybrid Routing via Semantic Compression and AST Sidecars.
 """
 
-__version__ = "3.4.0"
+__version__ = "3.5.0"
 
-from .ast_engine import ASTEngine, parser_backend_info
+from .ast_engine import ASTEngine, parser_backend_info, watch_workspace
 from .diagnostics import (
     architecture_health,
     build_architecture_brief,
@@ -85,5 +85,6 @@ __all__ = [
     "serve_ui",
     "set_lore_note",
     "trace_flow",
+    "watch_workspace",
     "__version__",
 ]
