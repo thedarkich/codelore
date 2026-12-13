@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codelore-mcp"
-version = "3.4.0"
+version = "3.5.0"
 description = "Local Codebase Knowledge Vault & Full MCP Server — Parallel SQLite WAL + FTS5, Nested Monorepos, AST-Diff Breaking-Signature Guard, MCP Resources & Prompts, Shared Lore Memory & Playwright-tested UI."
 readme = "README.md"
 license = { file = "LICENSE" }

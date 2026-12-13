@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" alt="codelore v3.4.0 — The local knowledge graph for your codebase and AI agents" width="100%" />
+  <img src="assets/hero.png" alt="codelore v3.5.0 — The local knowledge graph for your codebase and AI agents" width="100%" />
 </p>
 
 <p align="center">
@@ -11,7 +11,7 @@
   <a href="https://pypi.org/project/codelore-mcp/"><img src="https://img.shields.io/pypi/v/codelore-mcp?label=PyPI&color=38bdf8&labelColor=0f172a" alt="PyPI codelore-mcp" /></a>
   <img src="https://img.shields.io/badge/python-3.10%E2%80%933.14-3b82f6?style=flat&labelColor=0f172a" alt="Python 3.10–3.14" />
   <img src="https://img.shields.io/badge/mypy--strict-0%20errors-34d399?style=flat&labelColor=0f172a" alt="mypy strict 0 errors" />
-  <img src="https://img.shields.io/badge/tests-201%20unit%20%2B%20Playwright%20E2E-818cf8?style=flat&labelColor=0f172a" alt="201 unit tests + Playwright E2E" />
+  <img src="https://img.shields.io/badge/tests-203%20unit%20%2B%20Playwright%20E2E-818cf8?style=flat&labelColor=0f172a" alt="203 unit tests + Playwright E2E" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-94a3b8?style=flat&labelColor=0f172a" alt="MIT License" /></a>
 </p>
 
@@ -41,12 +41,19 @@ codelore ui .
 codelore search "pagerank routing"
 codelore setup claude --toolset core --write
 
-# 3. Install a local pre-push AST-diff PR guard hook & check changes before opening a PR
+# 3. Install a pre-push AST-diff PR guard, review changes, or keep SQLite FTS5 live with watch mode
 codelore install-hooks
 codelore review --strict
+codelore watch .
 ```
 
 > **Zero-Install MCP (`uvx`) & Prebuilt Artifacts:** Run `uvx codelore-mcp --toolset core` directly in any MCP client, or grab the `.whl` / native VS Code extension (`codelore-vscode.vsix`) from [**GitHub Releases**](https://github.com/thedarkich/codelore/releases).
+
+<p align="center">
+  <img src="assets/demo.gif" alt="codelore v3.5.0 — 16-second product tour: install, search, MCP setup, Global Graph, Git-tracked Lore, Spatial Canvas, PR review & watch mode" width="100%" />
+  <br />
+  <sub><b>16-Second Product Tour</b> — From <code>pip install codelore-mcp</code> and MCP wiring to Barnes-Hut Graph, Git-tracked Lore Notes, Spatial Canvas v3, and <code>codelore review --strict</code>.</sub>
+</p>
 
 ---
 
@@ -194,6 +201,8 @@ Commit messages mined directly from `git log` (20 real commits per repo) vs. a f
 | **502 files** | 497 | 454 ms | 34.2 ms | 2.9 ms | **5.97 ms** | 12.1 ms |
 | **2,002 files** | 1,997 | 1.77 s | 112.7 ms | 12.7 ms | **9.23 ms** | 25.5 ms |
 | **5,002 files** | 4,997 | 5.15 s | 274.2 ms | 42.8 ms | **32.89 ms** | 50.1 ms |
+| **10,002 files** | 9,997 | 19.1 s | 830.5 ms | 134.8 ms | **38.33 ms** | 121.3 ms |
+| **20,002 files** | 19,997 | 39.5 s | 1.15 s | 424.5 ms | **63.13 ms** | 223.3 ms |
 
 <details>
 <summary><strong>Additional Benchmarks &amp; Reproduction Commands</strong> — 40-Query Retrieval Suite &amp; Optional Local LLM Routing</summary>
@@ -304,7 +313,7 @@ jobs:
 
 ### How codelore Compares
 
-| Capability | **codelore v3.4** | Aider RepoMap | Repomix | Cloud IDE Indexing |
+| Capability | **codelore v3.5** | Aider RepoMap | Repomix | Cloud IDE Indexing |
 | :--- | :---: | :---: | :---: | :---: |
 | **100% Local & Offline (Zero Cloud / Vector DB)** | ✅ | ✅ | ✅ | ❌ |
 | **Parallel SQLite WAL + FTS5 Incremental Store** | ✅ | ❌ | ❌ | Cloud |
@@ -334,6 +343,7 @@ offline = true
 ```bash
 codelore --version                                   # Print installed codelore version
 codelore ui .                                        # Launch hardened Observatory Web UI
+codelore watch .                                     # Continuously refresh SQLite WAL + FTS5 on edits
 codelore search "pagerank routing"                   # Hybrid SQLite FTS5 + PageRank search
 codelore find . CodeloreRouter                       # Locate symbol definitions across languages
 codelore pack . -q "pagerank routing" --budget 4000  # Token-budgeted cAST context pack
@@ -343,7 +353,7 @@ codelore export-vault . -o ./vault                   # Export portable Markdown 
 codelore chat .                                      # Interactive local codebase REPL
 ```
 
-#### Repository Layout (`v3.4.0` — 22 Strict-Typed Modules)
+#### Repository Layout (`v3.5.0` — 22 Strict-Typed Modules)
 ```text
 codelore/
 ├── ast_engine.py       # Parallel AST + optional tree-sitter CST indexer
@@ -360,7 +370,7 @@ codelore/
 └── pack.py / repl.py   # Token-budgeted prompt packer & interactive CLI REPL
 server.json             # Official Model Context Protocol Registry manifest
 vscode-extension/       # Native VS Code sidebar & inline Lore extension (.vsix)
-tests/                  # 201 unit tests + tree-sitter CST + Playwright Chromium E2E
+tests/                  # 203 unit tests + tree-sitter CST + Playwright Chromium E2E
 benchmarks/             # Real OSS commit localization & 5,002-file scale suite
 ```
 

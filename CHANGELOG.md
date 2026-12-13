@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-13
+
+### Added
+
+- **Standalone Live File Watcher (`codelore watch`, `codelore/ast_engine.py`, `codelore/__main__.py`)** —
+  - Added `codelore watch [workspace] [--interval 1.0] [--max-cycles N] [--quiet]` (and `uvx codelore-mcp watch .`) for continuous, zero-dependency background incremental re-indexing of SQLite WAL + FTS5 outside the Observatory UI.
+- **20,002-File Polyglot Monorepo Scale Verification (`benchmarks/scale_benchmark.py`)** —
+  - Verified pure-Python SQLite WAL + FTS5 search scaling up to **20,002 files (19,997 edges)**: `38.33 ms` search p50 at 10,002 files and `63.13 ms` search p50 at 20,002 files (zero daemons, zero vector DBs).
+- **Animated Product Demo (`assets/demo.gif`)** —
+  - Added a 16-second animated walkthrough covering install, `<10 ms` search, MCP wiring, Barnes-Hut Global Graph, Git-tracked `.codelore/notes/`, Spatial Canvas v3, `codelore review --strict`, and `codelore watch`.
+
 ## [3.4.0] - 2026-12-12
 
 ### Added
