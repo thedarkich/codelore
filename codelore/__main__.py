@@ -738,7 +738,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_config_flag(sp)
     sp.set_defaults(fn=_cmd_scan)
 
-    sp = sub.add_parser("semantic", help="Phase 2: encode semantics via the model backend")
+    sp = sub.add_parser("semantic", help=argparse.SUPPRESS)
     sp.add_argument("workspace")
     sp.add_argument("--model", default=None, help="Encoder model name (default: config / env / qwen3:0.6b)")
     sp.add_argument("--force", action="store_true", help="Recompute all summaries even if unchanged")
@@ -747,13 +747,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_config_flag(sp)
     sp.set_defaults(fn=_cmd_semantic)
 
-    sp = sub.add_parser("show", help="Print cached AST skeleton for one file")
+    sp = sub.add_parser("show", help=argparse.SUPPRESS)
     sp.add_argument("workspace")
     sp.add_argument("relpath", help="Workspace-relative file path (forward or back slashes)")
     _add_config_flag(sp)
     sp.set_defaults(fn=_cmd_show)
 
-    sp = sub.add_parser("semantic-show", help="Print cached semantic summary for one file")
+    sp = sub.add_parser("semantic-show", help=argparse.SUPPRESS)
     sp.add_argument("workspace")
     sp.add_argument("relpath", help="Workspace-relative file path")
     sp.add_argument("--model", default=None, help="(only for parity; not changed by lookup)")
@@ -888,7 +888,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp.set_defaults(fn=_cmd_setup)
 
-    sp = sub.add_parser("pr-report", help="Generate CI/PR blast-radius, health & secret gate Markdown/JSON report")
+    sp = sub.add_parser("pr-report", help=argparse.SUPPRESS)
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
     sp.add_argument("--base", default="", help="Git base ref to diff against (e.g. origin/main)")
     sp.add_argument("--fail-on-secrets", action="store_true", help="Exit 1 if hardcoded secrets are detected")
@@ -898,7 +898,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
     sp.set_defaults(fn=_cmd_pr_report)
 
-    sp = sub.add_parser("wrap", help="Pipe AST-ranked, secret-redacted codebase context into any external CLI")
+    sp = sub.add_parser("wrap", help=argparse.SUPPRESS)
     sp.add_argument("-w", "--workspace", default=".", help="Workspace directory (default: cwd)")
     sp.add_argument("-q", "--query", default="", help="Focus query for AST ranking")
     sp.add_argument("--budget", type=int, default=8000, help="Target token budget (default: 8000)")
@@ -926,7 +926,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true", help="Output structured JSON")
     sp.set_defaults(fn=_cmd_export_vault)
 
-    sp = sub.add_parser("install-ci", help="Write .github/workflows/codelore-pr.yml PR review & secret gate")
+    sp = sub.add_parser("install-ci", help=argparse.SUPPRESS)
     sp.add_argument("workspace", nargs="?", default=".", help="Workspace directory (default: cwd)")
     sp.add_argument("--force", action="store_true", help="Overwrite existing workflow file")
     sp.set_defaults(fn=_cmd_install_ci)
@@ -966,7 +966,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--no-open", action="store_true", help="Do not auto-open the system browser")
     sp.set_defaults(fn=_cmd_ui)
 
-    sp = sub.add_parser("gui", help="[Deprecated: use 'codelore ui'] Launch legacy Tkinter desktop app")
+    sp = sub.add_parser("gui", help=argparse.SUPPRESS)
     sp.set_defaults(fn=_cmd_gui)
 
     return p
