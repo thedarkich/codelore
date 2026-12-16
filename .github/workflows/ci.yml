@@ -28,7 +28,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e .[dev]
+          pip install -e .[dev] pytest-cov
 
       - name: Lint (ruff)
         run: ruff check .
@@ -36,8 +36,14 @@ jobs:
       - name: Type-check (mypy --strict)
         run: mypy codelore
 
-      - name: Test (unit suite; integration & e2e run in dedicated jobs)
-        run: pytest -m "not integration and not e2e" -v --tb=short
+      - name: Test (unit suite + coverage on ubuntu/py3.12)
+        run: |
+          if [ "${{ matrix.os }}" = "ubuntu-latest" ] && [ "${{ matrix.python }}" = "3.12" ]; then
+            pytest -m "not integration and not e2e" -v --tb=short --cov=codelore --cov-report=term-missing
+          else
+            pytest -m "not integration and not e2e" -v --tb=short
+          fi
+        shell: bash
 
   treesitter:
     name: tree-sitter CST backend (ubuntu / py3.12)
@@ -88,7 +94,7 @@ jobs:
         run: pytest tests/test_ui_e2e.py -v --tb=short
 
   oss-benchmark:
-    name: Real OSS Commit Localization Benchmark (flask, click, requests)
+    name: Real OSS Commit Localization Benchmark (flask, click, requests, werkzeug, pytest)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -104,11 +110,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .
 
-      - name: Run real-commit localization benchmark against OSS repos
+      - name: Run real-commit localization & token-savings benchmark against OSS repos
         run: |
-          python benchmarks/oss_benchmark.py --clone flask click requests --max-tasks 20 | tee oss-bench.md
+          python benchmarks/oss_benchmark.py --clone flask click requests werkzeug pytest --max-tasks 20 | tee oss-bench.md
           {
-            echo "## Real OSS Commit-Localization Benchmark"
+            echo "## Real OSS Commit-Localization & Token-Savings Benchmark (5 Repos, 100 Real Commits)"
             cat oss-bench.md
           } >> "$GITHUB_STEP_SUMMARY"
 
