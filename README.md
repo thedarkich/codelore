@@ -184,15 +184,17 @@ Every number below is measured locally and verified in CI (Run #105, **16/16 gre
   </picture>
 </p>
 
-### Real OSS Commit Localization (`benchmarks/oss_benchmark.py`)
+### Real OSS Commit Localization & Token Savings (`benchmarks/oss_benchmark.py`)
 
-Commit messages mined directly from `git log` (20 real commits per repo) vs. a filename + regex grep baseline:
+Commit messages mined directly from `git log` (100 real commits across 5 OSS repos — **zero synthetic queries**) compared head-to-head against Token Grep, Okapi Raw-Text BM25, and PageRank-Only RepoMap, plus measured cAST context token reduction:
 
-| Repository | Indexed Files | Baseline R@1 | **codelore R@1** | **codelore R@3** | **codelore R@5** | **MRR** | **p50 Latency** |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`pallets/click`** | 93 | 25.0% | **75.0%** *(+50 pp · 3×)* | **90.0%** | **95.0%** | **0.818** | **1.9 ms** |
-| **`psf/requests`** | 37 | 35.0% | **65.0%** *(+30 pp)* | **95.0%** | **95.0%** | **0.797** | **1.5 ms** |
-| **`pallets/flask`** | 88 | 30.0% | **45.0%** *(+15 pp)* | **75.0%** | **80.0%** | **0.620** | **1.6 ms** |
+| Repository | Files | Commits | Grep R@1 | Raw BM25 R@1 | RepoMap PR R@1 | **codelore R@1 / R@3 / R@5 / MRR** | **p50** | **Token Savings** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`pallets/click`** | 93 | 20 | 25.0% | 40.0% | 0.0% | **75.0% / 90.0% / 95.0% / 0.818** | **2.4 ms** | **96.7%** |
+| **`pallets/werkzeug`** | 145 | 20 | 35.0% | 45.0% | 0.0% | **75.0% / 80.0% / 85.0% / 0.800** | **3.7 ms** | **98.3%** |
+| **`psf/requests`** | 37 | 20 | 35.0% | 70.0% | 0.0% | **65.0% / 95.0% / 95.0% / 0.797** | **1.9 ms** | **93.6%** |
+| **`pytest-dev/pytest`** | 284 | 20 | 75.0% | 60.0% | 5.0% | **55.0% / 75.0% / 85.0% / 0.683** | **8.6 ms** | **99.2%** |
+| **`pallets/flask`** | 88 | 20 | 30.0% | 45.0% | 0.0% | **45.0% / 75.0% / 80.0% / 0.620** | **2.0 ms** | **95.8%** |
 
 ### Parallel SQLite WAL + FTS5 Scale (`benchmarks/scale_benchmark.py`)
 
