@@ -1,13 +1,23 @@
 """Tests for codelore v3.6.0 ecosystem, Docker/Glama, CLI polish & multi-baseline benchmark."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import subprocess
+import sys
 from pathlib import Path
 
-from benchmarks.oss_benchmark import evaluate_repo
-
 from codelore.__main__ import build_parser
+
+
+def _load_evaluate_repo():
+    bench_path = Path(__file__).resolve().parent.parent / "benchmarks" / "oss_benchmark.py"
+    spec = importlib.util.spec_from_file_location("codelore_oss_benchmark", bench_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod.evaluate_repo
 
 
 def test_docker_glama_and_github_templates_present() -> None:
@@ -73,6 +83,7 @@ def test_oss_benchmark_multi_baseline_and_token_savings(tmp_path: Path) -> None:
     _git("add", "auth.py")
     _git("commit", "-m", "Fix empty token check in verify_jwt_signature auth")
 
+    evaluate_repo = _load_evaluate_repo()
     res = evaluate_repo("mini", tmp_path, max_tasks=5)
     assert res["tasks"] == 1
     assert isinstance(res["codelore"], dict)
