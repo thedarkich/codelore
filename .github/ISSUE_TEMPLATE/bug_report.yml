@@ -1,0 +1,34 @@
+name: Bug Report
+description: Report a bug in codelore CLI, Observatory UI, or MCP server
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+      placeholder: |
+        1. Run `codelore ...`
+        2. Observe error...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: codelore version & environment
+      description: Output of `codelore --version` and `python --version` + OS
+      placeholder: "codelore 3.6.0, Python 3.12, macOS 15"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or traceback
+      render: shell

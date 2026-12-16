@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest a capability, language support, or MCP improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or workflow gap
+      description: What are you trying to do today that codelore does not solve cleanly?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: CLI command, MCP tool, Observatory view, or benchmark you'd like to see.
+    validations:
+      required: true
