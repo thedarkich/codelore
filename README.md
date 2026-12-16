@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" alt="codelore v3.5.0 — The local knowledge graph for your codebase and AI agents" width="100%" />
+  <img src="assets/hero.png" alt="codelore v3.6.0 — The local knowledge graph for your codebase and AI agents" width="100%" />
 </p>
 
 <p align="center">
@@ -11,7 +11,7 @@
   <a href="https://pypi.org/project/codelore-mcp/"><img src="https://img.shields.io/pypi/v/codelore-mcp?label=PyPI&color=38bdf8&labelColor=0f172a" alt="PyPI codelore-mcp" /></a>
   <img src="https://img.shields.io/badge/python-3.10%E2%80%933.14-3b82f6?style=flat&labelColor=0f172a" alt="Python 3.10–3.14" />
   <img src="https://img.shields.io/badge/mypy--strict-0%20errors-34d399?style=flat&labelColor=0f172a" alt="mypy strict 0 errors" />
-  <img src="https://img.shields.io/badge/tests-203%20unit%20%2B%20Playwright%20E2E-818cf8?style=flat&labelColor=0f172a" alt="203 unit tests + Playwright E2E" />
+  <img src="https://img.shields.io/badge/tests-206%20unit%20%2B%20Playwright%20E2E-818cf8?style=flat&labelColor=0f172a" alt="206 unit tests + Playwright E2E" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-94a3b8?style=flat&labelColor=0f172a" alt="MIT License" /></a>
 </p>
 
@@ -353,7 +353,7 @@ codelore export-vault . -o ./vault                   # Export portable Markdown 
 codelore chat .                                      # Interactive local codebase REPL
 ```
 
-#### Repository Layout (`v3.5.0` — 22 Strict-Typed Modules)
+#### Repository Layout (`v3.6.0` — 22 Strict-Typed Modules)
 ```text
 codelore/
 ├── ast_engine.py       # Parallel AST + optional tree-sitter CST indexer
@@ -368,9 +368,10 @@ codelore/
 ├── web_ui.py           # Hardened localhost Observatory server (Host/Origin/Token)
 ├── static/             # Modular Observatory frontend (graph, canvas, editor, bases)
 └── pack.py / repl.py   # Token-budgeted prompt packer & interactive CLI REPL
+Dockerfile / glama.json # Containerized MCP image & Glama registry metadata
 server.json             # Official Model Context Protocol Registry manifest
 vscode-extension/       # Native VS Code sidebar & inline Lore extension (.vsix)
-tests/                  # 203 unit tests + tree-sitter CST + Playwright Chromium E2E
+tests/                  # 206 unit tests + tree-sitter CST + Playwright Chromium E2E
 benchmarks/             # Real OSS commit localization & 5,002-file scale suite
 ```
 

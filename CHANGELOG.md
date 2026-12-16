@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-16
+
+### Added
+
+- **Containerized MCP & Glama Introspection (`Dockerfile`, `.dockerignore`, `glama.json`)** —
+  - Added a minimal non-root `python:3.12-slim` container (`ENTRYPOINT ["codelore-mcp"]`, `CMD ["--toolset", "core"]`) and `glama.json` for zero-friction Docker MCP usage and Glama / `awesome-mcp-servers` verification.
+- **Multi-Baseline 5-Repo OSS Benchmark + Measured Context Token Savings (`benchmarks/oss_benchmark.py`, `.github/workflows/ci.yml`)** —
+  - Expanded the CI OSS benchmark to 5 real repositories (`flask`, `click`, `requests`, `werkzeug`, `pytest` — 100 mined Git commits) comparing **Token Grep**, **Okapi Raw-Text BM25**, **PageRank-Only RepoMap**, and **codelore Full Hybrid** alongside measured context token reduction.
+- **Cleaner CLI `--help`, CI Coverage & Contributor Templates (`codelore/__main__.py`, `.github/`)** —
+  - Suppressed deprecated/low-level commands (`gui`, `semantic`, `show`, `semantic-show`, `pr-report`, `wrap`, `install-ci`) from top-level `codelore --help` while preserving 100% backward compatibility.
+  - Added `pytest-cov` coverage reporting in CI plus `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md`.
+
 ## [3.5.0] - 2026-12-13
 
 ### Added

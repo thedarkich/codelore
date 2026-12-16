@@ -6,13 +6,13 @@
     "url": "https://github.com/thedarkich/codelore",
     "source": "github"
   },
-  "version": "3.5.0",
+  "version": "3.6.0",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "codelore-mcp",
-      "version": "3.5.0",
+      "version": "3.6.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
